@@ -959,6 +959,33 @@ void UmdReplaceScreen::CreateContentViews(UI::ViewGroup *parent) {
 	tabs->SetClip(true);
 	parent->Add(tabs);
 
+	// A multi-disc game from a ZArchive has the other discs right there.
+	std::vector<std::string> archiveDiscs;
+	int currentDisc = -1;
+	const bool hasDiscsTab = !insert_ && GetRunningArchiveDiscs(&archiveDiscs, &currentDisc) && archiveDiscs.size() > 1;
+	if (hasDiscsTab) {
+		ScrollView *scrollDiscs = new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT));
+		scrollDiscs->SetTag("UmdReplaceArchiveDiscs");
+		LinearLayout *discList = scrollDiscs->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+		for (int i = 0; i < (int)archiveDiscs.size(); i++) {
+			const std::string &disc = archiveDiscs[i];
+			const size_t dot = disc.find_last_of('.');
+			const std::string name = dot == std::string::npos ? disc : disc.substr(0, dot);
+			Choice *choice;
+			if (i == currentDisc) {
+				choice = discList->Add(new Choice(name, mm->T("In the drive")));
+				choice->SetEnabled(false);
+			} else {
+				choice = discList->Add(new Choice(name, ImageID("I_UMD")));
+			}
+			choice->OnClick.Add([this, i](UI::EventParams &e) {
+				__UmdReplaceArchiveDisc(i);
+				TriggerFinish(DR_OK);
+			});
+		}
+		tabs->AddTab(mm->T("Discs"), ImageID::invalid(), scrollDiscs);
+	}
+
 	if (g_Config.iMaxRecent > 0) {
 		ScrollView *scrollRecentGames = new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT));
 		scrollRecentGames->SetTag("UmdReplaceRecentGames");
@@ -984,7 +1011,9 @@ void UmdReplaceScreen::CreateContentViews(UI::ViewGroup *parent) {
 
 	tabAllGames->OnHoldChoice.Handle(this, &UmdReplaceScreen::OnGameSelected);
 
-	if (g_recentFiles.HasAny()) {
+	if (hasDiscsTab) {
+		tabs->SetCurrentTab(0, true);
+	} else if (g_recentFiles.HasAny()) {
 		tabs->SetCurrentTab(0, true);
 	} else if (g_Config.iMaxRecent > 0) {
 		tabs->SetCurrentTab(1, true);
