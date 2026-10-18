@@ -193,6 +193,10 @@ u32 DetectUmdDiscType(FileLoader *fileLoader);
 bool UmdHasBootableGame(FileLoader *fileLoader);
 // The same for an image that's already open.
 bool UmdHasBootableGame(std::shared_ptr<BlockDevice> bd);
+class ZArchive;
+struct ZArchiveContents;
+// The disc IDs of an archive's discs, from their PARAM.SFO, in disc order. Empty where unreadable.
+std::vector<std::string> GetZArchiveDiscIDs(const std::shared_ptr<ZArchive> &archive, const ZArchiveContents &contents);
 
 enum class ArchiveType {
 	ZIP,
