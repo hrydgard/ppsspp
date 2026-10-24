@@ -1459,6 +1459,12 @@ int g_screenshotFailures;
 			}
 		}
 
+		if (result == CChunkFileReader::ERROR_NONE) {
+			// The rewind snapshots belong to the timeline we just left. This waits for the worker, so it
+			// goes before SaveLoadUndo gives it a file to write.
+			rewindStates.Clear();
+		}
+
 		// After a failed load we're back where we were (unless that failed too, and the game resets), so
 		// the undo already on disk is still the useful one.
 		if (snapshot && keepUndo && !restored) {
