@@ -37,6 +37,12 @@ Follow the workflow in docs/translations.md. Run langtool from
 
    Say briefly what you found before you start translating.
 
+   Then translate by the principles in "Writing a good translation" in docs/translations.md (read
+   it): natural target-language phrasing and grammar over word-for-word; translate what the
+   setting *does*, interpreting where a literal rendering would be opaque; balance accuracy with
+   comprehension, but never change numbers, ranges or defaults; use the current, established word
+   for recent computer terms; and reuse the terminology the file already uses.
+
 2. Write the translations to a scratch file outside the repo, in this shape:
 
    ```ini
