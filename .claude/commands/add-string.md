@@ -5,6 +5,9 @@ argument-hint: <Section> "<Key>" ["<English string>"]
 
 Add and/or translate a PPSSPP UI string.
 
+**Before anything else, read docs/translations.md in full** - in particular "Writing a good
+translation", which this skill only summarizes.
+
 What was asked for: `$ARGUMENTS`
 
 Work out three things from that, and **say which values you settled on before you touch anything**:
