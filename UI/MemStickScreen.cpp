@@ -602,29 +602,32 @@ void ConfirmMemstickMoveScreen::CreateContentViews(UI::ViewGroup *parent) {
 	}
 
 	if (!error_.empty()) {
-		groups->Add(new NoticeView(NoticeLevel::ERROR, error_, ""));
+		groups->Add(new NoticeView(NoticeLevel::ERROR, error_, ""))->SetRoundCorners();
 	}
 
+	View *notice = nullptr;
 	switch (check_) {
 	case MemstickFolderCheck::INSIDE_CURRENT:
-		groups->Add(new NoticeView(NoticeLevel::ERROR, ms->T("The new folder is inside the previous one"), ""));
+		notice = groups->Add(new NoticeView(NoticeLevel::ERROR, ms->T("The new folder is inside the previous one"), ""));
 		break;
 	case MemstickFolderCheck::INSIDE_OTHER:
-		groups->Add(new NoticeView(NoticeLevel::ERROR, ms->T("InsideOtherMemstick", "This folder is inside the PSP folder of another memory stick. Choose that memory stick's folder instead."), ""));
+		notice = groups->Add(new NoticeView(NoticeLevel::ERROR, ms->T("InsideOtherMemstick", "This folder is inside the PSP folder of another memory stick. Choose that memory stick's folder instead."), ""));
 		break;
 	case MemstickFolderCheck::LOOKS_LIKE_PSP_FOLDER:
-		groups->Add(new NoticeView(NoticeLevel::ERROR, ms->T("LooksLikePSPFolder", "This looks like a PSP folder. Name it PSP if it isn't, and choose the folder that contains it instead."), ""));
+		notice = groups->Add(new NoticeView(NoticeLevel::ERROR, ms->T("LooksLikePSPFolder", "This looks like a PSP folder. Name it PSP if it isn't, and choose the folder that contains it instead."), ""));
 		break;
 	case MemstickFolderCheck::SAME_PSP_FOLDER:
-		groups->Add(new NoticeView(NoticeLevel::INFO, ms->T("SamePSPFolder", "Contains the same PSP folder as the current one. Nothing will be moved."), ""));
+		notice = groups->Add(new NoticeView(NoticeLevel::INFO, ms->T("SamePSPFolder", "Contains the same PSP folder as the current one. Nothing will be moved."), ""));
 		break;
 	case MemstickFolderCheck::CONTAINS_CURRENT:
-		groups->Add(new NoticeView(NoticeLevel::WARN, ms->T("ContainsCurrentMemstick", "The current folder is inside this one, so its data can't be moved here"), ""));
+		notice = groups->Add(new NoticeView(NoticeLevel::WARN, ms->T("ContainsCurrentMemstick", "The current folder is inside this one, so its data can't be moved here"), ""));
 		break;
 	case MemstickFolderCheck::OK:
 		break;
 	}
-	groups->SetRoundCorners();
+	if (notice) {
+		notice->SetRoundCorners();
+	}
 
 	// Only while it can still be changed.
 	const bool busy = moveDataTask_ || restartTime_ > 0.0;
@@ -672,7 +675,7 @@ void ConfirmMemstickMoveScreen::CreateSettingsViews(UI::ViewGroup *parent, bool 
 	}
 	ChoiceGroup *confirmGroup = groups->Add(new ChoiceGroup());
 	if (!IsBlocked()) {
-		confirmGroup->Add(new Choice(di->T("OK")))->OnClick.Handle(this, &ConfirmMemstickMoveScreen::OnConfirm);
+		confirmGroup->Add(new Choice(di->T("OK"), ImageID("I_CHECKMARK")))->OnClick.Handle(this, &ConfirmMemstickMoveScreen::OnConfirm);
 	}
 	ChoiceGroup *moveGroup = groups->Add(new ChoiceGroup());
 	if (canChooseMove) {
