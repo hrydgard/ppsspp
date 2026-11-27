@@ -1821,6 +1821,26 @@ bool TestCPUEquivalence() {
 	if (!classes || !classes[0]) {
 		classes = g_fuzzOps.empty() ? "aaiffvvvmmr" : (!strcmp(getenv("PPSSPP_CPUFUZZ_OPS"), "dot") ? "vr" : "v");
 	}
+	// A prefix nothing matches isn't generated, and one alone gives empty cases, which all agree (slowly, as
+	// each instruction is given up on after many tries). vtfm is such a one: the name is v(h)tfm.
+	{
+		const std::vector<std::string> allOps = g_fuzzOps;
+		bool allMatch = true;
+		for (const std::string &prefix : allOps) {
+			g_fuzzOps = { prefix };
+			FuzzRng probe(1);
+			if (GenerateFuzzOp(probe, classes) == 0) {
+				printf("PPSSPP_CPUFUZZ_OPS: no instruction of classes \"%s\" has a name starting with \"%s\" (the names are those in MIPSTables.cpp, like v(h)tfm)\n", classes, prefix.c_str());
+				allMatch = false;
+			}
+		}
+		g_fuzzOps = allOps;
+		if (!allMatch) {
+			DestroyJitHarness();
+			g_Config.bSkipDeadbeefFilling = oldSkipDeadbeef;
+			return false;
+		}
+	}
 	std::vector<u32> codeOverride;
 	const char *codeSeedStr = getenv("PPSSPP_CPUFUZZ_CODE_SEED");
 	const u64 codeSeed = codeSeedStr ? strtoull(codeSeedStr, nullptr, 10) : 0;
