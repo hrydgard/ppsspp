@@ -204,6 +204,10 @@ Clickable::Clickable(LayoutParams *layoutParams)
 	bgColor_->Persist();
 }
 
+void View::DrawFocusOutline(UIContext &dc, float radius) const {
+	dc.Draw()->DrawRoundRect(bounds_, radius, dc.GetTheme().itemFocusedStyle.background.color, RoundRectStyle::OutlineThin, roundCorners_);
+}
+
 void Clickable::DrawBG(UIContext &dc, const Style &style, float radius) {
 	if (style.background.type == DRAW_SOLID_COLOR) {
 		if (time_now_d() - bgColorLast_ >= 0.25f) {
@@ -220,9 +224,8 @@ void Clickable::DrawBG(UIContext &dc, const Style &style, float radius) {
 		dc.Draw()->DrawRoundRect(bounds_, radius, 0xFFFFFFFF, RoundRectStyle::OutlineThin, roundCorners_);
 	}
 	// Disabled items can be focused (to read them), but keep their disabled background.
-	// Outline them in the focus color instead.
 	if (HasFocus() && !IsEnabled()) {
-		dc.Draw()->DrawRoundRect(bounds_, radius, dc.GetTheme().itemFocusedStyle.background.color, RoundRectStyle::OutlineThin, roundCorners_);
+		DrawFocusOutline(dc, radius);
 	}
 }
 
@@ -651,14 +654,12 @@ void InfoItem::GetContentDimensionsBySpec(const UIContext &dc, MeasureSpec horiz
 void InfoItem::Draw(UIContext &dc) {
 	Item::Draw(dc);
 
-	UI::Style style;
-	if (HasFocus()) {
-		style = dc.GetTheme().itemFocusedStyle;
-	} else {
-		style = dc.GetTheme().itemStyle;
-	}
+	const UI::Style &style = dc.GetTheme().itemStyle;
 
 	dc.FillRoundRect(style.background, bounds_, dc.GetTheme().choiceRoundRadius, roundCorners_);
+	if (HasFocus()) {
+		DrawFocusOutline(dc, dc.GetTheme().choiceRoundRadius);
+	}
 
 	if (rightText_.empty()) {
 		int paddingX = 12;
@@ -1251,14 +1252,12 @@ void TextView::Draw(UIContext &dc) {
 		dc.Flush();
 		dc.PushScissor(bounds_);
 	}
-	// In case it's been made focusable.
-	if (HasFocus()) {
-		UI::Style style = dc.GetTheme().itemFocusedStyle;
-		style.background.color &= 0x7fffffff;
-		dc.FillRect(style.background, bounds_);
-	}
 	if (frame_) {
 		dc.Draw()->DrawRoundRect(bounds_, dc.GetTheme().choiceRoundRadius, textColor, RoundRectStyle::OutlineThin);
+	}
+	// In case it's been made focusable.
+	if (HasFocus()) {
+		DrawFocusOutline(dc, dc.GetTheme().choiceRoundRadius);
 	}
 
 	const FontStyle *style = GetTextStyle(dc, textSize_);
