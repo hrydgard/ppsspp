@@ -1004,6 +1004,7 @@ static void pdpFillQueue(int id) {
 	bool gameMode = sock->data.pdp.lport == ADHOC_GAMEMODE_PORT;
 	PdpQueue &queue = pdpQueues[sock];
 	// What was held back from a sender that is listed now goes first, in the order it came.
+	int released = 0;
 	for (auto it = queue.held.begin(); it != queue.held.end(); ) {
 		if (pdpSenderNotListedYet(it->mac)) {
 			++it;
@@ -1013,6 +1014,10 @@ static void pdpFillQueue(int id) {
 		queue.heldBytes -= (u32)datagram.data.size();
 		it = queue.held.erase(it);
 		pdpQueueDatagram(sock, datagram.mac, datagram.port, datagram.data.data(), datagram.data.size());
+		released++;
+	}
+	if (released > 0) {
+		INFO_LOG(Log::sceNet, "PDP socket on port %d: delivered %d datagrams held back until their sender was in the peer list", sock->data.pdp.lport, released);
 	}
 	// Bounded, so a flood can't stall the emulator thread here. The rest waits for the next call.
 	for (int i = 0; i < 256 && Transport().PdpTakeDatagram(id, &mac, &port, data); i++) {
