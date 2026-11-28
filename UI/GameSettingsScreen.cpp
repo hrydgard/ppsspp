@@ -185,6 +185,11 @@ void GameSettingsScreen::dialogFinished(const Screen *dialog, DialogResult resul
 		recreate = true;
 	}
 
+	// Installing or removing a firmware changes which settings are available.
+	if (equals(dialog->tag(), "Firmware")) {
+		recreate = true;
+	}
+
 	if (recreate) {
 		RecreateViews();
 	}
