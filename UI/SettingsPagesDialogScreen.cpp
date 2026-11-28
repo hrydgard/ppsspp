@@ -125,10 +125,14 @@ void SettingsPagesDialogScreen::CreateSettingsTabContents(int settingsTab, UI::L
 	const std::deque<SettingItem> &items = page->Items();
 	for (int i = 0; i < (int)items.size() && i < (int)tab.views.size(); i++) {
 		if (items[i].type == SettingType::Link && tab.views[i]) {
-			static_cast<Choice *>(tab.views[i])->OnClick.Add([this, settingsTab, i](UI::EventParams &) {
-				std::vector<int> path = pagePaths_[settingsTabs_[settingsTab].tag];
-				path.push_back(i);
-				ShowPage(settingsTab, path, 0);
+			static_cast<Choice *>(tab.views[i])->OnClick.Add([this, settingsTab, i, shownPath = path](UI::EventParams &) {
+				// See CreateNavBar.
+				if (pagePaths_[settingsTabs_[settingsTab].tag] != shownPath) {
+					return;
+				}
+				std::vector<int> nextPath = shownPath;
+				nextPath.push_back(i);
+				ShowPage(settingsTab, nextPath, 0);
 			});
 		}
 	}
@@ -169,6 +173,7 @@ void SettingsPagesDialogScreen::CreateNavBar(UI::ViewGroup *parent, int settings
 	}
 
 	// Portrait has no room for the whole path, and the back button goes up it.
+	const std::vector<int> shownPath = pagePaths_[tab.tag];
 	int firstShownTitle = stacked_ ? (int)titles.size() - 1 : 0;
 	for (int i = firstShownTitle; i < (int)titles.size(); i++) {
 		if (i > firstShownTitle) {
@@ -182,8 +187,13 @@ void SettingsPagesDialogScreen::CreateNavBar(UI::ViewGroup *parent, int settings
 		}
 		Choice *crumb = bar->Add(new Choice(titles[i], new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT, 0.0f, Gravity::G_VCENTER)));
 		crumb->SetRoundCorners(RoundCorners::All);
-		crumb->OnClick.Add([this, settingsTab, i](UI::EventParams &) {
-			std::vector<int> path = pagePaths_[settingsTabs_[settingsTab].tag];
+		crumb->OnClick.Add([this, settingsTab, i, shownPath](UI::EventParams &) {
+			// Input is handled before the queued clicks, and the views are only recreated in the next update.
+			// So back, or another click in the same frame, can already have left this page.
+			if (pagePaths_[settingsTabs_[settingsTab].tag] != shownPath || i >= (int)shownPath.size()) {
+				return;
+			}
+			std::vector<int> path = shownPath;
 			int focusItem = path[i];  // The link to the page we're leaving.
 			path.resize(i);
 			ShowPage(settingsTab, path, focusItem);
