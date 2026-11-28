@@ -22,7 +22,6 @@
 
 #include "Common/Audio/AudioBackend.h"
 #include "Common/Data/Text/I18n.h"
-#include "Common/Log.h"
 #include "Common/StringUtils.h"
 #include "Common/System/System.h"
 #include "Common/TimeUtil.h"
@@ -35,7 +34,6 @@
 #include "UI/BackgroundAudio.h"
 #include "UI/FirmwareSounds.h"
 #include "UI/SettingsPage.h"
-#include "UI/Settings/MainSettingsPages.h"
 
 #if PPSSPP_PLATFORM(ANDROID)
 #include "android/jni/AndroidAudio.h"
@@ -100,8 +98,6 @@ void BuildAudioSettings(SettingsPage *page) {
 	page->Setting(&g_Config.bMuteOnLostFocus);
 #endif
 
-	bool sdlAudio = false;
-
 #if defined(SDL)
 	page->Header("Audio backend");
 	std::vector<std::string> audioDeviceList;
@@ -113,13 +109,13 @@ void BuildAudioSettings(SettingsPage *page) {
 		}
 		System_Notify(SystemNotification::AUDIO_RESET_DEVICE);
 	});
-	sdlAudio = true;
 
 	static const int bufferSizes[] = {128, 256, 512, 1024, 2048};
 	page->IntSlider(&g_Config.iSDLAudioBufferSize, 0, 2048, "Buffer size").Default(256).RestrictTo(bufferSizes, ARRAY_SIZE(bufferSizes)).Hint({ I18NCat::DIALOG, "This change will not take effect until PPSSPP is restarted." });
-#endif
+	page->Setting(&g_Config.bAutoSwitchAudioDevice);
 
-#if PPSSPP_PLATFORM(WINDOWS)
+#elif PPSSPP_PLATFORM(WINDOWS)
+
 	extern AudioBackend *g_audioBackend;
 
 	std::vector<std::string> audioDeviceNames;
@@ -152,14 +148,9 @@ void BuildAudioSettings(SettingsPage *page) {
 		});
 	}
 
-#else
-	if (sdlAudio) {
-		page->Setting(&g_Config.bAutoSwitchAudioDevice);
-	} else {
-		page->Header("Audio backend");
-	}
+#elif PPSSPP_PLATFORM(ANDROID)
 
-#if PPSSPP_PLATFORM(ANDROID)
+	page->Header("Audio backend");
 	page->Setting(&g_Config.bExtraAudioBuffering);
 
 	auto restartAudio = [](UI::EventParams &) {
@@ -178,7 +169,7 @@ void BuildAudioSettings(SettingsPage *page) {
 	if (!audioErrorStr.empty()) {
 		page->Info("Audio Error", audioErrorStr);
 	}
-#endif
+
 #endif
 
 	std::vector<std::string> micList = Microphone::getDeviceList();
