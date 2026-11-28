@@ -138,7 +138,7 @@ void LoongArch64JitBackend::CompIR_KernelLoadStore(IRInst inst) {
 	// Everything is mapped before the branch, so both ways leave the register cache the same.
 	regs_.SpillLockGPR(isStore ? inst.src3 : inst.dest, inst.src1);
 	const LoongArch64Reg src1 = regs_.MapGPR(inst.src1);
-	if (inst.constant >= -2048 && inst.constant <= 2047) {
+	if ((int32_t)inst.constant >= -2048 && (int32_t)inst.constant <= 2047) {
 		ADDI_W(SCRATCH1, src1, inst.constant);
 	} else {
 		LI(SCRATCH2, (int32_t)inst.constant);
