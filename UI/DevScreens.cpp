@@ -1061,7 +1061,7 @@ class ColorTestView : public UI::View {
 public:
 	ColorTestView(UI::LayoutParams *layoutParams) : UI::View(layoutParams) {}
 	void Draw(UIContext &dc) override;
-	std::string DescribeText() const override { return "Color test"; }
+	std::string DescribeText() const override { return std::string(T(I18NCat::DEVELOPER, "Color test")); }
 
 private:
 	struct Label {
