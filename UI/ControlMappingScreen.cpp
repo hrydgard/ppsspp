@@ -51,8 +51,8 @@ using KeyMap::MultiInputMapping;
 
 class SingleControlMapper : public UI::LinearLayout {
 public:
-	SingleControlMapper(int pspKey, std::string_view keyName, bool portrait, ScreenManager *scrm, UI::LinearLayoutParams *layoutParams = nullptr)
-		: UI::LinearLayout(ORIENT_VERTICAL, layoutParams), pspKey_(pspKey), keyName_(keyName), scrm_(scrm), portrait_(portrait) {
+	SingleControlMapper(int pspKey, std::string_view keyName, ScreenManager *scrm, UI::LinearLayoutParams *layoutParams = nullptr)
+		: UI::LinearLayout(ORIENT_VERTICAL, layoutParams), pspKey_(pspKey), keyName_(keyName), scrm_(scrm) {
 		Refresh();
 	}
 	~SingleControlMapper() {
@@ -76,7 +76,6 @@ private:
 	std::vector<UI::View *> rows_;
 	std::string keyName_;
 	ScreenManager *scrm_;
-	bool portrait_;
 };
 
 void SingleControlMapper::Refresh() {
@@ -287,8 +286,6 @@ void ControlMappingScreen::CreateContentViews(UI::ViewGroup *parent) {
 
 	auto km = GetI18NCategory(I18NCat::KEYMAPPING);
 
-	bool portrait = GetDeviceOrientation() == DeviceOrientation::Portrait;
-
 	int curCat = -1;
 	CollapsibleSection *curSection = nullptr;
 	for (size_t i = 0; i < numMappableKeys; i++) {
@@ -301,7 +298,7 @@ void ControlMappingScreen::CreateContentViews(UI::ViewGroup *parent) {
 			curSection->SetSpacing(6.0f);
 		}
 		SingleControlMapper *mapper = curSection->Add(
-			new SingleControlMapper(mappableKeys[i].key, mappableKeys[i].name, portrait, screenManager()));
+			new SingleControlMapper(mappableKeys[i].key, mappableKeys[i].name, screenManager()));
 		mapper->SetTag(StringFromFormat("KeyMap%s", mappableKeys[i].name));
 		mappers_.push_back(mapper);
 	}

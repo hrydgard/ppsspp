@@ -234,7 +234,8 @@ private:
 		return viewMode_ == GameBrowserViewMode::LIST && type_ == GameButtonType::Game;
 	}
 	Bounds InfoButtonBounds() const {
-		return Bounds(bounds_.x2() - LIST_INFO_SIZE - LIST_PAD, bounds_.centerY() - LIST_INFO_SIZE * 0.5f, LIST_INFO_SIZE, LIST_INFO_SIZE);
+		// Needed to increase the right side padding to leave room for the scroll bar.
+		return Bounds(bounds_.x2() - LIST_INFO_SIZE - LIST_PAD * 2.5f, bounds_.centerY() - LIST_INFO_SIZE * 0.5f, LIST_INFO_SIZE, LIST_INFO_SIZE);
 	}
 	// Returns true if the info button took the input.
 	bool TouchInfoButton(const TouchInput &input) {
