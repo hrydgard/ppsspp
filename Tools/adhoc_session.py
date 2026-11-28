@@ -245,6 +245,15 @@ def cmd_start(args):
 			sys.exit("P2P mode needs a loopback address per instance. Add them with:\n" +
 				"\n".join("  sudo ifconfig lo0 alias 127.0.0.%d up" % i for i in missing))
 	headless = args.headless or find_headless()
+	# Headless looks for assets/ next to itself and a few folders up. Without it the system dialogs
+	# draw no text, so every step that waits for one times out.
+	folder = os.path.dirname(os.path.abspath(headless))
+	for _ in range(5):
+		if os.path.isdir(os.path.join(folder, "assets", "flash0")):
+			break
+		folder = os.path.dirname(folder)
+	else:
+		sys.exit("No assets/ folder next to %s or up to four folders above it" % headless)
 	os.makedirs(args.dir, exist_ok=True)
 	# The last session's screenshots would pass for this one's.
 	for name in os.listdir(args.dir):
@@ -581,8 +590,14 @@ def cmd_until(args):
 	# The screens it saw, to show how it got where it gave up: often a press that landed too early.
 	history = {inst["n"]: [] for inst in waiting}
 	wall_start = time.time()
+	# A game hung at boot never moves emulated time, so the emulated --timeout alone would never end.
+	last_progress = (None, time.time())
 	while waiting:
 		now = emulated_seconds(session)
+		if now != last_progress[0]:
+			last_progress = (now, time.time())
+		elif time.time() - last_progress[1] > 20:
+			sys.exit("until: emulated time hasn't moved for 20 s (the game or an instance hung)")
 		if now - start > args.timeout:
 			for inst in waiting:
 				path = os.path.join(args.dir, "until_failed_%d.png" % inst["n"])
@@ -602,7 +617,13 @@ def cmd_until(args):
 		still = []
 		poll_start = time.time()
 		for inst in waiting:
-			image = Image.open(io.BytesIO(grab_png(inst)))
+			try:
+				png = grab_png(inst)
+			except RuntimeError:
+				# Nothing drawn yet ("Could not download output"), as early in a boot.
+				still.append(inst)
+				continue
+			image = Image.open(io.BytesIO(png))
 			remember(history[inst["n"]], now - start, time.time() - wall_start, image, pressed)
 			if not matches_any(args, image):
 				still.append(inst)
