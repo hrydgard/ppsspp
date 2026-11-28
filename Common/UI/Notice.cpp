@@ -149,12 +149,12 @@ void RenderNotice(UIContext &dc, Bounds bounds, float height1, NoticeLevel level
 	Bounds primaryBounds = bounds;
 	primaryBounds.h = height1;
 
-	int titleAlign = (align & (FLAG_DYNAMIC_ASCII | FLAG_WRAP_TEXT)) | ALIGN_VCENTER | FLAG_ELLIPSIZE_TEXT;
+	int titleAlign = (align & (FLAG_DYNAMIC_ASCII | FLAG_WRAP_TEXT)) | ALIGN_VCENTER | FLAG_ELLIPSIZE_TEXT | FLAG_DROP_SHADOW;
 	if (!(titleAlign & FLAG_WRAP_TEXT)) {
 		titleAlign |= FLAG_ELLIPSIZE_TEXT;
 	}
 
-	dc.DrawTextShadowRect(dc.GetTheme().uiFont, text, primaryBounds.Inset(2.0f, 0.0f, 1.0f, 0.0f), foreGround, titleAlign);
+	dc.DrawTextRect(dc.GetTheme().uiFont, text, primaryBounds.Inset(2.0f, 0.0f, 1.0f, 0.0f), foreGround, titleAlign);
 
 	if (!details.empty()) {
 		Bounds bottomTextBounds = bounds.Inset(3.0f, height1 + 5.0f, 3.0f, 3.0f);
