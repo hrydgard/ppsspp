@@ -87,8 +87,10 @@ void BuildAudioSettings(SettingsPage *page) {
 		PlayUISound(UI::UISound::CONFIRM);
 	});
 	// The PSP firmware's sounds, from an installed firmware dump, so greyed out without one.
-	page->Setting(&g_Config.iUISoundStyle).EnabledFunc([] {
-		return g_Config.bUISound && FirmwareSounds::Available();
+	// (Checked here and not every frame in EnabledFunc, since it looks for a file.)
+	const bool firmwareSoundsAvailable = FirmwareSounds::Available();
+	page->Setting(&g_Config.iUISoundStyle).EnabledFunc([firmwareSoundsAvailable] {
+		return g_Config.bUISound && firmwareSoundsAvailable;
 	}).OnChange([](EventParams &e) {
 		g_BackgroundAudio.SFX().ReloadSamples();
 	});

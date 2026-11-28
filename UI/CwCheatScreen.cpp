@@ -25,6 +25,8 @@
 #include "Common/File/FileUtil.h"
 #include "Common/Net/HTTPClient.h"
 #include "Common/StringUtils.h"
+#include "Common/Thread/Promise.h"
+#include "Common/Thread/ThreadManager.h"
 #include "Common/System/System.h"
 #include "Common/System/Request.h"
 #include "Common/UI/ScreenManager.h"
@@ -178,6 +180,7 @@ bool CwCheatScreen::TryLoadCheatInfo() {
 	if (File::ReadTextFileToString(engine_->CheatFilename(), &str)) {
 		fileCheckHash_ = XXH3_64bits(str.c_str(), str.size());
 	}
+	fileCheck_.reset();
 	fileCheckCounter_ = 0;
 
 	fileInfo_ = engine_->FileInfo(&parseErrors_);
@@ -362,17 +365,26 @@ void CwCheatScreen::update() {
 		}
 	}
 
-	if (fileCheckCounter_++ >= FILE_CHECK_FRAME_INTERVAL && engine_) {
-		// Check if the file has changed.  If it has, we'll reload.
-		std::string str;
-		if (File::ReadTextFileToString(engine_->CheatFilename(), &str)) {
-			uint64_t newHash = XXH3_64bits(str.c_str(), str.size());
-			if (newHash != fileCheckHash_) {
-				// This will update the hash.
-				RecreateViews();
-			}
+	// Check if the file has changed. If it has, we'll reload. The read happens on a worker thread,
+	// since it can be slow (Android content URIs).
+	if (fileCheck_ && fileCheck_->done) {
+		if (fileCheck_->read && fileCheck_->hash != fileCheckHash_) {
+			// This will update the hash.
+			RecreateViews();
 		}
+		fileCheck_.reset();
 		fileCheckCounter_ = 0;
+	} else if (!fileCheck_ && fileCheckCounter_++ >= FILE_CHECK_FRAME_INTERVAL && engine_) {
+		fileCheck_ = std::make_shared<FileCheck>();
+		g_threadManager.EnqueueTask(new IndependentTask(TaskType::IO_BLOCKING, TaskPriority::LOW,
+			[check = fileCheck_, path = engine_->CheatFilename()]() {
+			std::string str;
+			check->read = File::ReadTextFileToString(path, &str);
+			if (check->read) {
+				check->hash = XXH3_64bits(str.c_str(), str.size());
+			}
+			check->done = true;
+		}));
 	}
 
 	if (downloadRequest_ && downloadRequest_->Done()) {
@@ -670,6 +682,7 @@ bool CwCheatScreen::RebuildCheatFile(int index) {
 		uint64_t newHash = XXH3_64bits(str.c_str(), str.size());
 		fileCheckHash_ = newHash;
 	}
+	fileCheck_.reset();
 
 	// Cheats will need to be reparsed now.
 	g_Config.bReloadCheats = true;
