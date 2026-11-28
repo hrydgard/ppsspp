@@ -949,6 +949,9 @@ struct PdpDatagram {
 struct PdpQueue {
 	std::deque<PdpDatagram> datagrams;
 	u32 bytes = 0;
+	// From peers that aren't in the peer list yet, see pdpSenderNotListedYet().
+	std::deque<PdpDatagram> held;
+	u32 heldBytes = 0;
 };
 
 static std::map<const AdhocSocket *, PdpQueue> pdpQueues;
@@ -974,11 +977,17 @@ static void pdpQueueDatagram(AdhocSocket *sock, const SceNetEtherAddr &mac, uint
 	queue.bytes += (u32)len;
 }
 
-// Nothing arrives from a console that has joined the group but isn't in the peer list yet, and what it
-// sent before is lost (pspautotests net/adhoc/pair/joindata). The first datagram comes a few ms after it
-// shows up there (4-7 ms on the joiner and about 20 on the host, with the test's SHOW_TIMES), so a game
-// that looks at the peer list and then reads never has data from someone not in it. Kurohyou 2 leaves a
-// room whose host sends to it while not in its list.
+// Nothing arrives from a console that has joined the group but isn't in the peer list yet (pspautotests
+// net/adhoc/pair/joindata). The first datagram comes a few ms after it shows up there (4-7 ms on the
+// joiner and about 20 on the host, with the test's SHOW_TIMES), so a game that looks at the peer list and
+// then reads never has data from someone not in it. Kurohyou 2 leaves a room whose host sends to it while
+// not in its list.
+//
+// On a PSP what was sent before is lost, but there both consoles list each other at about the same time,
+// so little is sent that early. Here each side starts the 1.23 s to the listing when its own server says
+// the other joined, and an older PPSSPP lists a newcomer at once and starts sending. Over the internet
+// those can be far apart, and dropping what comes in between can lose a game's handshake, matching's
+// included. So it's held back instead, and delivered once the sender is listed.
 static const u64 PDP_AFTER_LISTED_US = 4000;
 
 static bool pdpSenderNotListedYet(const SceNetEtherAddr &mac) {
@@ -992,10 +1001,35 @@ static void pdpFillQueue(int id) {
 	SceNetEtherAddr mac;
 	uint16_t port;
 	std::vector<u8> data;
+	bool gameMode = sock->data.pdp.lport == ADHOC_GAMEMODE_PORT;
+	PdpQueue &queue = pdpQueues[sock];
+	// What was held back from a sender that is listed now goes first, in the order it came.
+	int released = 0;
+	for (auto it = queue.held.begin(); it != queue.held.end(); ) {
+		if (pdpSenderNotListedYet(it->mac)) {
+			++it;
+			continue;
+		}
+		PdpDatagram datagram = std::move(*it);
+		queue.heldBytes -= (u32)datagram.data.size();
+		it = queue.held.erase(it);
+		pdpQueueDatagram(sock, datagram.mac, datagram.port, datagram.data.data(), datagram.data.size());
+		released++;
+	}
+	if (released > 0) {
+		INFO_LOG(Log::sceNet, "PDP socket on port %d: delivered %d datagrams held back until their sender was in the peer list", sock->data.pdp.lport, released);
+	}
 	// Bounded, so a flood can't stall the emulator thread here. The rest waits for the next call.
 	for (int i = 0; i < 256 && Transport().PdpTakeDatagram(id, &mac, &port, data); i++) {
-		if (sock->data.pdp.lport != ADHOC_GAMEMODE_PORT && pdpSenderNotListedYet(mac)) {
-			VERBOSE_LOG(Log::sceNet, "PDP socket on port %d: datagram from %s dropped, not in the peer list yet", sock->data.pdp.lport, mac2str(&mac).c_str());
+		if (!gameMode && pdpSenderNotListedYet(mac)) {
+			// No more than the socket's buffer would hold.
+			if (queue.heldBytes + data.size() > sock->buffer_size) {
+				VERBOSE_LOG(Log::sceNet, "PDP socket on port %d: datagram from %s dropped, not in the peer list yet and too much held", sock->data.pdp.lport, mac2str(&mac).c_str());
+				continue;
+			}
+			VERBOSE_LOG(Log::sceNet, "PDP socket on port %d: datagram from %s held, not in the peer list yet", sock->data.pdp.lport, mac2str(&mac).c_str());
+			queue.held.push_back({ mac, port, data });
+			queue.heldBytes += (u32)data.size();
 			continue;
 		}
 		pdpQueueDatagram(sock, mac, port, data.data(), data.size());
