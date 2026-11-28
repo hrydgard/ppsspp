@@ -61,8 +61,8 @@ bool PopupScreen::touch(const TouchInput &touch) {
 
 	// Extra bounds to avoid closing the dialog while trying to aim for something
 	// near the edge. Now that we only close on actual down-events, we can shrink
-	// this border a bit.
-	if (!box_->GetBounds().Expand(30.0f, 30.0f).Contains(touch.x, touch.y)) {
+	// this border a bit. It's smaller vertically, to stay well inside RootMargins().
+	if (!box_->GetBounds().Expand(30.0f, 16.0f).Contains(touch.x, touch.y)) {
 		TriggerFinish(DR_CANCEL);
 	}
 
@@ -264,8 +264,8 @@ ListPopupScreen::~ListPopupScreen() {}
 void ListPopupScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	using namespace UI;
 
-	listView_ = parent->Add(new ListView(&adaptor_, hidden_, icons_)); //, new LinearLayoutParams(1.0)));
-	listView_->SetMaxHeight(screenManager()->getUIContext()->GetBounds().h - 140);
+	// The weight makes the list take what's left of the popup after the header and buttons, and scroll.
+	listView_ = parent->Add(new ListView(&adaptor_, hidden_, icons_, new LinearLayoutParams(1.0f)));
 	listView_->SetShadows(false);
 	const UIContext &dc = *screenManager()->getUIContext();
 	const Drawable &popupBg = dc.GetTheme().popupStyle.background;

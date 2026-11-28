@@ -519,6 +519,9 @@ public:
 	}
 
 protected:
+	// How focus shows on views that can't be activated (disabled or inert ones), which keep their background.
+	void DrawFocusOutline(UIContext &dc, float radius) const;
+
 	// Inputs to layout
 	std::unique_ptr<LayoutParams> layoutParams_;
 

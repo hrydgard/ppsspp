@@ -114,6 +114,7 @@ static const ImageMeta g_uiImageIDs[] = {
 	{"I_E", true},
 	{"I_F", true},
 	{"I_FOLDER_OPEN", false},
+	{"I_MOVE_TO_FOLDER", false},
 	{"I_WARNING", false},
 	{"I_TRASHCAN", false},
 	{"I_PLUS", false},
