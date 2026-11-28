@@ -273,13 +273,12 @@ def cmd_start(args):
 		memstick = os.path.join(args.dir, "memstick%d" % n)
 		shutil.rmtree(memstick, ignore_errors=True)
 		savedata = os.path.join(args.memstick, "PSP", "SAVEDATA")
-		if args.savedata is None:
-			shutil.copytree(savedata, os.path.join(memstick, "PSP", "SAVEDATA"))
-		else:
-			os.makedirs(os.path.join(memstick, "PSP", "SAVEDATA"))
-			for pattern in filter(None, args.savedata.split(",")):
-				for path in glob.glob(os.path.join(savedata, pattern)):
-					shutil.copytree(path, os.path.join(memstick, "PSP", "SAVEDATA", os.path.basename(path)))
+		# A fresh memory stick unless the saves are asked for: whatever else is on the real one makes
+		# the same script go differently from one machine to the next (a "Continue" on a title screen).
+		os.makedirs(os.path.join(memstick, "PSP", "SAVEDATA"))
+		for pattern in filter(None, (args.savedata or "").split(",")):
+			for path in glob.glob(os.path.join(savedata, pattern)):
+				shutil.copytree(path, os.path.join(memstick, "PSP", "SAVEDATA", os.path.basename(path)))
 		# Saves from elsewhere, like the memory stick a run without one left behind.
 		for folder in args.savedata_dir or []:
 			for name in os.listdir(folder):
@@ -344,8 +343,8 @@ def cmd_stop(args):
 			continue  # Attached: not ours to stop.
 		try:
 			os.kill(inst["pid"], 15)
-		except ProcessLookupError:
-			pass
+		except OSError:
+			pass  # Already gone (Windows says so with WinError 87, not ProcessLookupError).
 	os.remove(session_file(args))
 
 
@@ -505,7 +504,10 @@ def cmd_stats(args):
 	for inst in selected(session, args.i):
 		dbg = connect(inst)
 		status = dbg.request("cpu.status")
-		stats = dbg.request("gpu.stats.get", timeout=5)
+		asked = time.time()
+		stats = dbg.request("gpu.stats.get", timeout=15)
+		if time.time() - asked > 2:
+			print("stats: instance %d took %.1f s to answer" % (inst["n"], time.time() - asked), file=sys.stderr)
 		dbg.close()
 		print("instance %d: %.1f s emulated, %.1f fps, %.1f vblanks/s" % (inst["n"], status["us"] / 1e6,
 			stats["fps"]["actual"], stats["vblanksPerSecond"]["actual"]))
@@ -803,7 +805,7 @@ def run_block(args, lines, depth):
 
 def cmd_run(args):
 	lines = []
-	with open(args.script) as f:
+	with open(args.script, encoding="utf-8") as f:
 		for raw in f:
 			text = raw.split("#", 1)[0].rstrip()
 			if text.strip():
@@ -829,7 +831,7 @@ def build_parser():
 	p.add_argument("--speed", type=int, default=100, help="Run at this percentage of PSP speed (scripts count emulated time)")
 	p.add_argument("--state", help="Savestate to load at boot in every instance")
 	p.add_argument("--memstick", default=DEFAULT_MEMSTICK, help="Memory stick to take the firmware and savedata from")
-	p.add_argument("--savedata", help="Copy only the savedata folders matching these comma-separated globs (like ULUS10041*); empty for none")
+	p.add_argument("--savedata", help="Copy the --memstick's savedata folders matching these comma-separated globs (like ULUS10041*); by default none")
 	p.add_argument("--savedata-dir", action="append", help="Also copy the savedata folders in this folder (a SAVEDATA folder; repeatable)")
 	p.add_argument("--graphics", default="vulkan")
 	p.add_argument("--headless", help="PPSSPPHeadless to run (default: the newest build*/ one)")
