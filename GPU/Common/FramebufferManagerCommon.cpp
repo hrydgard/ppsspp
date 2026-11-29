@@ -1643,6 +1643,8 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 			if (fbo == framebuffer->fbo && IsFeedbackSource(framebuffer, currentRenderVfb_)) {
 				fbo = SoftFeedback(framebuffer);
 				gstate_c.feedbackAlpha = FeedbackAlpha();
+			} else if (fbo == framebuffer->fbo && IsRamGlowSource(framebuffer)) {
+				fbo = SoftFeedback(framebuffer);
 			}
 		}
 		draw_->BindFramebufferAsTexture(fbo, stage, Draw::Aspect::COLOR_BIT, layer);
@@ -2754,6 +2756,23 @@ Draw::Framebuffer *FramebufferManagerCommon::SoftFeedback(VirtualFramebuffer *sr
 	feedbackFrame_ = gpuStats.totals.numFlips;
 	feedbackParam_ = param;
 	return result;
+}
+
+// A copy of a framebuffer in RAM (made with BlockTransferAllowCreateFB, instead of reading it back) that's added
+// over the scene. MX vs ATV Reflex shrinks a bright pass of its scene into a small buffer, copies that to RAM, and
+// adds it over the scene about 30 times, a little off each time, for its glow. On the PSP that's a shapeless glow;
+// the copy here kept the full resolution, so the glow came out as sharp ghosts of the bike and rider. It reads a
+// 1x copy instead, smoothed in Auto (smooth), as for the previous frame in SoftFeedback.
+bool FramebufferManagerCommon::IsRamGlowSource(const VirtualFramebuffer *src) const {
+	const VirtualFramebuffer *dst = currentRenderVfb_;
+	if (!TracksEffectBuffers() || !dst || src == dst || !src->fbo || src->renderScaleFactor <= 1 || Memory::IsVRAMAddress(src->fb_address)) {
+		return false;
+	}
+	if (!gstate.isAlphaBlendEnabled() || gstate.getBlendEq() != GE_BLENDMODE_MUL_AND_ADD) {
+		return false;
+	}
+	// Added: the destination is kept whole.
+	return gstate.getBlendFuncB() == GE_DSTBLEND_FIXB && gstate.getFixB() == 0xFFFFFF;
 }
 
 // Auto (smooth): the effect buffer is at 1x as in Auto, so what it holds matches the PSP. But the draw that

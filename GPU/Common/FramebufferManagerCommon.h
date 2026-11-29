@@ -868,6 +868,7 @@ protected:
 	Draw::Framebuffer *SmoothEffectComposite(VirtualFramebuffer *src);
 	Draw::Framebuffer *FilterSourceAt1x(VirtualFramebuffer *src);
 	bool IsFeedbackSource(const VirtualFramebuffer *src, const VirtualFramebuffer *dst) const;
+	bool IsRamGlowSource(const VirtualFramebuffer *src) const;
 	void SaveSceneCopies(VirtualFramebuffer *src);
 	Draw::Framebuffer *RestoredSceneCopy(VirtualFramebuffer *src);
 	// Copies of the scene into a 1x effect buffer this frame, 1:1 without blending, to repeat at full resolution.
