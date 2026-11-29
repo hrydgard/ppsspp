@@ -1030,7 +1030,9 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 		cyclesExecuted += EstimateFillCycles(prim, verts, inds, count, decoder, vertexType);
 		if (tracksEffects) {
 			gstate_c.queuedThroughDraws.Add(drawnBounds);
-			VirtualFramebuffer *texFb = framebufferManager_->GetThroughDrawSource(gstate.getTextureAddress(0), vfb);
+			// Drawing from itself counts too (a blur in place, see NotifyThroughDrawOffset).
+			const u32 texAddr = gstate.getTextureAddress(0);
+			VirtualFramebuffer *texFb = (texAddr & 0x3FFFFFFF) == (vfb->fb_address & 0x3FFFFFFF) ? vfb : framebufferManager_->GetThroughDrawSource(texAddr, vfb);
 			float dx, dy;
 			bool nearby;
 			ThroughDrawBounds bounds;

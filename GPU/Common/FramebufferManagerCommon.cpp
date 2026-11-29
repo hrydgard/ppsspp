@@ -2229,6 +2229,7 @@ int FramebufferManagerCommon::EffectSignalWeight(EffectSignal signal) {
 	case EFFECT_SIGNAL_SMALL: return 1;
 	case EFFECT_SIGNAL_FILTERED: return 4;
 	case EFFECT_SIGNAL_FILTERS: return 4;
+	case EFFECT_SIGNAL_BLURS_ITSELF: return 6;
 	default: return 0;
 	}
 }
@@ -2297,7 +2298,7 @@ void FramebufferManagerCommon::NotifyEffectBufferDisplayed(const VirtualFramebuf
 	}
 }
 
-void FramebufferManagerCommon::AddEffectSignals(const VirtualFramebuffer *vfb, u8 signals) {
+void FramebufferManagerCommon::AddEffectSignals(const VirtualFramebuffer *vfb, u16 signals) {
 	const u64 key = EffectKey(vfb);
 	auto it = effectBuffers_.find(key);
 	if ((vfb->usageFlags & FB_USAGE_DISPLAYED_FRAMEBUFFER) || (it != effectBuffers_.end() && (it->second.signals | signals) == it->second.signals)) {
@@ -2314,12 +2315,12 @@ void FramebufferManagerCommon::AddEffectSignals(const VirtualFramebuffer *vfb, u
 		return;
 	}
 	int score = 0;
-	for (int bit = 0; bit < 8; bit++) {
+	for (int bit = 0; bit < 16; bit++) {
 		score += EffectSignalWeight((EffectSignal)(info.signals & (1 << bit)));
 	}
-	DEBUG_LOG(Log::FrameBuf, "Effect signals for %08x %dx%d: %02x, score %d", vfb->fb_address, vfb->width, vfb->height, info.signals, score);
+	DEBUG_LOG(Log::FrameBuf, "Effect signals for %08x %dx%d: %03x, score %d", vfb->fb_address, vfb->width, vfb->height, info.signals, score);
 	if (score >= EFFECT_SCORE_THRESHOLD) {
-		INFO_LOG(Log::FrameBuf, "Effect buffer: %08x %dx%d %s (signals %02x), rendering at 1x", vfb->fb_address, vfb->width, vfb->height, GeBufferFormatToString(vfb->fb_format), info.signals);
+		INFO_LOG(Log::FrameBuf, "Effect buffer: %08x %dx%d %s (signals %03x), rendering at 1x", vfb->fb_address, vfb->width, vfb->height, GeBufferFormatToString(vfb->fb_format), info.signals);
 		info.confirmed = true;
 	}
 }
@@ -2353,9 +2354,11 @@ void FramebufferManagerCommon::NotifyFramebufferSampled(VirtualFramebuffer *src)
 
 	auto srcIt = effectBuffers_.find(EffectKey(src));
 	const bool srcCandidate = srcIt != effectBuffers_.end() && (srcIt->second.signals & EFFECT_SIGNALS_CANDIDATE) != 0;
+	// One blurred in place also needs to be stretched over something to count (see NotifyThroughDrawOffset).
+	const bool srcBlursItself = srcIt != effectBuffers_.end() && (srcIt->second.signals & EFFECT_SIGNAL_BLURS_ITSELF) != 0;
 
 	const bool dstCanBeEffect = CanBeEffectTarget(dst);
-	u8 dstSignals = 0;
+	u16 dstSignals = 0;
 	if (dstCanBeEffect) {
 		if (shrinks) {
 			dstSignals |= EFFECT_SIGNAL_DOWNSAMPLED;
@@ -2367,7 +2370,7 @@ void FramebufferManagerCommon::NotifyFramebufferSampled(VirtualFramebuffer *src)
 		}
 	}
 
-	u8 srcSignals = 0;
+	u16 srcSignals = 0;
 	if ((dstSignals & EFFECT_SIGNAL_CHAINED) && dst != src) {
 		srcSignals |= EFFECT_SIGNAL_FEEDS_CHAIN;
 	}
@@ -2393,7 +2396,7 @@ void FramebufferManagerCommon::NotifyFramebufferSampled(VirtualFramebuffer *src)
 		AddEffectSignals(dst, dstSignals);
 	}
 	// Only candidates collect the signals of what they're drawn into, or every texture would get an entry.
-	if (srcCandidate && srcSignals) {
+	if ((srcCandidate || srcBlursItself) && srcSignals) {
 		AddEffectSignals(src, srcSignals);
 	}
 }
@@ -2424,6 +2427,10 @@ VirtualFramebuffer *FramebufferManagerCommon::GetThroughDrawSource(u32 texAddr, 
 
 void FramebufferManagerCommon::NotifyThroughDrawOffset(VirtualFramebuffer *src, VirtualFramebuffer *dst, float dx, float dy, bool nearby, const ThroughDrawBounds &bounds) {
 	const int frame = gpuStats.totals.numFlips;
+	// Only blending counts for a buffer drawn from itself (see below).
+	if (src == dst && !gstate.isAlphaBlendEnabled()) {
+		return;
+	}
 	// A piece of the scene copied as it is into a 1x effect buffer (see SaveSceneCopies).
 	const bool oneToOne = fabsf((bounds.u2 - bounds.u1) - (bounds.x2 - bounds.x1)) < 0.5f && fabsf((bounds.v2 - bounds.v1) - (bounds.y2 - bounds.y1)) < 0.5f;
 	if (oneToOne && !nearby && !gstate.isAlphaBlendEnabled() && dst->renderScaleFactor == 1 && src->renderScaleFactor > 1 && IsEffectBuffer(dst) && !MayBeEffectBuffer(src) && pendingSceneCopies_.size() < 16) {
@@ -2457,6 +2464,15 @@ void FramebufferManagerCommon::NotifyThroughDrawOffset(VirtualFramebuffer *src, 
 		}
 	}
 	found->filtered = true;
+	// A buffer blurred where it is: Ratchet & Clank: Size Matters softens its 64x64 shadow map by drawing it
+	// over itself four times, a pixel off each way. At 4x those are four sharp copies 4 pixels apart, and the
+	// shadow on the ground shows them as steps. It's only an effect once it's also stretched over something.
+	if (src == dst) {
+		if (CanBeEffectTarget(dst)) {
+			AddEffectSignals(dst, EFFECT_SIGNAL_BLURS_ITSELF);
+		}
+		return;
+	}
 	if (found->copied && CanBeEffectTarget(dst)) {
 		AddEffectSignals(dst, EFFECT_SIGNAL_FILTERED);
 	}
@@ -2757,7 +2773,7 @@ Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectComposite(VirtualFrameb
 		return src->fbo;
 	}
 	const bool masked = EffectCompositeIsMasked();
-	const int param = (g_Config.iEffectsSpread << 14) | (g_Config.iEffectsOpacity << 4) | ((int)EffectCompositeDarkens() << 3) | ((int)masked << 2) | (int)GetEffectOpacityMode();
+	const int param = (g_Config.iEffectsSpread << 14) | (g_Config.iEffectsOpacity << 4) | ((int)EffectCompositeShadows() << 13) | ((int)EffectCompositeDarkens() << 3) | ((int)masked << 2) | (int)GetEffectOpacityMode();
 	if (effectSourceVfb_ == src && effectSourceBindSeq_ == src->colorBindSeq && effectSourceFrame_ == gpuStats.totals.numFlips && effectSourceParam_ == param) {
 		return effectSourceCopy_;
 	}
@@ -2792,6 +2808,11 @@ bool FramebufferManagerCommon::EffectCompositeDarkens() {
 		(funcA == GE_SRCBLEND_FIXA && gstate.getFixA() == 0 && funcB == GE_DSTBLEND_SRCCOLOR);
 }
 
+bool FramebufferManagerCommon::EffectCompositeShadows() {
+	return gstate.isAlphaBlendEnabled() && gstate.getBlendEq() == GE_BLENDMODE_MUL_AND_ADD && gstate.getBlendFuncA() == GE_SRCBLEND_FIXA &&
+		gstate.getFixA() == 0 && gstate.getBlendFuncB() == GE_DSTBLEND_INVSRCCOLOR;
+}
+
 Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuffer *from, int w, int h, bool masked, float blurScale, bool applyOpacity) {
 	const VirtualFramebuffer *dst = currentRenderVfb_;
 	if (!dst) {
@@ -2815,6 +2836,9 @@ Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuff
 	// either: the wider layers turned them into a faint grey haze. It gets the first layer with a lighter blur,
 	// then the darker of it and copies a quarter of a pixel (at 1x) to each side, so the lines stay as dark and
 	// solid as the PSP draws them, only without its steps.
+	// A shadow, the scene multiplied by one minus the effect (Ratchet & Clank: Size Matters' soft shadow under
+	// characters), is the same: the wider layers spread it into a faint smudge without its shape. It only gets
+	// the first layer, with the usual blur.
 	// mix is 0.46 at 25%, 0.65 at 100%, 0.85 from 180%.
 	const float mix = std::min(0.4f + 0.25f * spread, 0.85f);
 	const int alpha = (int)(mix * 256.0f + 0.5f);
@@ -2823,7 +2847,7 @@ Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuff
 	Draw2DPipeline *copyPipeline = Get2DPipeline(DRAW2D_COPY_COLOR);
 	const int MAX_LEVELS = 4;
 	const bool darkens = EffectCompositeDarkens();
-	const int LEVELS = masked || darkens ? 1 : MAX_LEVELS;
+	const int LEVELS = masked || darkens || EffectCompositeShadows() ? 1 : MAX_LEVELS;
 	const float OUTWARD = 0.35f;
 	int levelW[MAX_LEVELS];
 	int levelH[MAX_LEVELS];

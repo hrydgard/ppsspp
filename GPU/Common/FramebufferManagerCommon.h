@@ -459,6 +459,8 @@ public:
 	static bool EffectCompositeIsMasked();
 	// The current draw multiplies the scene by the effect, so it's dark lines or shading (see SmoothEffectTexture).
 	static bool EffectCompositeDarkens();
+	// The current draw darkens the scene where the effect is bright: a shadow (see SmoothEffectTexture).
+	static bool EffectCompositeShadows();
 	// Auto (smooth): the current draw multiplies the scene by an outline found as a filter (see DrawCelOutline).
 	bool DrawsCelOutline(const VirtualFramebuffer *src) const;
 	// Draws the outline over the scene once a frame, and returns a white texture for the game's own draws.
@@ -817,7 +819,7 @@ protected:
 	// one address), and they need to be at the same scale, or the copies between them show 1x texels.
 	// Each buffer collects signals over its use, and is an effect buffer once their weights (EffectSignalWeight)
 	// add up to EFFECT_SCORE_THRESHOLD. A single signal is never enough.
-	enum EffectSignal : u8 {
+	enum EffectSignal : u16 {
 		EFFECT_SIGNAL_DOWNSAMPLED = 1,  // Drawn from a framebuffer at least twice its size.
 		EFFECT_SIGNAL_CHAINED = 2,      // Drawn from a candidate (see below) without being enlarged: blur passes.
 		EFFECT_SIGNAL_FEEDS_CHAIN = 4,  // A candidate drawn into another one (the next blur pass).
@@ -826,6 +828,7 @@ protected:
 		EFFECT_SIGNAL_SMALL = 32,       // Small enough for the Balanced size preset.
 		EFFECT_SIGNAL_FILTERED = 64,    // Copied from another framebuffer, then drawn from it again a pixel or less off (a filter).
 		EFFECT_SIGNAL_FILTERS = 128,    // Filtered, and drawn into another framebuffer that way too.
+		EFFECT_SIGNAL_BLURS_ITSELF = 256,  // Drawn over itself, blended, a pixel or two off at least twice: a soft shadow.
 		// A candidate is a buffer that may be part of an effect chain, which takes one of these.
 		EFFECT_SIGNALS_CANDIDATE = EFFECT_SIGNAL_DOWNSAMPLED | EFFECT_SIGNAL_CHAINED,
 	};
@@ -833,14 +836,14 @@ protected:
 		EFFECT_SCORE_THRESHOLD = 8,
 	};
 	struct EffectBufferInfo {
-		u8 signals = 0;
+		u16 signals = 0;
 		bool confirmed = false;
 		// A filter multiplied over the scene: an outline (see DrawCelOutline).
 		bool multiplied = false;
 	};
 	static int EffectSignalWeight(EffectSignal signal);
 	static bool GetQueuedDrawScale(bool *shrinks, bool *grows);
-	void AddEffectSignals(const VirtualFramebuffer *vfb, u8 signals);
+	void AddEffectSignals(const VirtualFramebuffer *vfb, u16 signals);
 	void NotifyEffectBufferDisplayed(const VirtualFramebuffer *vfb);
 	void SetEffect16Bit(const VirtualFramebuffer *vfb);
 	static u64 EffectKey(const VirtualFramebuffer *vfb);
