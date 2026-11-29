@@ -615,9 +615,8 @@ u32 GPUCommonHW::CheckGPUFeatures() const {
 	}
 
 	// Smooth, or effects left at it: in the Auto levels of "Lower resolution for effects", effect buffers always
-	// lose precision like the PSP's 16-bit ones, smoothly unless "16-bit color for effects" (or Accurate
-	// rounding) asks for the PSP's own rounding.
-	if (g_Config.iRound16BitColor == 2 || (g_Config.iRound16BitColor == 0 && !g_Config.bEffects16BitColor && g_Config.iBloomHack >= 4)) {
+	// lose precision like the PSP's 16-bit ones, smoothly unless Accurate rounding asks for the PSP's own rounding.
+	if (g_Config.iRound16BitColor == 2 || (g_Config.iRound16BitColor == 0 && g_Config.iBloomHack >= 4)) {
 		features |= GPU_USE_SMOOTH_16BIT_COLOR;
 	}
 

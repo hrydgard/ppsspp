@@ -1063,8 +1063,6 @@ static constexpr ConfigSetting graphicsSettings[] = {
 		.Label(I18NCat::GRAPHICS, "Effects spread").Range(25, 300, 25).Units("%"),
 	ConfigSetting("EffectsOpacity", SETTING(g_Config, iEffectsOpacity), 100, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Effects opacity").Range(0, 100, 5).Units("%").ZeroLabel("Off"),
-	ConfigSetting("Effects16BitColor", SETTING(g_Config, bEffects16BitColor), false, CfgFlag::PER_GAME)
-		.Label(I18NCat::GRAPHICS, "16-bit color for effects"),
 	ConfigSetting("Round16BitColor", SETTING(g_Config, iRound16BitColor), 0, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "16-bit color rounding").Choices(round16BitColorNames),
 	ConfigSetting("Round16BitColorExact", SETTING(g_Config, bRound16BitColorExact), false, CfgFlag::PER_GAME)

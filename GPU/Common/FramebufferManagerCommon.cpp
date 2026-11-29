@@ -2233,12 +2233,13 @@ int FramebufferManagerCommon::EffectSignalWeight(EffectSignal signal) {
 	}
 }
 
-// "16-bit color for effects": the PSP stores a 16-bit framebuffer's color with 5 (or 4, or 6) bits per channel,
+// 16-bit effects: the PSP stores a 16-bit framebuffer's color with 5 (or 4, or 6) bits per channel,
 // while it's kept here at 8.
 // An effect chain blends into its buffers over many passes, and the PSP rounds down after each: a red glow's
 // small green and blue fade out, where here they add up and turn it pink. So draws into a 16-bit effect buffer
-// round their color the same way (in the shader, which also has to do their blending for that). Effect buffers
-// are small, which keeps the cost of that down. Off by default, as it brings back the PSP's banding too.
+// lose that precision too (in the shader, which also has to do their blending for that). Effect buffers are
+// small, which keeps the cost of that down. The loss is smooth, without the PSP's banding, unless "16-bit color
+// rounding" is set to Accurate.
 static u8 Effect16BitModeFor(GEBufferFormat format) {
 	switch (format) {
 	case GE_FORMAT_5551: return EFFECT_16BIT_5551;
@@ -2251,8 +2252,8 @@ static u8 Effect16BitModeFor(GEBufferFormat format) {
 void FramebufferManagerCommon::SetEffect16Bit(const VirtualFramebuffer *vfb) {
 	u8 mode = EFFECT_16BIT_OFF;
 	// Ratchet & Clank's bloom relies on the PSP's 16-bit buffers dropping its faintest light: at 8 bits that piles
-	// up into a box around a glow. So effects always lose that precision, smoothly unless "16-bit color for
-	// effects" asks for the PSP's rounding (see GPU_USE_SMOOTH_16BIT_COLOR).
+	// up into a box around a glow. So effects always lose that precision, smoothly unless Accurate
+	// rounding asks for the PSP's own (see GPU_USE_SMOOTH_16BIT_COLOR).
 	if (vfb && BloomHackRendersEffectsAt1x(bloomHack_) && IsEffectBuffer(vfb)) {
 		mode = Effect16BitModeFor(vfb->fb_format);
 	}
