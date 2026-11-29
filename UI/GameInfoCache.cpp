@@ -227,13 +227,15 @@ u64 GameInfo::GetSizeUncompressedInBytes() {
 	default:
 	{
 		std::string errorString;
-		BlockDevice *blockDevice = ConstructBlockDevice(GetFileLoader().get(), &errorString);
+		// Hold on to the loader while the block device uses it, a work item can dispose of ours meanwhile.
+		std::shared_ptr<FileLoader> loader = GetFileLoader();
+		BlockDevice *blockDevice = ConstructBlockDevice(loader.get(), &errorString);
 		if (blockDevice) {
 			u64 size = blockDevice->GetUncompressedSize();
 			delete blockDevice;
 			return size;
 		} else {
-			return GetFileLoader()->FileSize();
+			return loader->FileSize();
 		}
 	}
 	}
@@ -371,8 +373,8 @@ bool IsInstalledGameData(const Path &saveDir) {
 }
 
 bool GameInfo::CreateLoader() {
+	std::lock_guard<std::mutex> guard(loaderLock);
 	if (!fileLoader) {
-		std::lock_guard<std::mutex> guard(loaderLock);
 		fileLoader.reset(ConstructFileLoader(filePath_));
 		if (!fileLoader)
 			return false;
@@ -919,7 +921,9 @@ handleELF:
 					info_->MarkReadyNoLock(flags_);
 					return;
 				}
-				std::shared_ptr<BlockDevice> bd(ConstructBlockDevice(info_->GetFileLoader().get(), &errorString));
+				// The block device doesn't own the loader, fl keeps it alive. Asking info_ again could get a different
+				// one: another work item for this game disposes of info_'s loader when it finishes.
+				std::shared_ptr<BlockDevice> bd(ConstructBlockDevice(fl.get(), &errorString));
 				if (!bd) {
 					ERROR_LOG(Log::Loader, "Failed constructing block device for ISO %s: %s", info_->GetFilePath().ToVisualString().c_str(), errorString.c_str());
 					std::unique_lock<std::mutex> lock(info_->lock);
