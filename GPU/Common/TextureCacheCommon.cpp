@@ -2718,6 +2718,29 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 
 		draw2D_->Blit(textureShader, u1, v1, u2, v2, u1 * halves, v1, u2 * halves, v2, framebuffer->renderWidth, framebuffer->renderHeight, depalWidth, framebuffer->renderHeight, false, framebuffer->renderScaleFactor);
 
+		// Stretched 2x, a draw's edge pixels can read a pixel past the part converted here, which holds whatever was
+		// converted there before: on GLES the texture coordinate is mediump, and at 4x it only reaches every other
+		// pixel of the output. MX vs ATV Reflex reads its depth into fog a 16 pixel strip at a time, so the last
+		// column of each strip took the fog of another part of the screen: a line through the sky every 16 pixels.
+		// So the edge columns are repeated outward, a texel's worth.
+		if (depthIntoHalves && framebuffer->renderScaleFactor > 1 && bounds.minV < bounds.maxV) {
+			Draw2DPipeline *copyPipeline = framebufferManager_->Get2DPipeline(DRAW2D_COPY_COLOR);
+			const float margin = (float)framebuffer->renderScaleFactor;
+			const float left = u1 * halves;
+			const float right = u2 * halves;
+			Draw::Framebuffer *edge = copyPipeline ? framebufferManager_->GetTempFBO(TempFBO::BLIT, (u16)margin, (u16)framebuffer->renderHeight) : nullptr;
+			if (edge && right - left >= margin) {
+				if (left >= margin) {
+					framebufferManager_->BlitUsingRaster(depalFBO, left, v1, left + 1.0f, v2, edge, 0.0f, v1, margin, v2, false, 1, copyPipeline, "DepalEdgeL");
+					framebufferManager_->BlitUsingRaster(edge, 0.0f, v1, margin, v2, depalFBO, left - margin, v1, left, v2, false, 1, copyPipeline, "DepalEdgeL2");
+				}
+				if (right + margin <= depalWidth) {
+					framebufferManager_->BlitUsingRaster(depalFBO, right - 1.0f, v1, right, v2, edge, 0.0f, v1, margin, v2, false, 1, copyPipeline, "DepalEdgeR");
+					framebufferManager_->BlitUsingRaster(edge, 0.0f, v1, margin, v2, depalFBO, right, v1, right + margin, v2, false, 1, copyPipeline, "DepalEdgeR2");
+				}
+			}
+		}
+
 		gpuStats.perFrame.numDepal++;
 
 		gstate_c.curTextureWidth = clut8From16 ? texWidth * 2 : texWidth;
