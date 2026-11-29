@@ -334,7 +334,7 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	// Both Auto levels, BLOOMHACK_AUTO and BLOOMHACK_AUTO_SMOOTH.
 	page->Setting(&g_Config.bEffects16BitColor).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering && (g_Config.iBloomHack == 4 || g_Config.iBloomHack == 5);
-	}).Hint({I18NCat::GRAPHICS, "Effects16BitColorHint", "Rounds effects drawn in 16-bit color like the PSP does. Closer to its colors, with some banding."});
+	}).Hint({I18NCat::GRAPHICS, "Effects16BitColorHint", "Effects drawn in 16-bit color always lose precision like on the PSP, smoothly. This rounds them like the PSP does instead: exact, with some banding."});
 	page->Setting(&g_Config.iRound16BitColor).Disabled(&g_Config.bSoftwareRendering).Hint({I18NCat::GRAPHICS, "Round16BitColorHint", "Games drawing in 16-bit color look less washed out. Accurate rounds colors like the PSP, dithered where the game dithers. Smooth comes close without any banding."});
 	// With framebuffer fetch, translucent draws always blend exactly, so the option does nothing.
 	page->Setting(&g_Config.bRound16BitColorExact).Visible(!draw->GetDeviceCaps().framebufferFetchSupported).EnabledFunc([] {

@@ -84,7 +84,11 @@ int FramebufferManagerCommon::EffectiveBloomHack() {
 	if (PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn) {
 		return 3;
 	} else if (PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOff) {
-		return 0;
+		// That's for the levels that go by size alone: the Auto ones only take buffers used like an effect.
+		// Ratchet & Clank, which the size based levels make look terrible, has a bloom they find.
+		if (g_Config.iBloomHack < BLOOMHACK_AUTO) {
+			return 0;
+		}
 	}
 	// Not past the last level, which an edited or newer config could have.
 	return std::min(g_Config.iBloomHack, (int)BLOOMHACK_AUTO_SMOOTH);
@@ -2246,7 +2250,10 @@ static u8 Effect16BitModeFor(GEBufferFormat format) {
 
 void FramebufferManagerCommon::SetEffect16Bit(const VirtualFramebuffer *vfb) {
 	u8 mode = EFFECT_16BIT_OFF;
-	if (vfb && g_Config.bEffects16BitColor && BloomHackRendersEffectsAt1x(bloomHack_) && IsEffectBuffer(vfb)) {
+	// Ratchet & Clank's bloom relies on the PSP's 16-bit buffers dropping its faintest light: at 8 bits that piles
+	// up into a box around a glow. So effects always lose that precision, smoothly unless "16-bit color for
+	// effects" asks for the PSP's rounding (see GPU_USE_SMOOTH_16BIT_COLOR).
+	if (vfb && BloomHackRendersEffectsAt1x(bloomHack_) && IsEffectBuffer(vfb)) {
 		mode = Effect16BitModeFor(vfb->fb_format);
 	}
 	if (gstate_c.effect16Bit != mode) {
@@ -2268,7 +2275,7 @@ void FramebufferManagerCommon::SetEffect16Bit(const VirtualFramebuffer *vfb) {
 // draw that has the most left to lose).
 u8 FramebufferManagerCommon::Effect16BitForComposite(const VirtualFramebuffer *src) const {
 	const VirtualFramebuffer *dst = currentRenderVfb_;
-	if (!g_Config.bEffects16BitColor || !dst || dst == src || !BloomHackRendersEffectsAt1x(bloomHack_) || !IsEffectBuffer(src) || MayBeEffectBuffer(dst)) {
+	if (!dst || dst == src || !BloomHackRendersEffectsAt1x(bloomHack_) || !IsEffectBuffer(src) || MayBeEffectBuffer(dst)) {
 		return EFFECT_16BIT_OFF;
 	}
 	return Effect16BitModeFor(dst->fb_format);
