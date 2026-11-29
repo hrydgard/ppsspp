@@ -548,6 +548,7 @@ void TextureCacheCommon::UpdateMaxSeenV(TexCacheEntry *entry, bool throughMode) 
 }
 
 TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
+	gstate_c.feedbackAlpha = 1.0f;
 	u8 level = 0;
 	if (IsFakeMipmapChange()) {
 		level = std::max(0, gstate.getTexLevelOffset16() / 16);

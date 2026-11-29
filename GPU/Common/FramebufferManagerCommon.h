@@ -452,7 +452,7 @@ public:
 	bool SmoothsEffectComposite(const VirtualFramebuffer *src) const;
 	// The same for a texture made from it, like a depal pass's output. w x h at 1x. masked is
 	// EffectCompositeIsMasked(). Returns nullptr on failure, and leaves another render target bound.
-	Draw::Framebuffer *SmoothEffectTexture(Draw::Framebuffer *from, int w, int h, bool masked);
+	Draw::Framebuffer *SmoothEffectTexture(Draw::Framebuffer *from, int w, int h, bool masked, float blurScale = 1.0f, bool applyOpacity = true);
 	// The current draw is limited to part of the scene by a stencil test (see SmoothEffectTexture).
 	static bool EffectCompositeIsMasked();
 	// The current draw multiplies the scene by the effect, so it's dark lines or shading (see SmoothEffectTexture).
@@ -862,6 +862,14 @@ protected:
 	Draw::Framebuffer *BlurEffectSource(Draw::Framebuffer *from, int w, int h, float sigma);
 	Draw::Framebuffer *SmoothEffectComposite(VirtualFramebuffer *src);
 	Draw::Framebuffer *FilterSourceAt1x(VirtualFramebuffer *src);
+	bool IsFeedbackSource(const VirtualFramebuffer *src, const VirtualFramebuffer *dst) const;
+	Draw::Framebuffer *SoftFeedback(VirtualFramebuffer *src);
+	float FeedbackAlpha() const;
+	const VirtualFramebuffer *feedbackVfb_ = nullptr;
+	Draw::Framebuffer *feedbackCopy_ = nullptr;
+	int feedbackBindSeq_ = -1;
+	int feedbackFrame_ = -1;
+	int feedbackParam_ = -1;
 	bool IsFilterBuffer(const VirtualFramebuffer *vfb) const;
 	bool CanDrawCelOutlines() const;
 	bool IsCelOutlineBuffer(const VirtualFramebuffer *vfb) const;

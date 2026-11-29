@@ -1109,6 +1109,8 @@ void FramebufferManagerCommon::DestroyFramebuf(VirtualFramebuffer *v) {
 		filterSourceVfb_ = nullptr;
 	if (celSourceVfb_ == v)
 		celSourceVfb_ = nullptr;
+	if (feedbackVfb_ == v)
+		feedbackVfb_ = nullptr;
 	if (displayFramebuf_ == v)
 		displayFramebuf_ = nullptr;
 	if (prevDisplayFramebuf_ == v)
@@ -1626,6 +1628,10 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 			}
 			if (fbo == framebuffer->fbo) {
 				fbo = FilterSourceAt1x(framebuffer);
+			}
+			if (fbo == framebuffer->fbo && IsFeedbackSource(framebuffer, currentRenderVfb_)) {
+				fbo = SoftFeedback(framebuffer);
+				gstate_c.feedbackAlpha = FeedbackAlpha();
 			}
 		}
 		draw_->BindFramebufferAsTexture(fbo, stage, Draw::Aspect::COLOR_BIT, layer);
@@ -2159,7 +2165,7 @@ bool FramebufferManagerCommon::DrawsEffectOverScene(const VirtualFramebuffer *sr
 	if (!SmoothsEffects() || g_Config.iEffectsOpacity <= 0) {
 		return false;
 	}
-	// DrawCelOutline fades its own outline.
+	// DrawCelOutline fades its own outline, and SoftFeedback the previous frame.
 	return currentRenderVfb_ && src != currentRenderVfb_ && IsEffectBuffer(src) && !MayBeEffectBuffer(currentRenderVfb_) && !DrawsCelOutline(src);
 }
 
@@ -2167,7 +2173,7 @@ bool FramebufferManagerCommon::SkipsEffectDraw(const VirtualFramebuffer *target)
 	if (!SmoothsEffects() || g_Config.iEffectsOpacity > 0 || !TracksEffectBuffers()) {
 		return false;
 	}
-	if (!target || !gstate.isTextureMapEnabled() || gstate.isModeClear() || effectBuffers_.empty() || MayBeEffectBuffer(target)) {
+	if (!target || !gstate.isTextureMapEnabled() || gstate.isModeClear() || MayBeEffectBuffer(target)) {
 		return false;
 	}
 	u32 texAddr = gstate.getTextureAddress(0) & 0x3FFFFFFF;
@@ -2175,7 +2181,7 @@ bool FramebufferManagerCommon::SkipsEffectDraw(const VirtualFramebuffer *target)
 		texAddr &= 0x041FFFFF;
 	}
 	for (const VirtualFramebuffer *vfb : vfbs_) {
-		if (vfb != target && texAddr >= vfb->fb_address && texAddr < vfb->fb_address + vfb->FbStrideInBytes() * vfb->bufferHeight && IsEffectBuffer(vfb)) {
+		if (vfb != target && texAddr >= vfb->fb_address && texAddr < vfb->fb_address + vfb->FbStrideInBytes() * vfb->bufferHeight && (IsEffectBuffer(vfb) || IsFeedbackSource(vfb, target))) {
 			return true;
 		}
 	}
@@ -2618,6 +2624,56 @@ Draw::Framebuffer *FramebufferManagerCommon::DrawCelOutline(const VirtualFramebu
 	return white;
 }
 
+// The previous frame, blended over this one: what's displayed, drawn in 2D with alpha blending into another
+// framebuffer of the same size. A game can do that to leave trails (motion blur) behind moving things: NPUH10024
+// draws the previous frame twice at 25-31%, a few pixels off and slightly zoomed. On
+// the PSP the copies are as soft as its pixels, so that's a smear; at a higher resolution they're sharp, so
+// everything moving left a stack of sharp edges behind.
+bool FramebufferManagerCommon::IsFeedbackSource(const VirtualFramebuffer *src, const VirtualFramebuffer *dst) const {
+	if (!TracksEffectBuffers() || !dst || src == dst || !src->fbo || src->renderScaleFactor <= 1) {
+		return false;
+	}
+	// Shown now, or before (the displayed address is the one shown, by the time the next frame is drawn).
+	const bool displayed = (src->usageFlags & FB_USAGE_DISPLAYED_FRAMEBUFFER) != 0 || src->fb_address == displayFramebufPtr_;
+	if (!displayed || src->width != dst->width || src->height != dst->height) {
+		return false;
+	}
+	return gstate.isModeThrough() && gstate.isTextureMapEnabled() && gstate.isAlphaBlendEnabled() && !MayBeEffectBuffer(dst);
+}
+
+// Gives the previous frame the PSP's softness: shrunk to 1x (Auto). In Auto (smooth) the trails are also made
+// more delicate, since even soft they're a stack of the last frames' poses, a few pixels apart:
+// - They're blurred three times as wide as a stencil-limited effect (times Effects spread), so what moved turns
+//   into a faint smear instead of copies of its shape.
+// - They're faded: the draws' alpha comes from their vertices (not the texture), so it's scaled there (see
+//   feedbackAlpha), to half the game's at 100% Effects opacity. At 0 the draws are skipped.
+float FramebufferManagerCommon::FeedbackAlpha() const {
+	return SmoothsEffects() ? std::min(std::max(g_Config.iEffectsOpacity, 0), 100) / 200.0f : 1.0f;
+}
+
+Draw::Framebuffer *FramebufferManagerCommon::SoftFeedback(VirtualFramebuffer *src) {
+	const int param = SmoothsEffects() ? g_Config.iEffectsSpread : -2;
+	if (feedbackVfb_ == src && feedbackBindSeq_ == src->colorBindSeq && feedbackFrame_ == gpuStats.totals.numFlips && feedbackParam_ == param) {
+		return feedbackCopy_;
+	}
+	const int w = src->renderWidth / src->renderScaleFactor;
+	const int h = src->renderHeight / src->renderScaleFactor;
+	Draw::Framebuffer *result = ResampleEffectSource(src->fbo, src->renderWidth, src->renderHeight, w, h);
+	if (result && SmoothsEffects()) {
+		result = SmoothEffectTexture(result, w, h, true, 3.0f, false);
+	}
+	RebindFramebuffer("After SoftFeedback");
+	if (!result) {
+		return src->fbo;
+	}
+	feedbackVfb_ = src;
+	feedbackCopy_ = result;
+	feedbackBindSeq_ = src->colorBindSeq;
+	feedbackFrame_ = gpuStats.totals.numFlips;
+	feedbackParam_ = param;
+	return result;
+}
+
 // Auto (smooth): the effect buffer is at 1x as in Auto, so what it holds matches the PSP. But the draw that
 // stretches it over the full resolution scene does so with plain bilinear filtering (or nearest), which shows
 // every 1x texel as a block or diamond. That draw gets a copy scaled up smoothly instead (SmoothEffectTexture).
@@ -2670,7 +2726,7 @@ bool FramebufferManagerCommon::EffectCompositeDarkens() {
 		(funcA == GE_SRCBLEND_FIXA && gstate.getFixA() == 0 && funcB == GE_DSTBLEND_SRCCOLOR);
 }
 
-Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuffer *from, int w, int h, bool masked) {
+Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuffer *from, int w, int h, bool masked, float blurScale, bool applyOpacity) {
 	const VirtualFramebuffer *dst = currentRenderVfb_;
 	if (!dst) {
 		return nullptr;
@@ -2711,7 +2767,7 @@ Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuff
 		levelH[i] = i == 0 ? h * 2 : std::max(4, h >> (i - 1));
 		Draw::Framebuffer *scaled = ResampleEffectSource(from, w, h, levelW[i], levelH[i]);
 		// Nine taps cover up to about 4.5 texels smoothly.
-		levels[i] = scaled ? BlurEffectSource(scaled, levelW[i], levelH[i], darkens ? 0.75f : 1.5f * std::max(spread, 0.75f)) : nullptr;
+		levels[i] = scaled ? BlurEffectSource(scaled, levelW[i], levelH[i], (darkens ? 0.75f : 1.5f * std::max(spread, 0.75f)) * blurScale) : nullptr;
 		if (!levels[i]) {
 			break;
 		}
@@ -2769,7 +2825,7 @@ Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuff
 	// targets are free again by now; at scale 2 the result may be one of them.
 	const int opacity = std::min(std::max(g_Config.iEffectsOpacity, 0), 100);
 	const EffectOpacityMode opacityMode = GetEffectOpacityMode();
-	if (result && opacity != 100 && opacityMode != EffectOpacityMode::FIXED_COLORS) {
+	if (result && applyOpacity && opacity != 100 && opacityMode != EffectOpacityMode::FIXED_COLORS) {
 		Draw2DPipeline *scalePipeline = Get2DPipeline(opacityMode == EffectOpacityMode::ALPHA ? DRAW2D_COPY_SCALE_ALPHA : DRAW2D_COPY_SCALE_RGB);
 		Draw::Framebuffer *scaled = GetTempFBO(TempFBO::EFFECT_SOURCE_3, w * scale, h * scale);
 		if (scaled == result) {
@@ -4031,6 +4087,7 @@ void FramebufferManagerCommon::DestroyAllFBOs() {
 	filterSourceVfb_ = nullptr;
 	filterSourceCopy_ = nullptr;
 	celSourceVfb_ = nullptr;
+	feedbackVfb_ = nullptr;
 	// Or a new framebuffer at the same address would skip its depth shift.
 	depthShiftedFor_ = 0;
 	lastRenderAddress_ = 0;

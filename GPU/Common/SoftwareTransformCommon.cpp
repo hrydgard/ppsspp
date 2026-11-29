@@ -173,6 +173,7 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 		const u32 materialAmbientRGBA = gstate.getMaterialAmbientRGBA();
 		const bool hasColor = reader.hasColor0();
 		const bool hasUV = reader.hasUV();
+		const float feedbackAlpha = gstate.isTextureMapEnabled() ? gstate_c.feedbackAlpha : 1.0f;
 
 		float uscale = 1.0f;
 		float vscale = 1.0f;
@@ -193,6 +194,10 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 				vert.color0_32 = reader.ReadColor0_8888();
 			} else {
 				vert.color0_32 = materialAmbientRGBA;
+			}
+			if (feedbackAlpha != 1.0f) {
+				const u32 alpha = (u32)((vert.color0_32 >> 24) * feedbackAlpha + 0.5f);
+				vert.color0_32 = (vert.color0_32 & 0x00FFFFFF) | (std::min(alpha, 255u) << 24);
 			}
 
 			if (hasUV) {
