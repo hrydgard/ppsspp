@@ -560,6 +560,7 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 		gstate_c.SetTextureIs3D(false);
 		gstate_c.SetTextureIsArray(false);
 		gstate_c.SetTextureIsFramebuffer(false);
+		gstate_c.SetTextureScale(1.0f);
 		gstate_c.SetShaderDepal(ShaderDepalMode::OFF);
 		return TextureApplyResult();
 	}
@@ -1006,6 +1007,7 @@ TextureApplyResult TextureCacheCommon::ApplyTextureFinish(TexCacheEntry *entry, 
 	}
 	gstate_c.SetTextureIsArray(false);  // Ordinary 2D textures still aren't used by array view in VK. We probably might as well, though, at this point..
 	gstate_c.SetTextureIsFramebuffer(false);
+	gstate_c.SetTextureScale(1.0f);
 	entry->lastFrame = gpuStats.totals.numFlips;
 	if (entry->status & TexStatus::CLUT_GPU) {
 		_dbg_assert_(entry->status & TexStatus::CLUT8_INDEXED);
@@ -2725,6 +2727,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 		framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");
 
 		draw_->BindFramebufferAsTexture(depalFBO, 0, Draw::Aspect::COLOR_BIT, Draw::ALL_LAYERS);
+		gstate_c.SetTextureScale((float)depalFBO->Width() / (float)gstate_c.curTextureWidth);
 		BoundFramebufferTexture();
 
 		const u32 bytesPerColor = clutFormat == GE_CMODE_32BIT_ABGR8888 ? sizeof(u32) : sizeof(u16);

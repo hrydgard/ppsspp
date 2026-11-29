@@ -400,6 +400,8 @@ public:
 	// Otherwise it doesn't get called.
 	void NotifyBlockTransferAfter(u32 dstBasePtr, int dstStride, int dstX, int dstY, u32 srcBasePtr, int srcStride, int srcX, int srcY, int w, int h, int bpp, u32 skipDrawReason);
 
+	// Binds a texture for vfb and notes its scale for the texture clamp (gstate_c.SetTextureScale).
+	void BindColorTextureScaled(Draw::Framebuffer *fbo, const VirtualFramebuffer *framebuffer, int stage, int layer);
 	bool BindFramebufferAsColorTexture(int stage, VirtualFramebuffer *framebuffer, int flags, int layer);
 	void ReadFramebufferToMemory(VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, Draw::ReadbackMode mode);
 	// Reads the rows covering size bytes from the start of the framebuffer at addr. Returns false if there is none.
