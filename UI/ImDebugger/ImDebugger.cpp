@@ -2776,7 +2776,7 @@ void ImDebugger::Frame(MIPSDebugInterface *mipsDebug, GPUCommon *gpuDebug, Draw:
 					System_PostUIMessage(UIMessage::REQUEST_GAME_BOOT, path.ToString());
 				});
 			}
-			if (ImGui::MenuItem("Load XMB (VSH)")) {
+			if (ImGui::MenuItem("Launch XMB")) {
 				System_PostUIMessage(UIMessage::REQUEST_GAME_BOOT, InstalledFirmwareFile("vsh/module/vshmain.prx").ToString());
 			}
 			if (ImGui::MenuItem("Open directory...")) {

@@ -33,7 +33,7 @@ Environment variables:
 | `PPSSPP_CPUFUZZ_VERBOSE` | print every case before running it, to find one that crashes |
 | `PPSSPP_CPUFUZZ_DUMP` | write every core's end state of every case to a file |
 | `PPSSPP_CPUFUZZ_STRICT` | fail on any difference, not only on a crash |
-| `PPSSPP_CPUFUZZ_OPS` | comma-separated instruction name prefixes to generate only; `dot` is the dot products and the prefix ops |
+| `PPSSPP_CPUFUZZ_OPS` | comma-separated instruction name prefixes to generate only; `dot` is the dot products and the prefix ops. The names are those in `MIPSTables.cpp` (`v(h)tfm`, not `vtfm`), and a prefix that matches nothing fails the test |
 | `PPSSPP_CPUFUZZ_HOSTEXT` | `+` or `-`: turn the JIT's optional host extensions on or off (RISC-V Zba/Zbb/Zbs/Zcb/Zfa/Zfh/Zicond, and V with `-`, LoongArch LSX/LASX); the `VFPUDotJit` test follows it too |
 | `PPSSPP_CPUFUZZ_BLOCKS` | print the IR and host code of every block the JITs ran, after each case |
 | `PPSSPP_CPUFUZZ_UNKNOWNPREFIX` | compile as after a block left a prefix uneaten |

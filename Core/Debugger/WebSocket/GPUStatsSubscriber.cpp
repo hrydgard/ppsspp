@@ -82,6 +82,7 @@ struct WebSocketGPUStatsState : public DebuggerSubscriber {
 
 	static void FlipForwarder(void *thiz);
 	void FlipListener();
+	void Relisten();
 
 protected:
 	bool forced_ = false;
@@ -171,9 +172,12 @@ void WebSocketGPUStatsState::Get(DebuggerRequest &req) {
 		return req.Fail("CPU not started");
 
 	const JsonNode *value = req.data.get("ticket");
-	std::lock_guard<std::mutex> guard(pendingLock_);
-	waitingTickets_.push_back(value ? json_stringify(value) : "");
-	sendNext_ = true;
+	{
+		std::lock_guard<std::mutex> guard(pendingLock_);
+		waitingTickets_.push_back(value ? json_stringify(value) : "");
+		sendNext_ = true;
+	}
+	Relisten();
 	req.ReplyLater();
 }
 
@@ -199,8 +203,19 @@ void WebSocketGPUStatsState::Feed(DebuggerRequest &req) {
 		Core_RunOnCPUThread([enable] { PSP_ForceDebugStats(enable); });
 		forced_ = enable;
 	}
-	std::lock_guard<std::mutex> guard(pendingLock_);
-	sendFeed_ = enable;
+	{
+		std::lock_guard<std::mutex> guard(pendingLock_);
+		sendFeed_ = enable;
+	}
+	if (enable)
+		Relisten();
+}
+
+// A game booting clears the flip listeners (DisplayHWInit()), so a connection opened before then
+// would never hear of a flip. Registering again each time costs nothing and covers that.
+void WebSocketGPUStatsState::Relisten() {
+	__DisplayForgetFlip(&WebSocketGPUStatsState::FlipForwarder, this);
+	__DisplayListenFlip(&WebSocketGPUStatsState::FlipForwarder, this);
 }
 
 void WebSocketGPUStatsState::Broadcast(net::WebSocketServer *ws) {

@@ -146,9 +146,11 @@ static int Replace_memcpy(MIPSState *mips) {
 			// Already logged.
 		} else if (std::min(destPtr, srcPtr) + bytes > std::max(destPtr, srcPtr)) {
 			// Overlap.  Star Ocean breaks if it's not handled in 16 bytes blocks.
+			// Each block is loaded whole before it's stored, which memmove does on every host (memcpy of
+			// a block that overlaps itself depends on the C library).
 			const u32 blocks = bytes & ~0x0f;
 			for (u32 offset = 0; offset < blocks; offset += 0x10) {
-				memcpy(dst + offset, src + offset, 0x10);
+				memmove(dst + offset, src + offset, 0x10);
 			}
 			for (u32 offset = blocks; offset < bytes; ++offset) {
 				dst[offset] = src[offset];
@@ -1064,6 +1066,23 @@ static int Hook_kankabanchoutbr_download_frame(MIPSState *mips) {
 	return 0;
 }
 
+// The bloom's bright pass runs on the CPU: it thresholds the 128x128 565 buffer the game renders the
+// scene into, 0x8000 bytes past its output (0417c000 -> 04174000), and the output is drawn over the scene.
+// Without a readback here it thresholds whatever frame was last downloaded, which sticks on screen.
+// The function starts 8 bytes in, after a `b self` stub the analyzer counts as part of it.
+static int Hook_kankabanchoutbr_bloom_threshold(MIPSState *mips) {
+	const u32 obj = mips->r[MIPS_REG_A0];
+	if (!Memory::IsValid4AlignedAddress(obj + 0x10)) {
+		return 0;
+	}
+	const u32 src = Memory::ReadUnchecked_U32(obj + 0x10) + 0x8000;
+	if (Memory::IsVRAMAddress(src)) {
+		gpu->PerformReadbackToMemory(src, 0x8000);
+		NotifyMemInfo(MemBlockFlags::WRITE, src, 0x8000, "kankabanchoutbr_bloom_threshold");
+	}
+	return 0;
+}
+
 static int Hook_orenoimouto_download_frame_2(MIPSState *mips) {
 	const u32 fb_address = mips->r[MIPS_REG_A4];
 	if (Memory::IsVRAMAddress(fb_address)) {
@@ -1587,6 +1606,49 @@ static int Hook_medievil_projectile_update(MIPSState *mips) {
 			break;
 		}
 		node = Memory::ReadUnchecked_U32(node + nextOffset);
+	}
+	return 0;
+}
+
+// Lumines' VS lobby. The console that accepts a challenge looks for the matching ESTABLISHED event
+// once, in its next logic update, and goes back to the opponent list if it isn't there. A PSP delivers
+// it 4-7 ms after SelectTarget (pspautotests net/adhoc/pair/matchingaccept), in time for that update,
+// but here the update comes 1.3 ms of emulated time later, so the match usually never started. Hooked
+// in the check for a request of our own still being answered, which keeps the lobby waiting: count a
+// peer we've accepted and aren't established with yet as one too, for up to 100 ms.
+static int Hook_lumines_vs_accept_wait(MIPSState *mips) {
+	static u64 waitingSince = 0;
+	static u64 lastCall = 0;
+	const u64 now = CoreTiming::GetGlobalTimeUs();
+	if (now - lastCall > 50000) {
+		// Not the accept we timed last.
+		waitingSince = 0;
+	}
+	lastCall = now;
+
+	// Ten 0x80-byte peers: flags (bit 0 is ESTABLISHED), then the game's state (3 is accepted).
+	const u32 peers = mips->r[MIPS_REG_S1] + 0x46B0;
+	const u32 result = mips->r[MIPS_REG_SP];
+	if (!Memory::IsValid4AlignedRange(peers, 10 * 0x80) || !Memory::IsValidRange(result, 1)) {
+		return 0;
+	}
+	bool accepted = false;
+	for (int i = 0; i < 10; i++) {
+		const u32 peer = peers + i * 0x80;
+		if ((Memory::ReadUnchecked_U32(peer) & 1) == 0 && Memory::ReadUnchecked_U32(peer + 4) == 3) {
+			accepted = true;
+		}
+	}
+	if (!accepted) {
+		waitingSince = 0;
+		return 0;
+	}
+	if (waitingSince == 0) {
+		waitingSince = now;
+	}
+	if (now - waitingSince < 100000) {
+		// 0 is "still waiting".
+		Memory::WriteUnchecked_U8(0, result);
 	}
 	return 0;
 }
@@ -2251,12 +2313,14 @@ static const ReplacementTableEntry entries[] = {
 	{ "syphonfilterls_draw_trail", &Hook_syphonfilterls_draw_trail, 0, REPFLAG_HOOK, 0x198 },
 	{ "zuma_pad_analog", &Hook_zuma_pad_analog, 0, REPFLAG_HOOK, 0x234 },
 	{ "zuma_aim_cursor", &Hook_zuma_aim_cursor, 0, REPFLAG_HOOK, 0x210 },
+	{ "lumines_vs_accept_wait", &Hook_lumines_vs_accept_wait, 0, REPFLAG_HOOK, 0x7C },
 	{ "syphonfilter_steer", &Hook_syphonfilter_steer_arrived, 0, REPFLAG_HOOK, 0x13E8 },
 	{ "syphonfilter_steer", &Hook_syphonfilter_steer_turn_rate, 0, REPFLAG_HOOK, 0x1610 },
 	{ "syphonfilterls_fade", &Hook_syphonfilterls_fade_hold, 0, REPFLAG_HOOK, 0x78 },
 	{ "syphonfilterls_fade", &Hook_syphonfilterls_fade_hold, 0, REPFLAG_HOOK, 0x18C },
 	{ "socomftb3_read_luminance", &Hook_socomftb3_read_luminance, 0, REPFLAG_HOOK, 0x4C },
 	{ "splitsecond_sun_visibility", &Hook_splitsecond_sun_visibility, 0, REPFLAG_HOOK, 0x744 },
+	{ "kankabanchoutbr_bloom_threshold", &Hook_kankabanchoutbr_bloom_threshold, 0, REPFLAG_HOOK, 0x8 },
 	{}
 };
 

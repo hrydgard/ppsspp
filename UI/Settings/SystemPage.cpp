@@ -229,11 +229,15 @@ static void BuildPSPSettingsPage(SettingsPage *page) {
 	// How much of PPSSPP looks like the PSP's own system software. The firmware styles take the art
 	// from an installed firmware dump, so they're greyed out without one. (The UI sound theme is on
 	// the audio page.)
-	page->Setting(&g_Config.iHomeScreenStyle).EnabledFunc([] {
-		return ImposeHomeScreen::FirmwareArtAvailable();
+	// Checked here and not in EnabledFunc, which runs every frame: these look for files, which is slow
+	// on Android when the memstick is a content URI.
+	const bool firmwareArtAvailable = ImposeHomeScreen::FirmwareArtAvailable();
+	const bool gameBootAvailable = GameBootAnimation::Available();
+	page->Setting(&g_Config.iHomeScreenStyle).EnabledFunc([firmwareArtAvailable] {
+		return firmwareArtAvailable;
 	});
-	page->Setting(&g_Config.bGameBootAnimation).EnabledFunc([] {
-		return GameBootAnimation::Available();
+	page->Setting(&g_Config.bGameBootAnimation).EnabledFunc([gameBootAvailable] {
+		return gameBootAvailable;
 	});
 }
 

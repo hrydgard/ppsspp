@@ -203,6 +203,7 @@ static const HardHashTableEntry hardcodedHashes[] = {
 	{ 0x3966eef670a93781, 188, "memcpy", }, // SSX On Tour (EU, KR) - copies decoded video frames into the framebuffer
 	{ 0x39a651942a0b3861, 204, "tan", },
 	{ 0x3a3bc2b20a55bf02, 68, "memchr", },
+	{ 0x3a7eca9300d93ef9, 108, "kankabanchoutbr_bloom_threshold", }, // Kenka Banchou Bros: Tokyo Battle Royale
 	{ 0x3ab08b5659de1746, 40, "sceVfpuScalarSin", },
 	{ 0x3c421a9265f37ebc, 700, "memmove", }, // Final Fantasy 4 (US)
 	{ 0x3cbc2d50a3db59e9, 100, "strncmp", },
@@ -260,6 +261,7 @@ static const HardHashTableEntry hardcodedHashes[] = {
 	{ 0x5b9d7e9d4c905694, 196, "_calloc_r", },
 	{ 0x5bf7a77b028e9f66, 324, "sqrtf", },
 	{ 0x5c0b3edc0e48852c, 148, "memmove", }, // Dissidia 1 (US)
+	{ 0x5e071ffa361db822, 148, "lumines_vs_accept_wait", }, // Lumines (EU)
 	{ 0x5e898df42c4af6b8, 76, "wcsncmp", },
 	{ 0x5f473780835e3458, 52, "vclamp_q", },
 	{ 0x5fc58ed2c4d48b79, 40, "sceVfpuMatrix4Transform", },

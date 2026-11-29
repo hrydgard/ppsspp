@@ -17,8 +17,10 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
 
 #include "Common/UI/View.h"
 #include "Common/UI/UIScreen.h"
@@ -77,6 +79,14 @@ private:
 	std::string gameID_;
 	int fileCheckCounter_ = 0;
 	uint64_t fileCheckHash_ = 0;
+	// The check for outside edits reads the file on a worker thread. Reset to drop a check that
+	// started before we wrote the file ourselves.
+	struct FileCheck {
+		std::atomic<bool> done{};
+		bool read = false;
+		uint64_t hash = 0;
+	};
+	std::shared_ptr<FileCheck> fileCheck_;
 
 	std::string errorMessage_;
 	NoticeLevel errorLevel_ = NoticeLevel::ERROR;

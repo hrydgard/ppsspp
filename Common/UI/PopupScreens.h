@@ -43,7 +43,8 @@ public:
 		notificationLevel_ = noticeLevel;
 		notificationString_ = str;
 	}
-	virtual UI::Margins RootMargins() const override { return UI::Margins(12, 24); }
+	// The vertical margin leaves room to tap outside a full-height popup to close it, see touch().
+	virtual UI::Margins RootMargins() const override { return UI::Margins(12, 48); }
 
 protected:
 	virtual bool FillVertical() const { return false; }
