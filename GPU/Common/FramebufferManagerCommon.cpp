@@ -1111,6 +1111,9 @@ void FramebufferManagerCommon::DestroyFramebuf(VirtualFramebuffer *v) {
 		celSourceVfb_ = nullptr;
 	if (feedbackVfb_ == v)
 		feedbackVfb_ = nullptr;
+	if (sceneCopyOwner_ == v)
+		sceneCopyOwner_ = nullptr;
+	pendingSceneCopies_.clear();
 	if (displayFramebuf_ == v)
 		displayFramebuf_ = nullptr;
 	if (prevDisplayFramebuf_ == v)
@@ -1618,6 +1621,10 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 	} else if (framebuffer != currentRenderVfb_ || (flags & BINDFBCOLOR_FORCE_SELF) != 0) {
 		Draw::Framebuffer *fbo = framebuffer->fbo;
 		if (framebuffer != currentRenderVfb_) {
+			SaveSceneCopies(framebuffer);
+			fbo = RestoredSceneCopy(framebuffer);
+		}
+		if (framebuffer != currentRenderVfb_ && fbo == framebuffer->fbo) {
 			// At most one of these applies: one draws from an effect buffer at 1x, the other into one.
 			if ((flags & BINDFBCOLOR_EFFECT_SOURCE) && DrawsCelOutline(framebuffer)) {
 				if (Draw::Framebuffer *white = DrawCelOutline(framebuffer, framebuffer->fbo)) {
@@ -2148,7 +2155,7 @@ bool FramebufferManagerCommon::MayBeEffectBuffer(const VirtualFramebuffer *vfb) 
 		return false;
 	}
 	auto it = effectBuffers_.find(EffectKey(vfb));
-	return it != effectBuffers_.end() && (it->second.signals & EFFECT_SIGNALS_CANDIDATE) != 0 && !it->second.restores;
+	return it != effectBuffers_.end() && (it->second.signals & EFFECT_SIGNALS_CANDIDATE) != 0;
 }
 
 bool FramebufferManagerCommon::IsEffectBuffer(const VirtualFramebuffer *vfb) const {
@@ -2158,7 +2165,7 @@ bool FramebufferManagerCommon::IsEffectBuffer(const VirtualFramebuffer *vfb) con
 		return false;
 	}
 	auto it = effectBuffers_.find(EffectKey(vfb));
-	return it != effectBuffers_.end() && it->second.confirmed && !it->second.restores;
+	return it != effectBuffers_.end() && it->second.confirmed;
 }
 
 bool FramebufferManagerCommon::DrawsEffectOverScene(const VirtualFramebuffer *src) const {
@@ -2173,7 +2180,8 @@ bool FramebufferManagerCommon::SkipsEffectDraw(const VirtualFramebuffer *target)
 	if (!SmoothsEffects() || g_Config.iEffectsOpacity > 0 || !TracksEffectBuffers()) {
 		return false;
 	}
-	if (!target || !gstate.isTextureMapEnabled() || gstate.isModeClear() || MayBeEffectBuffer(target)) {
+	// Effects are blended over the scene: a draw that replaces what's there puts back a piece of it (see SaveSceneCopies).
+	if (!target || !gstate.isTextureMapEnabled() || !gstate.isAlphaBlendEnabled() || gstate.isModeClear() || MayBeEffectBuffer(target)) {
 		return false;
 	}
 	u32 texAddr = gstate.getTextureAddress(0) & 0x3FFFFFFF;
@@ -2294,7 +2302,7 @@ void FramebufferManagerCommon::AddEffectSignals(const VirtualFramebuffer *vfb, u
 
 	EffectBufferInfo &info = effectBuffers_[key];
 	info.signals |= signals;
-	if (info.confirmed || info.restores) {
+	if (info.confirmed) {
 		return;
 	}
 	int score = 0;
@@ -2335,22 +2343,8 @@ void FramebufferManagerCommon::NotifyFramebufferSampled(VirtualFramebuffer *src)
 		grows = src->width <= dst->width && src->height <= dst->height && (src->width * 2 <= dst->width || src->height * 2 <= dst->height);
 	}
 
-	// A buffer drawn back into another as it is (1:1, without blending) holds a piece of the scene to put back,
-	// and is never an effect: MGS Peace Walker saves the grass under a light into a 64x64 one, shrinks a copy of
-	// it to see how much of the light shows, and puts the grass back. At 1x it came back as a blurry square.
-	if (!shrinks && !grows && src != dst && !gstate.isAlphaBlendEnabled() && !MayBeEffectBuffer(dst)) {
-		const u64 key = EffectKey(src);
-		if (effectBuffers_.find(key) != effectBuffers_.end() || effectBuffers_.size() < 256) {
-			EffectBufferInfo &info = effectBuffers_[key];
-			if (!info.restores && info.confirmed) {
-				INFO_LOG(Log::FrameBuf, "Not an effect buffer: %08x %dx%d is drawn back as it is", src->fb_address, src->width, src->height);
-			}
-			info.restores = true;
-		}
-	}
-
 	auto srcIt = effectBuffers_.find(EffectKey(src));
-	const bool srcCandidate = srcIt != effectBuffers_.end() && (srcIt->second.signals & EFFECT_SIGNALS_CANDIDATE) != 0 && !srcIt->second.restores;
+	const bool srcCandidate = srcIt != effectBuffers_.end() && (srcIt->second.signals & EFFECT_SIGNALS_CANDIDATE) != 0;
 
 	const bool dstCanBeEffect = CanBeEffectTarget(dst);
 	u8 dstSignals = 0;
@@ -2420,8 +2414,13 @@ VirtualFramebuffer *FramebufferManagerCommon::GetThroughDrawSource(u32 texAddr, 
 	return src;
 }
 
-void FramebufferManagerCommon::NotifyThroughDrawOffset(VirtualFramebuffer *src, VirtualFramebuffer *dst, float dx, float dy, bool nearby) {
+void FramebufferManagerCommon::NotifyThroughDrawOffset(VirtualFramebuffer *src, VirtualFramebuffer *dst, float dx, float dy, bool nearby, const ThroughDrawBounds &bounds) {
 	const int frame = gpuStats.totals.numFlips;
+	// A piece of the scene copied as it is into a 1x effect buffer (see SaveSceneCopies).
+	const bool oneToOne = fabsf((bounds.u2 - bounds.u1) - (bounds.x2 - bounds.x1)) < 0.5f && fabsf((bounds.v2 - bounds.v1) - (bounds.y2 - bounds.y1)) < 0.5f;
+	if (oneToOne && !nearby && !gstate.isAlphaBlendEnabled() && dst->renderScaleFactor == 1 && src->renderScaleFactor > 1 && IsEffectBuffer(dst) && !MayBeEffectBuffer(src) && pendingSceneCopies_.size() < 16) {
+		pendingSceneCopies_.push_back(SceneCopy{ src, dst, bounds.u1, bounds.v1, bounds.u2, bounds.v2, dx, dy });
+	}
 	EffectTap *found = nullptr;
 	for (EffectTap &tap : effectTaps_) {
 		if (tap.src == src && tap.dst == dst && tap.frame == frame) {
@@ -2636,6 +2635,51 @@ Draw::Framebuffer *FramebufferManagerCommon::DrawCelOutline(const VirtualFramebu
 	BlitUsingRaster(edges, 0.0f, 0.0f, (float)w, (float)h, dst->fbo, 0.0f, 0.0f, (float)w, (float)h, false, opacity, multiplyPipeline, "CelOutlineMultiply");
 	RebindFramebuffer("After DrawCelOutline");
 	return white;
+}
+
+// A game can save a piece of the scene into a small buffer and draw it back later: MGS Peace Walker saves the
+// grass or sky under a light into a 64x64 one, shrinks a copy of it there to see how much of the light shows,
+// and puts the piece back. That buffer also takes part in its bloom, so it's an effect buffer at 1x, and the
+// piece came back as a blurry square. So the copies into a 1x effect buffer (1:1, without blending, see
+// NotifyThroughDrawOffset) are repeated into a full resolution copy of it, and a draw of it back the same way
+// reads that instead. Only one buffer has one, for the frame it was made in.
+void FramebufferManagerCommon::SaveSceneCopies(VirtualFramebuffer *src) {
+	const VirtualFramebuffer *dst = currentRenderVfb_;
+	if (pendingSceneCopies_.empty() || !dst) {
+		return;
+	}
+	Draw2DPipeline *copyPipeline = Get2DPipeline(DRAW2D_COPY_COLOR);
+	const int scale = src->renderScaleFactor;
+	Draw::Framebuffer *copy = GetTempFBO(TempFBO::SCENE_COPY, dst->width * scale, dst->height * scale);
+	bool copied = false;
+	for (const SceneCopy &c : pendingSceneCopies_) {
+		if (c.src != src || c.dst != dst || !copy || !copyPipeline) {
+			continue;
+		}
+		if (sceneCopyOwner_ != dst || sceneCopyFbo_ != copy || sceneCopyFrame_ != gpuStats.totals.numFlips) {
+			sceneCopyOwner_ = dst;
+			sceneCopyFbo_ = copy;
+			sceneCopyFrame_ = gpuStats.totals.numFlips;
+		}
+		const float s = (float)scale;
+		BlitUsingRaster(src->fbo, c.u1 * s, c.v1 * s, c.u2 * s, c.v2 * s, copy, (c.u1 - c.dx) * s, (c.v1 - c.dy) * s, (c.u2 - c.dx) * s, (c.v2 - c.dy) * s, false, 1, copyPipeline, "SaveSceneCopies");
+		copied = true;
+	}
+	pendingSceneCopies_.clear();
+	if (copied) {
+		RebindFramebuffer("After SaveSceneCopies");
+	}
+}
+
+Draw::Framebuffer *FramebufferManagerCommon::RestoredSceneCopy(VirtualFramebuffer *src) {
+	const VirtualFramebuffer *dst = currentRenderVfb_;
+	if (sceneCopyOwner_ != src || sceneCopyFrame_ != gpuStats.totals.numFlips || !dst || !sceneCopyFbo_) {
+		return src->fbo;
+	}
+	if (gstate.isAlphaBlendEnabled() || !gstate.isModeThrough() || dst->renderScaleFactor <= 1 || MayBeEffectBuffer(dst)) {
+		return src->fbo;
+	}
+	return sceneCopyFbo_;
 }
 
 // The previous frame, blended over this one: what's displayed, drawn in 2D with alpha blending into another
@@ -4102,6 +4146,8 @@ void FramebufferManagerCommon::DestroyAllFBOs() {
 	filterSourceCopy_ = nullptr;
 	celSourceVfb_ = nullptr;
 	feedbackVfb_ = nullptr;
+	sceneCopyOwner_ = nullptr;
+	pendingSceneCopies_.clear();
 	// Or a new framebuffer at the same address would skip its depth shift.
 	depthShiftedFor_ = 0;
 	lastRenderAddress_ = 0;

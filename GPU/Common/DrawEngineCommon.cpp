@@ -794,7 +794,7 @@ bool DrawEngineCommon::TestBoundingBoxFast(const float *cullMatrix, const void *
 
 // 2D bounding box test against scissor. No indexing yet.
 // Only supports non-indexed draws with float positions. TODO: Add more float formats.
-bool DrawEngineCommon::GetThroughTexOffset(const void *vdata, const void *idata, int vertexCount, const VertexDecoder *dec, u32 vertType, float *dx, float *dy, bool *nearby) {
+bool DrawEngineCommon::GetThroughTexOffset(const void *vdata, const void *idata, int vertexCount, const VertexDecoder *dec, u32 vertType, float *dx, float *dy, bool *nearby, ThroughDrawBounds *bounds) {
 	IndexConverter conv(vertType, idata);
 	const u32 posType = vertType & GE_VTYPE_POS_MASK;
 	const u32 tcType = vertType & GE_VTYPE_TC_MASK;
@@ -819,13 +819,21 @@ bool DrawEngineCommon::GetThroughTexOffset(const void *vdata, const void *idata,
 		if (i == 0) {
 			*dx = u - x;
 			*dy = t - y;
+			*bounds = ThroughDrawBounds{ x, y, x, y, u, t, u, t };
 		} else {
 			const float ox = fabsf(u - x - *dx);
 			const float oy = fabsf(t - y - *dy);
 			if ((ox != 0.0f || oy != 0.0f) && ox <= 2.0f && oy <= 2.0f) {
 				*nearby = true;
-				break;
 			}
+			bounds->x1 = std::min(bounds->x1, x);
+			bounds->y1 = std::min(bounds->y1, y);
+			bounds->x2 = std::max(bounds->x2, x);
+			bounds->y2 = std::max(bounds->y2, y);
+			bounds->u1 = std::min(bounds->u1, u);
+			bounds->v1 = std::min(bounds->v1, t);
+			bounds->u2 = std::max(bounds->u2, u);
+			bounds->v2 = std::max(bounds->v2, t);
 		}
 	}
 	return true;

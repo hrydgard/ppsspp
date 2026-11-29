@@ -1031,8 +1031,9 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 			VirtualFramebuffer *texFb = framebufferManager_->GetThroughDrawSource(gstate.getTextureAddress(0), vfb);
 			float dx, dy;
 			bool nearby;
-			if (texFb && DrawEngineCommon::GetThroughTexOffset(verts, inds, count, decoder, vertexType, &dx, &dy, &nearby)) {
-				framebufferManager_->NotifyThroughDrawOffset(texFb, vfb, dx, dy, nearby);
+			ThroughDrawBounds bounds;
+			if (texFb && DrawEngineCommon::GetThroughTexOffset(verts, inds, count, decoder, vertexType, &dx, &dy, &nearby, &bounds)) {
+				framebufferManager_->NotifyThroughDrawOffset(texFb, vfb, dx, dy, nearby, bounds);
 			}
 		}
 	}

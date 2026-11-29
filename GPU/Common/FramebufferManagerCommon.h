@@ -280,6 +280,8 @@ enum class TempFBO {
 	EFFECT_SOURCE_3,
 	// A framebuffer at 1x for a filter effect to read (see FilterSourceAt1x).
 	EFFECT_FILTER_SOURCE,
+	// A 1x effect buffer's pieces of the scene, at full resolution (see SaveSceneCopies).
+	SCENE_COPY,
 	// The passes of DrawCelOutline, and the white texture the game's own draws get instead.
 	CEL,
 	CEL_2,
@@ -437,7 +439,7 @@ public:
 	// A through mode draw into dst reads src with its texture coordinates offset by (dx, dy) from its positions,
 	// and nearby if some of its vertices have them a pixel or two off that. Feeds the effect buffer detection:
 	// see EFFECT_SIGNAL_FILTERED.
-	void NotifyThroughDrawOffset(VirtualFramebuffer *src, VirtualFramebuffer *dst, float dx, float dy, bool nearby);
+	void NotifyThroughDrawOffset(VirtualFramebuffer *src, VirtualFramebuffer *dst, float dx, float dy, bool nearby, const ThroughDrawBounds &bounds);
 	// "Lower resolution for effects" changed since the framebuffers were made, which needs them remade.
 	bool BloomHackChanged() const {
 		return bloomHack_ != EffectiveBloomHack();
@@ -835,8 +837,6 @@ protected:
 		bool confirmed = false;
 		// A filter multiplied over the scene: an outline (see DrawCelOutline).
 		bool multiplied = false;
-		// Drawn back into another as it is: a saved piece of the scene, never an effect (see NotifyFramebufferSampled).
-		bool restores = false;
 	};
 	static int EffectSignalWeight(EffectSignal signal);
 	static bool GetQueuedDrawScale(bool *shrinks, bool *grows);
@@ -865,6 +865,19 @@ protected:
 	Draw::Framebuffer *SmoothEffectComposite(VirtualFramebuffer *src);
 	Draw::Framebuffer *FilterSourceAt1x(VirtualFramebuffer *src);
 	bool IsFeedbackSource(const VirtualFramebuffer *src, const VirtualFramebuffer *dst) const;
+	void SaveSceneCopies(VirtualFramebuffer *src);
+	Draw::Framebuffer *RestoredSceneCopy(VirtualFramebuffer *src);
+	// Copies of the scene into a 1x effect buffer this frame, 1:1 without blending, to repeat at full resolution.
+	struct SceneCopy {
+		const VirtualFramebuffer *src;
+		const VirtualFramebuffer *dst;
+		float u1, v1, u2, v2;  // In the scene, in PSP pixels.
+		float dx, dy;  // Texture coordinates minus positions.
+	};
+	std::vector<SceneCopy> pendingSceneCopies_;
+	const VirtualFramebuffer *sceneCopyOwner_ = nullptr;
+	Draw::Framebuffer *sceneCopyFbo_ = nullptr;
+	int sceneCopyFrame_ = -1;
 	Draw::Framebuffer *SoftFeedback(VirtualFramebuffer *src);
 	float FeedbackAlpha() const;
 	const VirtualFramebuffer *feedbackVfb_ = nullptr;

@@ -55,6 +55,12 @@ struct DrawnBounds {
 	}
 };
 
+// A through mode draw's positions and texture coordinates (in texels), each as min and max.
+struct ThroughDrawBounds {
+	float x1, y1, x2, y2;
+	float u1, v1, u2, v2;
+};
+
 class GPUCommon;
 class GPUCommon;
 class GraphicsContext;
