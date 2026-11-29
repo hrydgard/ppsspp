@@ -2148,7 +2148,7 @@ bool FramebufferManagerCommon::MayBeEffectBuffer(const VirtualFramebuffer *vfb) 
 		return false;
 	}
 	auto it = effectBuffers_.find(EffectKey(vfb));
-	return it != effectBuffers_.end() && (it->second.signals & EFFECT_SIGNALS_CANDIDATE) != 0;
+	return it != effectBuffers_.end() && (it->second.signals & EFFECT_SIGNALS_CANDIDATE) != 0 && !it->second.restores;
 }
 
 bool FramebufferManagerCommon::IsEffectBuffer(const VirtualFramebuffer *vfb) const {
@@ -2158,7 +2158,7 @@ bool FramebufferManagerCommon::IsEffectBuffer(const VirtualFramebuffer *vfb) con
 		return false;
 	}
 	auto it = effectBuffers_.find(EffectKey(vfb));
-	return it != effectBuffers_.end() && it->second.confirmed;
+	return it != effectBuffers_.end() && it->second.confirmed && !it->second.restores;
 }
 
 bool FramebufferManagerCommon::DrawsEffectOverScene(const VirtualFramebuffer *src) const {
@@ -2294,7 +2294,7 @@ void FramebufferManagerCommon::AddEffectSignals(const VirtualFramebuffer *vfb, u
 
 	EffectBufferInfo &info = effectBuffers_[key];
 	info.signals |= signals;
-	if (info.confirmed) {
+	if (info.confirmed || info.restores) {
 		return;
 	}
 	int score = 0;
@@ -2335,8 +2335,22 @@ void FramebufferManagerCommon::NotifyFramebufferSampled(VirtualFramebuffer *src)
 		grows = src->width <= dst->width && src->height <= dst->height && (src->width * 2 <= dst->width || src->height * 2 <= dst->height);
 	}
 
+	// A buffer drawn back into another as it is (1:1, without blending) holds a piece of the scene to put back,
+	// and is never an effect: MGS Peace Walker saves the grass under a light into a 64x64 one, shrinks a copy of
+	// it to see how much of the light shows, and puts the grass back. At 1x it came back as a blurry square.
+	if (!shrinks && !grows && src != dst && !gstate.isAlphaBlendEnabled() && !MayBeEffectBuffer(dst)) {
+		const u64 key = EffectKey(src);
+		if (effectBuffers_.find(key) != effectBuffers_.end() || effectBuffers_.size() < 256) {
+			EffectBufferInfo &info = effectBuffers_[key];
+			if (!info.restores && info.confirmed) {
+				INFO_LOG(Log::FrameBuf, "Not an effect buffer: %08x %dx%d is drawn back as it is", src->fb_address, src->width, src->height);
+			}
+			info.restores = true;
+		}
+	}
+
 	auto srcIt = effectBuffers_.find(EffectKey(src));
-	const bool srcCandidate = srcIt != effectBuffers_.end() && (srcIt->second.signals & EFFECT_SIGNALS_CANDIDATE) != 0;
+	const bool srcCandidate = srcIt != effectBuffers_.end() && (srcIt->second.signals & EFFECT_SIGNALS_CANDIDATE) != 0 && !srcIt->second.restores;
 
 	const bool dstCanBeEffect = CanBeEffectTarget(dst);
 	u8 dstSignals = 0;

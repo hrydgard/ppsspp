@@ -835,6 +835,8 @@ protected:
 		bool confirmed = false;
 		// A filter multiplied over the scene: an outline (see DrawCelOutline).
 		bool multiplied = false;
+		// Drawn back into another as it is: a saved piece of the scene, never an effect (see NotifyFramebufferSampled).
+		bool restores = false;
 	};
 	static int EffectSignalWeight(EffectSignal signal);
 	static bool GetQueuedDrawScale(bool *shrinks, bool *grows);
