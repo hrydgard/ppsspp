@@ -539,7 +539,9 @@ void EmuScreen::dialogFinished(const Screen *dialog, DialogResult result) {
 	// TODO: improve the way with which we got commands from PauseMenu.
 	// DR_CANCEL/DR_BACK means clicked on "continue", DR_OK means clicked on "back to menu",
 	// DR_YES means a message sent to PauseMenu by System_PostUIMessage.
-	if ((result == DR_OK || quit_) && !bootPending_) {
+	// Other popups shown over the game finish with DR_OK too, which says nothing about leaving.
+	const bool pauseExit = tag == "GamePause" && result == DR_OK;
+	if ((pauseExit || quit_) && !bootPending_) {
 		leaveGame();
 		quit_ = false;
 	} else {
