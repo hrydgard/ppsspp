@@ -938,7 +938,11 @@ void GameScreen::OnDeleteGame(UI::EventParams &e) {
 				[this, gamePath](bool yes) {
 			if (yes) {
 				std::shared_ptr<GameInfo> info_ = g_gameInfoCache->GetInfo(NULL, gamePath, GameInfoFlags::PARAM_SFO);
-				info_->Delete();
+				if (!info_->Delete()) {
+					// Not every file type can be deleted from here, and a delete can fail.
+					g_OSD.Show(OSDType::MESSAGE_ERROR, GetI18NCategory(I18NCat::SYSTEM)->T("Failed"), GetFriendlyPath(gamePath));
+					return;
+				}
 				g_gameInfoCache->Clear();
 				g_recentFiles.Remove(gamePath.c_str());
 				// We're under this popup (and maybe the context menu), so close in update() once they're gone.
