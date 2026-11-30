@@ -1060,7 +1060,7 @@ static constexpr ConfigSetting graphicsSettings[] = {
 	ConfigSetting("BloomHack", SETTING(g_Config, iBloomHack), 5, CfgFlag::PER_GAME | CfgFlag::REPORT)
 		.Label(I18NCat::GRAPHICS, "Lower resolution for effects").Choices(bloomHackNames),
 	ConfigSetting("EffectsSpread", SETTING(g_Config, iEffectsSpread), 100, CfgFlag::PER_GAME)
-		.Label(I18NCat::GRAPHICS, "Effects spread").Range(25, 300, 25).Units("%"),
+		.Label(I18NCat::GRAPHICS, "Effects spread").Range(0, 300, 25).Units("%"),
 	ConfigSetting("EffectsOpacity", SETTING(g_Config, iEffectsOpacity), 100, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Effects opacity").Range(0, 100, 5).Units("%").ZeroLabel("Off"),
 	ConfigSetting("Round16BitColor", SETTING(g_Config, iRound16BitColor), 0, CfgFlag::PER_GAME)

@@ -2650,7 +2650,7 @@ Draw::Framebuffer *FramebufferManagerCommon::DrawCelOutline(const VirtualFramebu
 	const GEComparison depthFunc = gstate.getDepthTestFunction();
 	const int nearSign = depthFunc == GE_COMP_GREATER || depthFunc == GE_COMP_GEQUAL ? 1 : -1;
 	const int scale = dst->renderScaleFactor;
-	const float spread = std::min(std::max(g_Config.iEffectsSpread, 25), 300) / 100.0f;
+	const float spread = std::min(std::max(g_Config.iEffectsSpread, 0), 300) / 100.0f;
 	const float width = std::min(0.75f * spread * scale, 150.0f);
 	// A regular octagon: the square's half side is 0.414 of its radius, the diagonal steps 0.293.
 	const int square = std::max((int)(width * 0.414f + 0.5f), 1);
@@ -2749,7 +2749,7 @@ void FramebufferManagerCommon::EndSoftStencil() {
 		draw_->BindTexture(1, nullptr);
 	}
 	// A few PSP pixels, wider with Effects spread.
-	const float spread = std::min(std::max(g_Config.iEffectsSpread, 25), 300) / 100.0f;
+	const float spread = std::min(std::max(g_Config.iEffectsSpread, 0), 300) / 100.0f;
 	Draw::Framebuffer *blurred = BlurEffectSource(mask, mw, mh, 2.0f * spread);
 	if (!blurred) {
 		RebindFramebuffer("After EndSoftStencil");
@@ -2946,12 +2946,14 @@ Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuff
 	if (!dst) {
 		return nullptr;
 	}
-	const float spread = std::min(std::max(g_Config.iEffectsSpread, 25), 300) / 100.0f;
+	const float spread = std::min(std::max(g_Config.iEffectsSpread, 0), 300) / 100.0f;
 	// Not past what fits in a texture comfortably, for a wide buffer at a high scale.
 	const int scale = std::min((int)dst->renderScaleFactor, std::max(2, 4096 / std::max(w, h)));
 
 	// Layers: the effect at twice its size, then at 1x, 1/2 and 1/4, each blurred by 1.5 of its texels times
-	// Effects spread. They're combined from the smallest up, each into the next: there, the lower of the two
+	// Effects spread (at least half a texel, for a smooth first layer). At up to 100%, only the first layer: the
+	// effect spreads as far as the PSP's does (Jak and Daxter's glow got bigger above 1x, even at 25%). Past that,
+	// the wider layers come in, combined from the smallest up, each into the next: there, the lower of the two
 	// plus OUTWARD of the wider one's light is blended in by mix (more with more spread). So the effect's edges
 	// fade into a gradient, mostly from the bright side. A wider layer blended in whole would lay its light over
 	// the dark parts of the scene as a veil (God of War lays its glow over everything), while the lower of the
@@ -2967,15 +2969,15 @@ Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuff
 	// A shadow, the scene multiplied by one minus the effect (Ratchet & Clank: Size Matters' soft shadow under
 	// characters), is the same: the wider layers spread it into a faint smudge without its shape. It only gets
 	// the first layer, with the usual blur.
-	// mix is 0.46 at 25%, 0.65 at 100%, 0.85 from 180%.
-	const float mix = std::min(0.4f + 0.25f * spread, 0.85f);
+	// mix is 0 up to 100%, 0.34 at 150%, 0.68 at 200%, 0.85 from 225%.
+	const float mix = std::min(std::max(spread - 1.0f, 0.0f) * 0.68f, 0.85f);
 	const int alpha = (int)(mix * 256.0f + 0.5f);
 	Draw2DPipeline *blendPipeline = Get2DPipeline(DRAW2D_COPY_COLOR_BLEND);
 	Draw2DPipeline *minPipeline = Get2DPipeline(DRAW2D_COPY_COLOR_MIN);
 	Draw2DPipeline *copyPipeline = Get2DPipeline(DRAW2D_COPY_COLOR);
 	const int MAX_LEVELS = 4;
 	const bool darkens = EffectCompositeDarkens();
-	const int LEVELS = masked || darkens || EffectCompositeShadows() ? 1 : MAX_LEVELS;
+	const int LEVELS = masked || darkens || EffectCompositeShadows() || alpha <= 0 ? 1 : MAX_LEVELS;
 	const float OUTWARD = 0.35f;
 	int levelW[MAX_LEVELS];
 	int levelH[MAX_LEVELS];
@@ -2985,7 +2987,7 @@ Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuff
 		levelH[i] = i == 0 ? h * 2 : std::max(4, h >> (i - 1));
 		Draw::Framebuffer *scaled = ResampleEffectSource(from, w, h, levelW[i], levelH[i]);
 		// Nine taps cover up to about 4.5 texels smoothly.
-		levels[i] = scaled ? BlurEffectSource(scaled, levelW[i], levelH[i], (darkens ? 0.75f : 1.5f * std::max(spread, 0.75f)) * blurScale) : nullptr;
+		levels[i] = scaled ? BlurEffectSource(scaled, levelW[i], levelH[i], (darkens ? 0.75f : std::max(1.5f * spread, 0.5f)) * blurScale) : nullptr;
 		if (!levels[i]) {
 			break;
 		}
