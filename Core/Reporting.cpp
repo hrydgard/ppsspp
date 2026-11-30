@@ -83,6 +83,8 @@ namespace Reporting
 	static bool serverWorking = true;
 	// The latest compatibility result from the server.
 	static std::vector<std::string> lastCompatResult;
+	// A compatibility report has been sent and not answered yet.
+	static std::atomic<bool> compatPending(false);
 
 	static std::string lastModuleName;
 	static int lastModuleVersion;
@@ -638,7 +640,11 @@ namespace Reporting
 
 			postdata.Finish();
 			serverWorking = true;
+			// Until the answer is in, there's nothing to say about this report (or its suggestions).
+			lastCompatResult.clear();
+			compatPending = !host.empty();
 			SendReportRequest(host, "/report/compat", postdata.ToString(), postdata.GetMimeType(), [=](http::Request &req) {
+				compatPending = false;
 				if (req.Failed()) {
 					serverWorking = false;
 					return;
@@ -713,6 +719,8 @@ namespace Reporting
 	}
 
 	ReportStatus GetStatus() {
+		if (compatPending)
+			return ReportStatus::BUSY;
 		if (!serverWorking)
 			return ReportStatus::FAILING;
 		return ReportStatus::WORKING;
