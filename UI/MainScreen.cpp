@@ -484,7 +484,8 @@ void MainScreen::CreateViews() {
 		}
 
 		if (backFromStore_ || showHomebrewTab) {
-			tabHolder_->SetCurrentTab(2, true);
+			// After Games, which is first if there's no Recent tab.
+			tabHolder_->SetCurrentTab(showRecent ? 2 : 1, true);
 			backFromStore_ = false;
 			showHomebrewTab = false;
 		}
@@ -672,6 +673,14 @@ bool MainScreen::key(const KeyInput &key) {
 	}
 	#endif
 	return true;
+}
+
+void MainScreen::RefreshGamesTab() {
+	// Games comes after Recent, when that's shown.
+	const size_t gamesTab = recentTabShown_ ? 1 : 0;
+	if (gamesTab < gameBrowsers_.size()) {
+		gameBrowsers_[gamesTab]->RequestRefresh();
+	}
 }
 
 void MainScreen::OnAllowStorage(UI::EventParams &e) {
@@ -925,9 +934,7 @@ void MainScreen::dialogFinished(const Screen *dialog, DialogResult result) {
 		}
 	} else if (tag == "InstallZip") {
 		INFO_LOG(Log::System, "InstallZip finished, refreshing");
-		if (gameBrowsers_.size() >= 2) {
-			gameBrowsers_[1]->RequestRefresh();
-		}
+		RefreshGamesTab();
 	} else if (tag == "IAP") {
 		// Gold status may have changed.
 		RecreateViews();
@@ -936,9 +943,7 @@ void MainScreen::dialogFinished(const Screen *dialog, DialogResult result) {
 		RecreateViews();
 	} else if (tag == "SavedataPopup") {
 		// We must have come from the file browser tab.
-		if (gameBrowsers_.size() >= 2) {
-			gameBrowsers_[1]->RequestRefresh();
-		}
+		RefreshGamesTab();
 	}
 }
 
