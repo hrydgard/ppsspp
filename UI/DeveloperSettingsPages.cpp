@@ -133,7 +133,16 @@ static void BuildGeneralPage(SettingsPage *page) {
 	using namespace UI;
 	SettingsPageHost *host = page->Host();
 
-	page->Header({ I18NCat::SYSTEM, "CPU Core" });
+	auto dev = GetI18NCategory(I18NCat::DEVELOPER);
+
+	page->Header();
+	page->Setting(&g_Config.bShowDeveloperMenu);
+	page->Custom("Debug overlay", [host](UI::ViewGroup *parent) -> UI::View * {
+		AddOverlayList(parent, host->PageScreenManager());
+		return parent->GetViewByIndex(parent->GetNumSubviews() - 1);
+	});
+
+	page->Header({I18NCat::SYSTEM, "CPU Core"});
 
 	bool canUseJit = System_GetPropertyBool(SYSPROP_CAN_JIT);
 	// iOS can now use JIT on all modes, apparently.
@@ -161,14 +170,8 @@ static void BuildGeneralPage(SettingsPage *page) {
 	page->Choice("JIT debug tools").OpensScreen().OnClick([host](UI::EventParams &e) {
 		OnJitDebugTools(host);
 	});
-	page->Setting(&g_Config.bShowDeveloperMenu);
 
-	page->Custom("Debug overlay", [host](UI::ViewGroup *parent) -> UI::View * {
-		AddOverlayList(parent, host->PageScreenManager());
-		return parent->GetViewByIndex(parent->GetNumSubviews() - 1);
-	});
-
-	page->Header({ I18NCat::MAINSETTINGS, "General" });
+	page->Header({I18NCat::MAINSETTINGS, "General"});
 
 	page->Bool(&g_Config.bEnableLogging, "Enable Logging").OnChange(&OnLoggingChanged);
 	page->Choice("Logging Channels").OpensScreen().OnClick([host](UI::EventParams &e) {
@@ -198,6 +201,8 @@ static void BuildGeneralPage(SettingsPage *page) {
 	auto debuggerAllowed = [] {
 		return !WebServerStopped(WebServerFlags::DEBUGGER);
 	};
+
+	page->Header({I18NCat::DEVELOPER, "Remote debugger"});
 	page->Bool("Allow remote debugger", debuggerAllowed, &SetRemoteDebuggerAllowed).EnabledFunc([] {
 		return !WebServerStopping(WebServerFlags::DEBUGGER);
 	});
@@ -205,6 +210,7 @@ static void BuildGeneralPage(SettingsPage *page) {
 
 	page->Setting(&g_Config.bAutoSaveLoadSymbols);
 
+	page->Header();
 	page->Choice("GPI/GPO switches/LEDs").OnClick([host](UI::EventParams &e) {
 		host->PageScreenManager()->push(new GPIGPOScreen(T(I18NCat::DEVELOPER, "GPI/GPO switches/LEDs")));
 	});
