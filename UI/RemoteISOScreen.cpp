@@ -435,8 +435,8 @@ void RemoteISOScreen::CreateSettingsTab(UI::ViewGroup *remoteisoSettings) {
 static void CleanupRemoteISOSubdir() {
 	// Replace spaces and force forward slashes.
 	// TODO: Maybe we should uri escape this after?
-	ReplaceAll(g_Config.sRemoteISOSubdir, " ", "%20");
-	ReplaceAll(g_Config.sRemoteISOSubdir, "\\", "/");
+	g_Config.sRemoteISOSubdir = ReplaceAll(g_Config.sRemoteISOSubdir, " ", "%20");
+	g_Config.sRemoteISOSubdir = ReplaceAll(g_Config.sRemoteISOSubdir, "\\", "/");
 	// Make sure it begins with /.
 	if (g_Config.sRemoteISOSubdir.empty() || g_Config.sRemoteISOSubdir[0] != '/')
 		g_Config.sRemoteISOSubdir = "/" + g_Config.sRemoteISOSubdir;
@@ -607,6 +607,15 @@ void RemoteISOConnectScreen::ExecuteLoad() {
 
 	std::lock_guard<std::mutex> guard(statusLock_);
 	status_ = result ? ScanStatus::LOADED : ScanStatus::FAILED;
+}
+
+bool RemoteISOBrowseScreen::key(const KeyInput &key) {
+	// MainScreen::key() has no Back, since it's normally the bottom screen.
+	if ((key.flags & KeyInputFlags::DOWN) && UI::IsEscapeKey(key)) {
+		TriggerFinish(DR_BACK);
+		return true;
+	}
+	return MainScreen::key(key);
 }
 
 void RemoteISOBrowseScreen::CreateViews() {
