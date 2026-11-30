@@ -144,51 +144,6 @@ static int ptpRecvFromPeer(AdhocSocket *sock, char *buf, int len, int *error) {
 	return received;
 }
 
-int P2PTransport::DoBlockingPtpSend(AdhocSocketRequest &req, s64 &result) {
-	auto sock = adhocSockets[req.id - 1];
-	auto& ptpsocket = sock->data.ptp;
-
-	// Send Data
-	int ret = 0;
-	int sockerr = 0;
-	ret = ptpSendToPeer(sock, (const char*)req.buffer, *req.length, &sockerr);
-
-	// Success
-	if (ret > 0) {
-		// Save Length
-		*req.length = ret;
-
-		DEBUG_LOG(Log::sceNet, "sceNetAdhocPtpSend[%i:%u]: Sent %u bytes to %s:%u\n", req.id, ptpsocket.lport, ret, mac2str(&ptpsocket.paddr).c_str(), ptpsocket.pport);
-
-		// Set to Established on successful Send when an attempt to Connect was initiated
-		if (ptpsocket.state == ADHOC_PTP_STATE_SYN_SENT)
-			ptpSetEstablished(sock);
-
-		// Return Success
-		result = 0;
-	}
-	else if (ret == SOCKET_ERROR && (sockerr == EAGAIN || sockerr == EWOULDBLOCK || (ptpsocket.state == ADHOC_PTP_STATE_SYN_SENT && (sockerr == ENOTCONN || connectInProgress(sockerr))))) {
-		u64 now = CoreTiming::GetGlobalTimeUs();
-		if (req.timeout == 0 || now - req.startTime <= req.timeout) {
-			return -1;
-		}
-		else
-			result = SCE_NET_ADHOC_ERROR_TIMEOUT;
-	}
-	else {
-		// Change Socket State. // FIXME: Does Alerted Socket should be closed too?
-		ptpsocket.state = ADHOC_PTP_STATE_CLOSED;
-
-		// Disconnected
-		result = SCE_NET_ADHOC_ERROR_DISCONNECTED;
-	}
-
-	if (ret == SOCKET_ERROR)
-		DEBUG_LOG(Log::sceNet, "sceNetAdhocPtpSend[%i]: Socket Error (%i)", req.id, sockerr);
-
-	return 0;
-}
-
 int P2PTransport::DoBlockingPtpRecv(AdhocSocketRequest &req, s64 &result) {
 	auto sock = adhocSockets[req.id - 1];
 	auto& ptpsocket = sock->data.ptp;

@@ -797,6 +797,7 @@ tests_next = [
   "net/adhoc/pair/gamemode",
   "net/adhoc/pair/joinptp",  # A PTP connection comes up before the peer is in the peer list; on a PSP only after
   "net/adhoc/pair/lifecycle",
+  "net/adhoc/pair/ptpsendlen",  # A send that doesn't fit takes nothing rather than what fits, and as in flow, a sender's buffer doesn't stay full while the receiver doesn't read
   "sysmem/partition",
   # These two mbx tests only appeared to work because they papered over bugs 
 
