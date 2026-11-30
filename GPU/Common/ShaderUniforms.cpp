@@ -68,8 +68,12 @@ void CalcTexClamp(float texClamp[4], float texClampOffset[2]) {
 	// First wrap xy, then half texel xy (for clamp.)
 	texClamp[0] = (float)w * invW;
 	texClamp[1] = (float)h * invH;
-	texClamp[2] = invW * 0.5f;
-	texClamp[3] = invH * 0.5f;
+	// Half a texel of the bound texture: a framebuffer above 1x has more than one to a PSP texel, and half a PSP
+	// texel would hold the edge pixels at the next ones in (MX vs ATV Reflex copies its frame in 16 pixel strips,
+	// each of which then started and ended with doubled pixels).
+	const float scale = gstate_c.textureIsFramebuffer && gstate_c.curTextureScale > 1.0f ? gstate_c.curTextureScale : 1.0f;
+	texClamp[2] = invW * 0.5f / scale;
+	texClamp[3] = invH * 0.5f / scale;
 	texClampOffset[0] = gstate_c.curTextureXOffset * invW;
 	texClampOffset[1] = gstate_c.curTextureYOffset * invH;
 }
