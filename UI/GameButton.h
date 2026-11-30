@@ -260,7 +260,6 @@ private:
 
 	const GameBrowserViewMode viewMode_;
 	const Path gamePath_;
-	std::string title_;
 
 	// The ICON1.PMF video, played in place of the icon in the list, like the XMB does.
 	std::unique_ptr<PMFVideoTexture> video_;
