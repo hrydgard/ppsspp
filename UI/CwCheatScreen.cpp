@@ -115,7 +115,7 @@ private:
 	std::vector<CheatDatabaseDownloadInfo> cheatDbs_;
 };
 
-CwCheatDownloadPopupScreen::CwCheatDownloadPopupScreen() : PopupScreen(T(I18NCat::DIALOG, "Back")) {
+CwCheatDownloadPopupScreen::CwCheatDownloadPopupScreen() : PopupScreen(T(I18NCat::CWCHEATS, "Download cheat database"), T(I18NCat::DIALOG, "Back")) {
 	cheatsRequest_ = g_DownloadManager.StartDownload(g_cheatDBListUrl, Path(), http::RequestFlags::KeepInMemory, nullptr, "cheatdblist");
 }
 
@@ -562,7 +562,10 @@ bool CwCheatScreen::ImportCheats(const Path &cheatFile, int *cheatsFound) {
 			title.push_back(line);
 		} else if (parseCheatEntry && ((line[0] == '_' && (line[1] == 'C' || line[1] == 'L' || line[1] == 'M')) || line[0] == '/' || line[0] == '#')) {
 			newList.push_back(line);
-			(*cheatsFound)++;
+			// Only the name lines count, the rest are a cheat's codes and comments.
+			if (line[0] == '_' && line[1] == 'C') {
+				(*cheatsFound)++;
+			}
 		}
 	}
 	fclose(in);
