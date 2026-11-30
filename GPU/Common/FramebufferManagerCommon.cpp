@@ -2210,8 +2210,26 @@ bool FramebufferManagerCommon::IsEffectBuffer(const VirtualFramebuffer *vfb) con
 	return it != effectBuffers_.end() && it->second.confirmed;
 }
 
+// An effect draw whose blend scales the scene by the destination alpha (Assassin's Creed: Bloodlines puts its
+// bloom on with src * 1 + dst * 2 * dstAlpha, which also brightens the scene): that part is the game's, not the
+// effect's, so the draw is never dropped. Effects opacity scales just the effect's color instead, down to 0.
+static bool EffectDrawScalesScene() {
+	if (!gstate.isAlphaBlendEnabled() || gstate.getBlendEq() != GE_BLENDMODE_MUL_AND_ADD) {
+		return false;
+	}
+	switch (gstate.getBlendFuncB()) {
+	case GE_DSTBLEND_DSTALPHA:
+	case GE_DSTBLEND_INVDSTALPHA:
+	case GE_DSTBLEND_DOUBLEDSTALPHA:
+	case GE_DSTBLEND_DOUBLEINVDSTALPHA:
+		return true;
+	default:
+		return false;
+	}
+}
+
 bool FramebufferManagerCommon::DrawsEffectOverScene(const VirtualFramebuffer *src) const {
-	if (!SmoothsEffects() || g_Config.iEffectsOpacity <= 0) {
+	if (!SmoothsEffects() || (g_Config.iEffectsOpacity <= 0 && !EffectDrawScalesScene())) {
 		return false;
 	}
 	// DrawCelOutline fades its own outline, and SoftFeedback the previous frame.
@@ -2223,7 +2241,7 @@ bool FramebufferManagerCommon::SkipsEffectDraw(const VirtualFramebuffer *target)
 		return false;
 	}
 	// Effects are blended over the scene: a draw that replaces what's there puts back a piece of it (see SaveSceneCopies).
-	if (!target || !gstate.isTextureMapEnabled() || !gstate.isAlphaBlendEnabled() || gstate.isModeClear() || MayBeEffectBuffer(target)) {
+	if (!target || !gstate.isTextureMapEnabled() || !gstate.isAlphaBlendEnabled() || gstate.isModeClear() || MayBeEffectBuffer(target) || EffectDrawScalesScene()) {
 		return false;
 	}
 	// A model, testing and writing depth, isn't put over the scene like an effect, even with a texture drawn like
@@ -2927,7 +2945,7 @@ bool FramebufferManagerCommon::IsRamGlowSource(const VirtualFramebuffer *src) co
 // Everything else stays as the game drew it.
 bool FramebufferManagerCommon::SmoothsEffectComposite(const VirtualFramebuffer *src) const {
 	const VirtualFramebuffer *dst = currentRenderVfb_;
-	if (!SmoothsEffects() || g_Config.iEffectsOpacity <= 0 || !dst || dst == src || !src->fbo) {
+	if (!SmoothsEffects() || (g_Config.iEffectsOpacity <= 0 && !EffectDrawScalesScene()) || !dst || dst == src || !src->fbo) {
 		return false;
 	}
 	return src->renderScaleFactor == 1 && dst->renderScaleFactor > 1 && IsEffectBuffer(src) && !MayBeEffectBuffer(dst);
