@@ -264,6 +264,16 @@ void MessagePopupScreen::OnCompleted(DialogResult result) {
 	}
 }
 
+void ConfirmAction(ScreenManager *screenManager, std::string_view actionName, std::function<void()> onConfirm) {
+	auto di = GetI18NCategory(I18NCat::DIALOG);
+	std::string_view question = di->T("ConfirmAction", "Are you sure you want to do this?\nYou can't undo it.");
+	screenManager->push(new MessagePopupScreen(actionName, question, actionName, di->T("Cancel"), [onConfirm](bool confirmed) {
+		if (confirmed) {
+			onConfirm();
+		}
+	}));
+}
+
 ListPopupScreen::~ListPopupScreen() {}
 
 void ListPopupScreen::CreatePopupContents(UI::ViewGroup *parent) {

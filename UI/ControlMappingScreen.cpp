@@ -248,11 +248,15 @@ void ControlMappingScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPop
 	}
 
 	ChoiceGroup *resetChoices = groups->Add(new ChoiceGroup());
-	resetChoices->Add(new Choice(km->T("Clear All")))->OnClick.Add([](UI::EventParams &) {
-		KeyMap::ClearAllMappings();
+	resetChoices->Add(new Choice(km->T("Clear All")))->OnClick.Add([this, km](UI::EventParams &) {
+		ConfirmAction(screenManager(), km->T("Clear All"), [] {
+			KeyMap::ClearAllMappings();
+		});
 	});
-	resetChoices->Add(new Choice(km->T("Default All")))->OnClick.Add([](UI::EventParams &) {
-		KeyMap::RestoreDefault();
+	resetChoices->Add(new Choice(km->T("Default All")))->OnClick.Add([this, km](UI::EventParams &) {
+		ConfirmAction(screenManager(), km->T("Default All"), [] {
+			KeyMap::RestoreDefault();
+		});
 	});
 
 	ChoiceGroup *moreChoices = groups->Add(new ChoiceGroup());
