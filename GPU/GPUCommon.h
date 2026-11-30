@@ -130,6 +130,10 @@ public:
 	int GetStack(int index, u32 stackPtr);
 	virtual bool GetMatrix24(GEMatrixType type, u32_le *result, u32 cmdbits);
 	virtual void ResetMatrices();
+	// Whether matrixVisible follows every matrix load. Only the software renderer's does; the others read
+	// gstate's matrices directly.
+	virtual bool TracksVisibleMatrices() const { return false; }
+	void CopyMatricesToVisible();
 	virtual void DoState(PointerWrap &p);
 	// Finishes drawing still queued for PSP memory (the software renderer can hold some past a stall).
 	virtual void FlushPendingDrawing() {}
