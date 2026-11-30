@@ -145,6 +145,7 @@ struct CompatFlags {
 	bool ColorPickingDrawSyncReadback;
 	bool SeparateLogicOpDraws;
 	bool SnapHalfPixelSprites;
+	bool MatchFlat2DEdges;
 	bool MatchingCancelUnknownTargetSucceeds;
 	bool MatchingStartUnknownIdSucceeds;
 	CompatFramebuffer FixedFramebuffer;
