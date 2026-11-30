@@ -22,7 +22,7 @@
 void ChatMenu::CreateContents(UI::ViewGroup *parent) {
 	using namespace UI;
 	auto n = GetI18NCategory(I18NCat::NETWORKING);
-	LinearLayout *outer = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT,400));
+	LinearLayout *outer = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, 400));
 	scroll_ = outer->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0)));
 	LinearLayout *bottom = outer->Add(new LinearLayout(ORIENT_HORIZONTAL, new LayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
@@ -42,16 +42,19 @@ void ChatMenu::CreateContents(UI::ViewGroup *parent) {
 		// If we have a native input box, like on Android, or at least we can do a popup text input with our UI...
 		chatButton_ = bottom->Add(new Choice(n->T("Chat message"), new LayoutParams(FILL_PARENT, WRAP_CONTENT)));
 		chatButton_->OnClick.Handle(this, &ChatMenu::OnAskForChatMessage);
+		chatButton_->SetRoundCorners();
 	}
 
 	if (g_Config.bEnableQuickChat) {
 		LinearLayout *quickChat = outer->Add(new LinearLayout(ORIENT_HORIZONTAL, new LayoutParams(FILL_PARENT, WRAP_CONTENT)));
 		for (int i = 0; i < 5; i++) {
 			std::string name = std::to_string(i + 1);
-			quickChat->Add(new Button(name, new LinearLayoutParams(1.0)))->OnClick.Add([i](UI::EventParams &e) {
+			Button *qc = quickChat->Add(new Button(name, new LinearLayoutParams(1.0)));
+			qc->OnClick.Add([i](UI::EventParams &e) {
 				sendChat(g_Config.sQuickChat[i]);
 			});
 		}
+		quickChat->SetRoundCorners();
 	}
 	chatVert_ = scroll_->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 	chatVert_->SetSpacing(0);
@@ -94,6 +97,7 @@ void ChatMenu::CreateSubviews(const Bounds &screenBounds) {
 		box_->SetBG(UI::Drawable(0x99303030));
 		box_->SetHasDropShadow(false);
 		box_->SetPadding(Margins(8));
+		box_->SetRoundCorners();
 
 		auto n = GetI18NCategory(I18NCat::NETWORKING);
 		// White, since the box has a fixed dark background.

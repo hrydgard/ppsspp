@@ -650,6 +650,7 @@ void GamePauseScreen::CreateViews() {
 				status->OnClick.Add([this, entry](UI::EventParams &) {
 					screenManager()->push(new AdhocServerInfoScreen(entry));
 				});
+				status->SetRoundCorners();
 			} else {
 				// Awkwardly re-using a string here
 				networkInfo->Add(new NoticeView(NoticeLevel::SUCCESS, ApplySafeSubstitutions("%1: %2 (%3)", nw->T("AdHoc server"), nw->T("Connected"), g_Config.sProAdhocServer), ""))->SetRoundCorners();
