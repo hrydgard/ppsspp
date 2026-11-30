@@ -3571,14 +3571,16 @@ int __IoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 out
 			u32_le whence;
 		};
 		if (Memory::IsValidRange(indataPtr, sizeof(SeekInfo)) && inlen >= 4) {
-			const auto seekInfo = PSPPointer<SeekInfo>::Create(indataPtr);
+			// Copied out, since indataPtr need not be aligned (see LoadUnaligned).
+			SeekInfo seekInfo;
+			Memory::Memcpy(&seekInfo, indataPtr, sizeof(seekInfo), "IoctlSeek");
 			FileMove seek;
-			s64 newPos = __IoLseekDest(f, seekInfo->offset, seekInfo->whence, seek);
+			s64 newPos = __IoLseekDest(f, seekInfo.offset, seekInfo.whence, seek);
 			if (newPos < 0 || newPos > f->FileInfo().size) {
 				// Not allowed to seek past the end of the file with this API.
 				return SCE_KERNEL_ERROR_ERRNO_IO_ERROR;
 			}
-			pspFileSystem.SeekFile(f->handle, (s32)seekInfo->offset, seek);
+			pspFileSystem.SeekFile(f->handle, (s32)seekInfo.offset, seek);
 		} else {
 			return SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
 		}
@@ -3677,15 +3679,17 @@ int __IoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 out
 				u32_le unk;
 				u32_le whence;
 			};
-			const auto seekInfo = PSPPointer<SeekInfo>::Create(indataPtr);
+			// Copied out, since indataPtr need not be aligned (see LoadUnaligned).
+			SeekInfo seekInfo;
+			Memory::Memcpy(&seekInfo, indataPtr, sizeof(seekInfo), "IoctlSeek");
 			FileMove seek;
-			s64 newPos = __IoLseekDest(f, seekInfo->offset, seekInfo->whence, seek);
+			s64 newPos = __IoLseekDest(f, seekInfo.offset, seekInfo.whence, seek);
 			// Position is in sectors, don't forget.
 			if (newPos < 0 || newPos > f->FileInfo().size) {
 				// Not allowed to seek past the end of the file with this API.
 				return SCE_KERNEL_ERROR_ERRNO_INVALID_FILE_SIZE;
 			}
-			pspFileSystem.SeekFile(f->handle, (s32)seekInfo->offset, seek);
+			pspFileSystem.SeekFile(f->handle, (s32)seekInfo.offset, seek);
 		} else {
 			return SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
 		}

@@ -230,27 +230,50 @@ inline const u8* GetPointerUnchecked(const u32 address) {
 #endif
 }
 
+// Games hand us PSP addresses that aren't always aligned. On 32-bit ARM the compiler may access
+// a typed pointer with LDRD/STRD, LDM/STM or VLDR, which fault on a misaligned address (a SIGBUS),
+// so the accessors go through memcpy there. Other hosts take the plain access as it is.
+template <typename T>
+inline T LoadUnaligned(const u8 *p) {
+#if PPSSPP_ARCH(ARM)
+	T value;
+	memcpy(&value, p, sizeof(T));
+	return value;
+#else
+	return *(const T *)p;
+#endif
+}
+
+template <typename T>
+inline void StoreUnaligned(u8 *p, T value) {
+#if PPSSPP_ARCH(ARM)
+	memcpy(p, &value, sizeof(T));
+#else
+	*(T *)p = value;
+#endif
+}
+
 inline u64 ReadUnchecked_U64(const u32 address) {
 #ifdef MASKED_PSP_MEMORY
-	return *(u64_le *)(base + (address & MEMVIEW32_MASK));
+	return LoadUnaligned<u64_le>(base + (address & MEMVIEW32_MASK));
 #else
-	return *(u64_le *)(base + address);
+	return LoadUnaligned<u64_le>(base + address);
 #endif
 }
 
 inline u32 ReadUnchecked_U32(const u32 address) {
 #ifdef MASKED_PSP_MEMORY
-	return *(u32_le *)(base + (address & MEMVIEW32_MASK));
+	return LoadUnaligned<u32_le>(base + (address & MEMVIEW32_MASK));
 #else
-	return *(u32_le *)(base + address);
+	return LoadUnaligned<u32_le>(base + address);
 #endif
 }
 
 inline float ReadUnchecked_Float(const u32 address) {
 #ifdef MASKED_PSP_MEMORY
-	return *(float_le *)(base + (address & MEMVIEW32_MASK));
+	return LoadUnaligned<float_le>(base + (address & MEMVIEW32_MASK));
 #else
-	return *(float_le *)(base + address);
+	return LoadUnaligned<float_le>(base + address);
 #endif
 }
 
@@ -274,9 +297,9 @@ inline u32 DepthMirrored16(u32 address) {
 inline u16 ReadUnchecked_U16(u32 address) {
 	address = DepthMirrored16(address);
 #ifdef MASKED_PSP_MEMORY
-	return *(u16_le *)(base + (address & MEMVIEW32_MASK));
+	return LoadUnaligned<u16_le>(base + (address & MEMVIEW32_MASK));
 #else
-	return *(u16_le *)(base + address);
+	return LoadUnaligned<u16_le>(base + address);
 #endif
 }
 
@@ -290,34 +313,34 @@ inline u8 ReadUnchecked_U8(const u32 address) {
 
 inline void WriteUnchecked_U64(u64 data, u32 address) {
 #ifdef MASKED_PSP_MEMORY
-	*(u64_le *)(base + (address & MEMVIEW32_MASK)) = data;
+	StoreUnaligned<u64_le>(base + (address & MEMVIEW32_MASK), data);
 #else
-	*(u64_le *)(base + address) = data;
+	StoreUnaligned<u64_le>(base + address, data);
 #endif
 }
 
 inline void WriteUnchecked_U32(u32 data, u32 address) {
 #ifdef MASKED_PSP_MEMORY
-	*(u32_le *)(base + (address & MEMVIEW32_MASK)) = data;
+	StoreUnaligned<u32_le>(base + (address & MEMVIEW32_MASK), data);
 #else
-	*(u32_le *)(base + address) = data;
+	StoreUnaligned<u32_le>(base + address, data);
 #endif
 }
 
 inline void WriteUnchecked_Float(float data, u32 address) {
 #ifdef MASKED_PSP_MEMORY
-	*(float_le *)(base + (address & MEMVIEW32_MASK)) = data;
+	StoreUnaligned<float_le>(base + (address & MEMVIEW32_MASK), data);
 #else
-	*(float_le *)(base + address) = data;
+	StoreUnaligned<float_le>(base + address, data);
 #endif
 }
 
 inline void WriteUnchecked_U16(u16 data, u32 address) {
 	address = DepthMirrored16(address);
 #ifdef MASKED_PSP_MEMORY
-	*(u16_le *)(base + (address & MEMVIEW32_MASK)) = data;
+	StoreUnaligned<u16_le>(base + (address & MEMVIEW32_MASK), data);
 #else
-	*(u16_le *)(base + address) = data;
+	StoreUnaligned<u16_le>(base + address, data);
 #endif
 }
 
@@ -355,15 +378,15 @@ struct AddressSpace {
 	}
 
 	u8 ReadUnchecked_U8(u32 address) const { return *GetPointerUnchecked(address); }
-	u16 ReadUnchecked_U16(u32 address) const { return *(u16_le *)GetPointerUnchecked(Mirrored16(address)); }
-	u32 ReadUnchecked_U32(u32 address) const { return *(u32_le *)GetPointerUnchecked(address); }
-	u64 ReadUnchecked_U64(u32 address) const { return *(u64_le *)GetPointerUnchecked(address); }
-	float ReadUnchecked_Float(u32 address) const { return *(float_le *)GetPointerUnchecked(address); }
+	u16 ReadUnchecked_U16(u32 address) const { return LoadUnaligned<u16_le>(GetPointerUnchecked(Mirrored16(address))); }
+	u32 ReadUnchecked_U32(u32 address) const { return LoadUnaligned<u32_le>(GetPointerUnchecked(address)); }
+	u64 ReadUnchecked_U64(u32 address) const { return LoadUnaligned<u64_le>(GetPointerUnchecked(address)); }
+	float ReadUnchecked_Float(u32 address) const { return LoadUnaligned<float_le>(GetPointerUnchecked(address)); }
 	void WriteUnchecked_U8(u8 data, u32 address) const { *GetPointerUnchecked(address) = data; }
-	void WriteUnchecked_U16(u16 data, u32 address) const { *(u16_le *)GetPointerUnchecked(Mirrored16(address)) = data; }
-	void WriteUnchecked_U32(u32 data, u32 address) const { *(u32_le *)GetPointerUnchecked(address) = data; }
-	void WriteUnchecked_U64(u64 data, u32 address) const { *(u64_le *)GetPointerUnchecked(address) = data; }
-	void WriteUnchecked_Float(float data, u32 address) const { *(float_le *)GetPointerUnchecked(address) = data; }
+	void WriteUnchecked_U16(u16 data, u32 address) const { StoreUnaligned<u16_le>(GetPointerUnchecked(Mirrored16(address)), data); }
+	void WriteUnchecked_U32(u32 data, u32 address) const { StoreUnaligned<u32_le>(GetPointerUnchecked(address), data); }
+	void WriteUnchecked_U64(u64 data, u32 address) const { StoreUnaligned<u64_le>(GetPointerUnchecked(address), data); }
+	void WriteUnchecked_Float(float data, u32 address) const { StoreUnaligned<float_le>(GetPointerUnchecked(address), data); }
 
 	// VRAM's depth mirrors. The Media Engine has its own memory at those addresses, plain.
 	u32 Mirrored16(u32 address) const { return IsMediaEngine() ? address : DepthMirrored16(address); }
@@ -824,8 +847,12 @@ struct PSPPointer
 #endif
 	}
 
+	// A misaligned pointer counts as invalid: accessing T through it can fault on 32-bit ARM (see
+	// LoadUnaligned). Four bytes is all the PSP's own word accesses need, so T's with 64-bit members
+	// don't ask for more.
 	bool IsValid() const {
-		return Memory::IsValidRange(ptr, (u32)sizeof(T));
+		constexpr u32 align = alignof(T) < 4 ? (u32)alignof(T) : 4;
+		return (ptr & (align - 1)) == 0 && Memory::IsValidRange(ptr, (u32)sizeof(T));
 	}
 
 	void FillWithZero() {

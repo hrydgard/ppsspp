@@ -90,7 +90,7 @@ inline void ReadMemoryOrException(T &var, const u32 address) {
 		(address & 0xBF800000) == 0x04000000 || // VRAM
 		(address & 0x3FFFC000) == 0x00010000 || // Scratchpad
 		((address & 0x3FFFFFFF) >= 0x08000000 && (address & 0x3FFFFFFF) < 0x08000000 + g_MemorySize)) { // More RAM (remasters, etc.)
-		var = *((const T*)GetPointerUnchecked(address));
+		var = LoadUnaligned<T>(GetPointerUnchecked(address));
 	} else {
 		Core_MemoryException(address, sizeof(T), currentMIPS->pc, MemoryExceptionType::READ_WORD);
 		var = 0;
@@ -103,7 +103,7 @@ inline void WriteMemoryOrException(u32 address, const T data) {
 		(address & 0xBF800000) == 0x04000000 || // VRAM
 		(address & 0x3FFFC000) == 0x00010000 || // Scratchpad
 		((address & 0x3FFFFFFF) >= 0x08000000 && (address & 0x3FFFFFFF) < 0x08000000 + g_MemorySize)) { // More RAM (remasters, etc.)
-		*(T*)GetPointerUnchecked(address) = data;
+		StoreUnaligned<T>(GetPointerWriteUnchecked(address), data);
 	} else {
 		Core_MemoryException(address, sizeof(T), currentMIPS->pc, MemoryExceptionType::WRITE_WORD);
 	}
