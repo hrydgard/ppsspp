@@ -301,9 +301,9 @@ void RestoreSettingsScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	// Scrolls when the window is too short, so the buttons below stay on screen.
 	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
 	LinearLayout *content = scroll->Add(new LinearLayout(ORIENT_VERTICAL));
+	content->SetSpacing(12.0f);
 
-	TextView *textView = content->Add(new TextView(text, FLAG_WRAP_TEXT, false));
-	textView->SetPadding(Margins(10));
+	content->Add(new HintView(text));
 
 	content->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::SETTINGS, ga->T("Game Settings")));
 	content->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::CONTROLS, ms->T("Controls")));
