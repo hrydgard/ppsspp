@@ -1046,6 +1046,39 @@ static SoftwareTransformAction ProjectClipAndExpand(SoftwareTransformParams &par
 	return SW_DRAW_INDEXED;
 }
 
+// Through mode rectangles above 1x: an edge on or next to a pixel center (x.4375 to x.5625) moves to the
+// boundary of the pixels the rectangle covers at 1x (whose centers it contains), with the texture coordinates
+// moved along. That draws the same at 1x. Above, games' strips like x 0.5 to 32.4375 then 32.5 to 64.4375
+// leave a gap at 8x (stripes in Assassin's Creed: Bloodlines' bloom), and a full screen effect starting at 0.5
+// leaves its first column out. Edges elsewhere stay: moving those would cut the soft edge off text placed
+// between pixels.
+static bool NearPixelCenter(float f) {
+	const float frac = f - floorf(f);
+	return frac >= 7.0f / 16.0f - 1.0f / 256.0f && frac <= 9.0f / 16.0f + 1.0f / 256.0f;
+}
+
+static void SnapRectToPixels(TransformedVertex v[4]) {
+	// After RotateUV: v[2] is the top left corner, v[1] along x from it and v[3] along y.
+	const float dx = v[1].x - v[2].x;
+	const float dy = v[3].y - v[2].y;
+	if (dx == 0.0f || dy == 0.0f) {
+		return;
+	}
+	const float dudx = (v[1].u - v[2].u) / dx, dvdx = (v[1].v - v[2].v) / dx;
+	const float dudy = (v[3].u - v[2].u) / dy, dvdy = (v[3].v - v[2].v) / dy;
+	for (int c = 0; c < 4; c++) {
+		const float sx = NearPixelCenter(v[c].x) ? ceilf(v[c].x - 0.5f) - v[c].x : 0.0f;
+		const float sy = NearPixelCenter(v[c].y) ? ceilf(v[c].y - 0.5f) - v[c].y : 0.0f;
+		if (sx == 0.0f && sy == 0.0f) {
+			continue;
+		}
+		v[c].x += sx;
+		v[c].y += sy;
+		v[c].u += dudx * sx + dudy * sy;
+		v[c].v += dvdx * sx + dvdy * sy;
+	}
+}
+
 // A sprite with its corners on pixel centers (x.5), as the PS1 emulator draws them. Above 1x it covers
 // half a pixel more on the right and bottom and reads its neighbours' texels (seams between tiles).
 // Moved back half a pixel, with its texture coordinates, it draws the same at 1x.
@@ -1275,6 +1308,7 @@ static bool ExpandRectangles(int vertexCount, int &numDecodedVerts, int vertsSiz
 	int lockedByte = nudgeShortU ? -2 : -1;  // -2: no sprite yet.
 
 	const bool vertexTexClamp = throughmode && UseVertexTexClamp();
+	const bool snapToPixels = throughmode && g_Config.iInternalResolution != 1;
 
 	int outVerts = 0;
 	for (int i = 0; i < vertexCount; i += 2) {
@@ -1361,6 +1395,9 @@ static bool ExpandRectangles(int vertexCount, int &numDecodedVerts, int vertsSiz
 		// That's the four corners. Now process UV rotation.
 		// TODO: Should we apply the sprite border fix before or after rotation? Likely after, right?
 		RotateUV(trans);
+		if (snapToPixels) {
+			SnapRectToPixels(trans);
+		}
 
 		// Triangle: BR-TR-TL
 		indsOut[0] = outVerts + 0;
