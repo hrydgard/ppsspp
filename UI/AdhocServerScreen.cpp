@@ -607,6 +607,9 @@ void AdhocServerScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		localhostEntry.name = "localhost";
 		localhostEntry.host = "localhost";
 		localEntries.push_back(localhostEntry);
+		if (editValue_ == localhostEntry.host) {
+			currentServerFound = true;
+		}
 
 		std::vector<std::string> listIP;
 		net::GetLocalIP4List(listIP);
@@ -691,10 +694,12 @@ void AdhocServerScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		row->SetTag(entry.host);
 	};
 
-	if (!customEntries.empty()) {
+	// The current server gets a custom entry if it's in none of the lists.
+	const bool addCurrentServer = !currentServerFound && !editValue_.empty();
+	if (!customEntries.empty() || addCurrentServer) {
 		CollapsibleSection *customSection = innerView->Add(new CollapsibleSection(n->T("Custom server list"), new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
-		if (!currentServerFound) {
+		if (addCurrentServer) {
 			// Add the entry to one of the lists.
 			AdhocServerListEntry entry;
 			entry.name = editValue_;

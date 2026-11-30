@@ -622,7 +622,8 @@ void GameScreen::CreateSettingsViews(UI::ViewGroup *rightColumn, bool inPopup) {
 		play->SetEnabled(!GamePacker::IsPacking(gamePath_));
 	}
 
-	ChoiceGroup *choices = rightColumnItems->Add(new ChoiceGroup());
+	// Only added if something ends up in it.
+	ChoiceGroup *choices = new ChoiceGroup();
 
 	if (!info_->id.empty() && !inGame_) {
 		if (info_->hasConfig) {
@@ -652,6 +653,11 @@ void GameScreen::CreateSettingsViews(UI::ViewGroup *rightColumn, bool inPopup) {
 			Reporting::QueueCRC(gamePath_);
 			CRC32string = "...";  // signal that we're waiting for it. Kinda ugly.
 		});
+	}
+	if (choices->GetNumSubviews() > 0) {
+		rightColumnItems->Add(choices);
+	} else {
+		delete choices;
 	}
 
 	packBarShown_ = GamePacker::IsBusy();
@@ -727,7 +733,8 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 			ExportAllGameSavesForGame(info_.get());
 		});
 	}
-	if (info_->saveDataSize) {
+	// Not from under a running game.
+	if (info_->saveDataSize && !inGame_) {
 		Choice *btnDeleteSaveData = new Choice(ga->T("Delete Save Data"), ImageID("I_TRASHCAN"));
 		saveOptions->Add(btnDeleteSaveData)->OnClick.Handle(this, &GameScreen::OnDeleteSaveData);
 	}
@@ -752,7 +759,7 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 			std::shared_ptr<GameInfo> info_ = g_gameInfoCache->GetInfo(NULL, gamePath_, GameInfoFlags::PARAM_SFO, &hasFlags);
 			if (hasFlags & GameInfoFlags::PARAM_SFO) {
 				System_CreateGameShortcut(gamePath_, info_->GetTitle());
-				g_OSD.Show(OSDType::MESSAGE_SUCCESS, GetI18NCategory(I18NCat::DIALOG)->T("Desktop shortcut created"), 2.0f);
+				g_OSD.Show(OSDType::MESSAGE_SUCCESS, GetI18NCategory(I18NCat::GAME)->T("Desktop shortcut created"), 2.0f);
 			}
 		});
 	}

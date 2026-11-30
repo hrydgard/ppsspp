@@ -301,7 +301,7 @@ static bool RasterizeSVG(std::string_view filename, float dpiScale, int maxTextu
 		float scale = dpiScale;
 		int maxSide = (int)(std::max(image->width, image->height) * scale);
 		if (maxTextureSize > 0 && maxSide > maxTextureSize) {
-			float newScale = (float)maxTextureSize / (float)maxSide;
+			float newScale = (float)maxTextureSize / std::max(image->width, image->height);
 			INFO_LOG(Log::G3D, "Reducing SVG scale from %0.2f to %0.2f to fit in max texture size", scale, newScale);
 			scale = newScale;
 		}

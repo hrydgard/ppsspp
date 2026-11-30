@@ -179,7 +179,8 @@ void FirmwareScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 	ChoiceGroup *launchGroup = groups->Add(new ChoiceGroup());
 	Choice *launch = launchGroup->Add(new Choice(sy->T("Launch XMB"), ImageID("I_PLAY")));
 
-	ChoiceGroup *actions = groups->Add(new ChoiceGroup());
+	// Only added if something ends up in it.
+	ChoiceGroup *actions = new ChoiceGroup();
 	launch->OnClick.Add([this](UI::EventParams &) {
 		LaunchVSH();
 	});
@@ -205,6 +206,11 @@ void FirmwareScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 		actions->Add(new Choice(sy->T("Show firmware folder")))->OnClick.Add([this](UI::EventParams &) {
 			System_LaunchUrl(LaunchUrlType::LOCAL_FOLDER, nandRoot_.ToString());
 		});
+	}
+	if (actions->GetNumSubviews() > 0) {
+		groups->Add(actions);
+	} else {
+		delete actions;
 	}
 
 	auto di = GetI18NCategory(I18NCat::DIALOG);

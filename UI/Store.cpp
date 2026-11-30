@@ -22,6 +22,7 @@
 #include "Common/UI/ViewGroup.h"
 #include "Common/UI/IconCache.h"
 #include "Common/UI/Notice.h"
+#include "Common/UI/PopupScreens.h"
 #include "Common/UI/ScrollView.h"
 #include "Common/UI/ScreenManager.h"
 #include "Common/Render/DrawBuffer.h"
@@ -184,8 +185,8 @@ private:
 // This is a "details" view of a game. Lets you install it.
 class ProductView : public UI::LinearLayout {
 public:
-	ProductView(const StoreEntry &entry)
-		: LinearLayout(ORIENT_VERTICAL), entry_(entry) {
+	ProductView(const StoreEntry &entry, ScreenManager *screenManager)
+		: LinearLayout(ORIENT_VERTICAL), entry_(entry), screenManager_(screenManager) {
 		CreateViews();
 	}
 
@@ -205,6 +206,7 @@ private:
 	std::string DownloadURL() const;
 
 	StoreEntry entry_;
+	ScreenManager *screenManager_;
 	UI::Button *uninstallButton_ = nullptr;
 	UI::Button *installButton_ = nullptr;
 	UI::Button *launchButton_ = nullptr;
@@ -241,8 +243,10 @@ void ProductView::CreateViews() {
 		launchButton_->OnClick.Handle(this, &ProductView::OnLaunchClick);
 		Add(launchButton_);
 		uninstallButton_ = new Button(st->T("Uninstall"), ImageID("I_TRASHCAN"));
-		Add(uninstallButton_)->OnClick.Add([=](UI::EventParams &e) {
-			g_GameManager.UninstallGameOnThread(entry_.file);
+		Add(uninstallButton_)->OnClick.Add([this, st](UI::EventParams &e) {
+			UI::ConfirmAction(screenManager_, st->T("Uninstall"), [file = entry_.file] {
+				g_GameManager.UninstallGameOnThread(file);
+			});
 		});
 		// Add(new TextView(st->T("Installed")));  // Not really needed
 	}
@@ -503,7 +507,7 @@ void StoreScreen::CreateDialogViews(UI::ViewGroup *parent) {
 
 		ProductItemView *selectedItem = GetSelectedItem();
 		if (selectedItem) {
-			ProductView *productView = new ProductView(selectedItem->GetEntry());
+			ProductView *productView = new ProductView(selectedItem->GetEntry(), screenManager());
 			productView->OnClickLaunch.Handle(this, &StoreScreen::OnGameLaunch);
 			productPanel_->Add(productView);
 
@@ -538,7 +542,7 @@ void StoreScreen::OnGameSelected(UI::EventParams &e) {
 		return;
 
 	productPanel_->Clear();
-	ProductView *productView = new ProductView(item->GetEntry());
+	ProductView *productView = new ProductView(item->GetEntry(), screenManager());
 	productView->OnClickLaunch.Handle(this, &StoreScreen::OnGameLaunch);
 	productPanel_->Add(productView);
 

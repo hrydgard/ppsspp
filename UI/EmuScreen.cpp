@@ -539,7 +539,9 @@ void EmuScreen::dialogFinished(const Screen *dialog, DialogResult result) {
 	// TODO: improve the way with which we got commands from PauseMenu.
 	// DR_CANCEL/DR_BACK means clicked on "continue", DR_OK means clicked on "back to menu",
 	// DR_YES means a message sent to PauseMenu by System_PostUIMessage.
-	if ((result == DR_OK || quit_) && !bootPending_) {
+	// Other popups shown over the game finish with DR_OK too, which says nothing about leaving.
+	const bool pauseExit = tag == "GamePause" && result == DR_OK;
+	if ((pauseExit || quit_) && !bootPending_) {
 		leaveGame();
 		quit_ = false;
 	} else {
@@ -709,13 +711,10 @@ void EmuScreen::sendMessage(UIMessage message, const char *value) {
 		}
 	} else if (message == UIMessage::APP_RESUMED && screenManager()->topScreen() == this) {
 		if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_TV) {
-			if (!KeyMap::IsKeyMapped(DEVICE_ID_PAD_0, VIRTKEY_PAUSE) || !KeyMap::IsKeyMapped(DEVICE_ID_PAD_1, VIRTKEY_PAUSE)) {
-				// If it's a TV (so no built-in back button), and there's no back button mapped to a pad,
-				// use this as the fallback way to get into the menu.
-				// Don't do it on the first resume though, in case we launch directly into emuscreen, like from a frontend - see #18926
-				if (!equals(value, "first")) {
-					screenManager()->push(new GamePauseScreen(gamePath_, bootPending_));
-				}
+			// A TV has no built-in back button, so this is the fallback way to get into the menu.
+			// Don't do it on the first resume though, in case we launch directly into emuscreen, like from a frontend - see #18926
+			if (!equals(value, "first")) {
+				screenManager()->push(new GamePauseScreen(gamePath_, bootPending_));
 			}
 		}
 	} else if (message == UIMessage::REQUEST_PLAY_SOUND) {
