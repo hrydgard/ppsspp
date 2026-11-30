@@ -261,6 +261,9 @@ enum class TempFBO {
 	BLIT,
 	// For copies of framebuffers (e.g. shader blending.)
 	COPY,
+	// The same, for a draw reading what it blends over (BINDFBCOLOR_UNCACHED): those are copied for every draw,
+	// and in COPY they'd overwrite the copy a draw textures from, which stays as it was (see SelfTextureFitsCache()).
+	COPY_UNCACHED,
 	// Used for copies when setting color to depth.
 	Z_COPY,
 	// Used to copy stencil data, means we need a stencil backing.
@@ -705,7 +708,7 @@ protected:
 	// Used by ReadFramebufferToMemory and later framebuffer block copies
 	void BlitFramebuffer(VirtualFramebuffer *dst, int dstX, int dstY, VirtualFramebuffer *src, int srcX, int srcY, int w, int h, int bpp, RasterChannel channel, const char *tag);
 
-	void CopyFramebufferForColorTexture(VirtualFramebuffer *dst, VirtualFramebuffer *src, int flags, int layer, bool *partial);
+	void CopyFramebufferForColorTexture(VirtualFramebuffer *dst, VirtualFramebuffer *src, int flags, int layer, bool *partial, DrawnBounds *copied = nullptr);
 
 	void EstimateDrawingSize(u32 fb_address, int fb_stride, GEBufferFormat fb_format, int viewport_width, int viewport_height, int region_width, int region_height, int scissor_width, int scissor_height, int &drawing_width, int &drawing_height);
 
@@ -787,6 +790,11 @@ protected:
 	VirtualFramebuffer *currentRenderVfb_ = nullptr;
 
 	Draw::Framebuffer *currentFramebufferCopy_ = nullptr;
+	// A copy of only the part a draw read is kept when the texture fits in the PSP's texture cache (see
+	// BindFramebufferAsColorTexture), for draws of the same texture that read inside that part.
+	bool currentFramebufferCopyPartial_ = false;
+	DrawnBounds currentFramebufferCopyRect_{};
+	u32 currentFramebufferCopyTexKey_[2]{};
 	// What's been drawn over the render target since currentFramebufferCopy_ was taken, in its pixels.
 	DrawnBounds drawnSinceSelfTextureCopy_{};
 	// A draw with a write mask only reads the bits the mask keeps, and doesn't change them. So while the same

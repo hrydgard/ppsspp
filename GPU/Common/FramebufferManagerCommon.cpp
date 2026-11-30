@@ -35,6 +35,7 @@
 #include "Core/Debugger/MemBlockInfo.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
+#include "GPU/Common/TextureDecoder.h"
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/Common/ReinterpretFramebuffer.h"
@@ -1511,6 +1512,16 @@ void FramebufferManagerCommon::DrawPixels(VirtualFramebuffer *vfb, int dstX, int
 	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
 }
 
+// The PSP samples through an 8 KB texture cache, which drawing doesn't update: a texture that fits in it stays as
+// it was first read until TEXFLUSH, even while the draws texture from the buffer they draw over (the software
+// renderer's SelfTextureSnapshot). Jak and Daxter: The Lost Frontier blurs its glow with eight passes adding a
+// shifted half of the buffer to itself: each reads the buffer as before the first, so the glow grows by a few
+// pixels. Reading each pass's result instead, it doubled each time, into a haze over half the screen.
+static bool SelfTextureFitsCache() {
+	const int bits = textureBitsPerPixel[gstate.getTextureFormat()];
+	return gstate.getTextureWidth(0) * gstate.getTextureHeight(0) * bits / 8 <= 8192;
+}
+
 // The part of src a self-texturing draw reads. Returns false for the whole drawn area, when the UVs aren't known.
 static bool SelfTextureReadRect(const VirtualFramebuffer *src, int flags, int *x, int *y, int *w, int *h) {
 	*x = 0;
@@ -1559,7 +1570,18 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 		// Self-texturing, need a copy currently (some backends can potentially support it though).
 		WARN_LOG_ONCE(selfTextureCopy, Log::G3D, "Attempting to texture from current render target (src=%08x / target=%08x / flags=%d), making a copy", framebuffer->fb_address, currentRenderVfb_->fb_address, flags);
 		// TODO: Maybe merge with bvfbs_?  Not sure if those could be packing, and they're created at a different size.
-		if (currentFramebufferCopy_ && (flags & BINDFBCOLOR_UNCACHED) == 0) {
+		if (currentFramebufferCopy_ && (flags & BINDFBCOLOR_UNCACHED) == 0 && currentFramebufferCopyPartial_) {
+			// Only part was copied, for the same texture still in the cache: good if this reads inside it.
+			int x, y, w, h;
+			const bool knownRead = SelfTextureReadRect(framebuffer, flags, &x, &y, &w, &h);
+			const DrawnBounds &c = currentFramebufferCopyRect_;
+			const bool inside = knownRead && x >= c.x1 && y >= c.y1 && x + w <= c.x2 && y + h <= c.y2;
+			const bool sameTexture = currentFramebufferCopyTexKey_[0] == gstate.getTextureAddress(0) && currentFramebufferCopyTexKey_[1] == (gstate.texsize[0] & 0xFFFF) && SelfTextureFitsCache();
+			if (inside && sameTexture) {
+				draw_->BindFramebufferAsTexture(currentFramebufferCopy_, stage, Draw::Aspect::COLOR_BIT, layer);
+				return true;
+			}
+		} else if (currentFramebufferCopy_ && (flags & BINDFBCOLOR_UNCACHED) == 0) {
 			// The copy stays good until a TEXFLUSH. With SelfTextureCopyTracksDraws, not where it's been drawn over
 			// since: the PSP's texture cache only holds a few KB, so a draw reads what was drawn there. Silent Hill:
 			// Origins halves its light into one part of the buffer and right away scales that back up over another,
@@ -1598,20 +1620,26 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 			return true;
 		}
 
-		Draw::Framebuffer *renderCopy = GetTempFBO(maskRead ? TempFBO::MASK_COPY : TempFBO::COPY, framebuffer->renderWidth, framebuffer->renderHeight);
+		const TempFBO copyReason = maskRead ? TempFBO::MASK_COPY : (flags & BINDFBCOLOR_UNCACHED) ? TempFBO::COPY_UNCACHED : TempFBO::COPY;
+		Draw::Framebuffer *renderCopy = GetTempFBO(copyReason, framebuffer->renderWidth, framebuffer->renderHeight);
 		if (renderCopy) {
 			VirtualFramebuffer copyInfo = *framebuffer;
 			copyInfo.fbo = renderCopy;
 
 			bool partial = false;
-			CopyFramebufferForColorTexture(&copyInfo, framebuffer, flags, layer, &partial);
+			DrawnBounds copied{};
+			CopyFramebufferForColorTexture(&copyInfo, framebuffer, flags, layer, &partial, &copied);
 			RebindFramebuffer("After BindFramebufferAsColorTexture");
 			draw_->BindFramebufferAsTexture(renderCopy, stage, Draw::Aspect::COLOR_BIT, layer);
 
-			// Only cache the copy if it wasn't a partial copy.
-			// TODO: Improve on this.
-			if (!partial && (flags & BINDFBCOLOR_UNCACHED) == 0) {
+			// A partial copy only if the texture stays in the PSP's texture cache (SelfTextureFitsCache()), and
+			// only for draws reading inside it.
+			if ((!partial || (SelfTextureFitsCache() && !maskRead)) && (flags & BINDFBCOLOR_UNCACHED) == 0) {
 				currentFramebufferCopy_ = renderCopy;
+				currentFramebufferCopyPartial_ = partial;
+				currentFramebufferCopyRect_ = copied;
+				currentFramebufferCopyTexKey_[0] = gstate.getTextureAddress(0);
+				currentFramebufferCopyTexKey_[1] = gstate.texsize[0] & 0xFFFF;
 				// The draws being flushed go on after the copy.
 				drawnSinceSelfTextureCopy_ = gstate_c.queuedSelfTextureDraws;
 			}
@@ -1666,12 +1694,15 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 	}
 }
 
-void FramebufferManagerCommon::CopyFramebufferForColorTexture(VirtualFramebuffer *dst, VirtualFramebuffer *src, int flags, int layer, bool *partial) {
+void FramebufferManagerCommon::CopyFramebufferForColorTexture(VirtualFramebuffer *dst, VirtualFramebuffer *src, int flags, int layer, bool *partial, DrawnBounds *copied) {
 	int x, y, w, h;
 	*partial = false;
 	if (SelfTextureReadRect(src, flags, &x, &y, &w, &h)) {
 		// We'll have to reapply these next time since we cropped to UV.
 		gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+	}
+	if (copied) {
+		*copied = DrawnBounds{ x, y, x + w, y + h };
 	}
 
 	if (x < src->drawnWidth && y < src->drawnHeight && w > 0 && h > 0) {
@@ -4380,6 +4411,7 @@ static const char *TempFBOReasonToString(TempFBO reason) {
 	case TempFBO::DEPAL: return "depal";
 	case TempFBO::BLIT: return "blit";
 	case TempFBO::COPY: return "copy";
+	case TempFBO::COPY_UNCACHED: return "copy_uncached";
 	case TempFBO::STENCIL: return "stencil";
 	case TempFBO::DEPTH_SHIFT: return "depth_shift";
 	case TempFBO::SAMPLE0: return "sample0";
