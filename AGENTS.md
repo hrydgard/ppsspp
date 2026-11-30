@@ -315,6 +315,14 @@ Keep commit messages focused, not overly long (although sometimes it's motivated
 is super complex). Do not report things like 100/100 tests passed - that's a given, if tests break
 you aren't supposed to make a commit.
 
+**Be clear rather than clever**, in titles, commit bodies and PR descriptions alike. Prefer the plain
+word over the elegant one, say directly what was wrong and what changed, and don't make the reader
+decode a turn of phrase. A commit or PR title names the function or subsystem and the concrete
+situation that changes, with a plain verb: "Adhoc: Fix the length PtpSend reports after WOULD_BLOCK,
+TIMEOUT and DISCONNECTED", not a sentence about behaviour like "Adhoc: A PTP send that doesn't send
+everything says how much it did". The reader should know what changed from the title alone; the
+explanation goes in the body.
+
 When a commit fixes a GitHub issue, the title comes first as usual, then a blank line, then
 `- Fixes #N` as the first line of the body, then a blank line and the rest of the summary:
 
