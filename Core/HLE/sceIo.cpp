@@ -968,10 +968,16 @@ void RoundToFATDateTimes(ScePspDateTime &ctime, ScePspDateTime &atime, ScePspDat
 
 // isFAT is whether the file lives on a FAT volume (the memory stick), which changes both the
 // permissions reported and whether st_private means anything.
-static void __IoGetStat(SceIoStat *stat, const PSPFileInfo &info, bool isFAT) {
+// dest is in PSP memory and need not be aligned, so the struct is filled in a local copy: storing
+// st_size straight into a misaligned buffer is a SIGBUS on 32-bit ARM.
+static void __IoGetStat(void *dest, const PSPFileInfo &info, bool isFAT) {
 	// Deliberately no memset: pspautotests io/stat poisons the struct and shows a real PSP writes
 	// only as far as the timestamps - the six st_private words come back exactly as the caller
 	// left them. Clearing the whole struct would destroy 24 bytes the kernel never touches.
+	SceIoStat local;
+	memcpy(&local, dest, sizeof(local));
+	SceIoStat *stat = &local;
+
 	int type, attr;
 	if (info.type & FILETYPE_DIRECTORY) {
 		type = SCE_STM_FDIR;
@@ -1004,6 +1010,7 @@ static void __IoGetStat(SceIoStat *stat, const PSPFileInfo &info, bool isFAT) {
 	if (!isFAT) {
 		stat->st_private[0] = info.startSector;
 	}
+	memcpy(dest, &local, sizeof(local));
 }
 
 static void __IoSchedAsync(FileNode *f, int fd, int usec) {
