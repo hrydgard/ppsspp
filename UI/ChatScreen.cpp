@@ -94,8 +94,9 @@ void ChatMenu::CreateSubviews(const Bounds &screenBounds) {
 		box_->SetHasDropShadow(false);
 
 		auto n = GetI18NCategory(I18NCat::NETWORKING);
-		View *title = new PopupHeader(std::string(n->T("Chat")) + ": " + g_Config.sNickName);
-		box_->Add(title);
+		// The box has a fixed dark background and no padding of its own.
+		TextView *title = box_->Add(new TextView(std::string(n->T("Chat")) + ": " + g_Config.sNickName, ALIGN_LEFT, false, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(8, 8, 8, 0))));
+		title->SetTextColor(0xFFFFFFFF);
 
 		CreateContents(box_);
 	}
