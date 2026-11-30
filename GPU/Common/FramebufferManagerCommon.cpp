@@ -1305,8 +1305,8 @@ void FramebufferManagerCommon::NotifyRenderFramebufferSwitched(VirtualFramebuffe
 	NotifyRenderFramebufferUpdated(vfb);
 }
 
-void FramebufferManagerCommon::PerformWriteFormattedFromMemory(u32 addr, int size, int stride, GEBufferFormat fmt, int rectWidth) {
-	// Note: UpdateFromMemory() is still called later.
+bool FramebufferManagerCommon::PerformWriteFormattedFromMemory(u32 addr, int size, int stride, GEBufferFormat fmt, int rectWidth) {
+	// Note: UpdateFromMemory() is still called later, unless this returns true.
 	// This is a special case where we have extra information prior to the invalidation,
 	// because it's called from sceJpeg, sceMpeg, scePsmf etc.
 
@@ -1316,7 +1316,7 @@ void FramebufferManagerCommon::PerformWriteFormattedFromMemory(u32 addr, int siz
 		// Not at the start of a framebuffer, so UpdateFromMemory won't see it. Buzz! Master Quiz
 		// converts its video frames straight into the middle of the frame it has drawn.
 		WriteRectFromMemory(addr, size, stride, fmt, rectWidth);
-		return;
+		return true;
 	}
 	if (vfb) {
 		// Let's count this as a "render".  This will also force us to use the correct format.
@@ -1333,7 +1333,15 @@ void FramebufferManagerCommon::PerformWriteFormattedFromMemory(u32 addr, int siz
 			// This might be a bit wider than necessary, but we'll redetect on next render.
 			vfb->width = stride;
 		}
+		// With the width known, upload just what was written. UpdateFromMemory would upload the whole
+		// framebuffer: the XMB's UMD Video player converts strips a fifth of the frame wide, some of them
+		// at the framebuffer's address.
+		if (rectWidth > 0 && useBufferedRendering_) {
+			WriteRectFromMemory(addr, size, stride, fmt, rectWidth);
+			return true;
+		}
 	}
+	return false;
 }
 
 void FramebufferManagerCommon::WriteRectFromMemory(u32 addr, int size, int stride, GEBufferFormat fmt, int rectWidth) {
@@ -1371,7 +1379,7 @@ void FramebufferManagerCommon::WriteRectFromMemory(u32 addr, int size, int strid
 	}
 
 	FlushBeforeCopy();
-	DrawPixels(target, x, y, Memory::GetPointerUnchecked(addr), fmt, stride, w, h, RASTER_COLOR, "WriteRectFromMemory");
+	DrawPixels(target, x, y, Memory::GetPointerUnchecked(addr), fmt, stride, w, h, RASTER_COLOR, "WriteRectFromMemory", true);
 	SetColorUpdated(target, gstate_c.skipDrawReason);
 	RebindFramebuffer("RebindFramebuffer - WriteRectFromMemory");
 }
@@ -1417,7 +1425,7 @@ void FramebufferManagerCommon::UpdateFromMemory(u32 addr, int size) {
 	gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE);
 }
 
-void FramebufferManagerCommon::DrawPixels(VirtualFramebuffer *vfb, int dstX, int dstY, const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height, RasterChannel channel, const char *tag) {
+void FramebufferManagerCommon::DrawPixels(VirtualFramebuffer *vfb, int dstX, int dstY, const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height, RasterChannel channel, const char *tag, bool fresh) {
 	textureCache_->ForgetLastTexture();
 	float u0 = 0.0f, u1 = 1.0f;
 	float v0 = 0.0f, v1 = 1.0f;
@@ -1464,7 +1472,7 @@ void FramebufferManagerCommon::DrawPixels(VirtualFramebuffer *vfb, int dstX, int
 			vfb->usageFlags |= FB_USAGE_COLOR_MIXED_DEPTH;
 	}
 
-	Draw::Texture *pixelsTex = MakePixelTexture(srcPixels, srcPixelFormat, srcStride, width, height);
+	Draw::Texture *pixelsTex = MakePixelTexture(srcPixels, srcPixelFormat, srcStride, width, height, fresh);
 	if (pixelsTex) {
 		draw_->BindTextures(0, 1, &pixelsTex, Draw::TextureBindFlags::VULKAN_BIND_ARRAY);
 
@@ -1638,16 +1646,19 @@ static bool IsValidDisplayRange(u32 addr, int stride, GEBufferFormat format) {
 	return bytes <= 0xFFFFFFFF && Memory::IsValidRange(addr, (u32)bytes);
 }
 
-Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height) {
+Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, GEBufferFormat srcPixelFormat, int srcStride, int width, int height, bool fresh) {
 	Draw::DataFormat depthFormat = Draw::DataFormat::UNDEFINED;
 
 	int bpp = BufferFormatBytesPerPixel(srcPixelFormat);
 	int srcStrideInBytes = srcStride * bpp;
 	int widthInBytes = width * bpp;
 
-	// Compute hash of contents.
-	uint64_t imageHash;
-	if (widthInBytes == srcStrideInBytes) {
+	// Compute hash of contents. Fresh pixels get 0, which no cached texture is looked up by, and which a
+	// texture made from them will (almost certainly) not be matched by later.
+	uint64_t imageHash = 0;
+	if (fresh) {
+		// Nothing to look up.
+	} else if (widthInBytes == srcStrideInBytes) {
 		imageHash = XXH3_64bits(srcPixels, widthInBytes * height);
 	} else {
 		XXH3_state_t *hashState = XXH3_createState();
@@ -1759,6 +1770,9 @@ Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, G
 
 	// First look for an exact match (including contents hash) that we can re-use.
 	for (auto &iter : drawPixelsCache_) {
+		if (fresh) {
+			break;
+		}
 		if (iter.contentsHash == imageHash && iter.tex->Width() == width && iter.tex->Height() == height && iter.tex->Format() == texFormat) {
 			iter.frameNumber = frameNumber;
 			gpuStats.perFrame.numCachedUploads++;
@@ -2961,6 +2975,15 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
 
 	if (!srcBuffer && dstBuffer && dstRect.channel == RASTER_DEPTH) {
 		dstBuffer = true;
+	}
+
+	// Copying from a framebuffer uses it, as texturing from it does. Otherwise one that's only ever
+	// copied from gets decimated, and the copies fall back to memory, which may never have had its
+	// contents: a RAM framebuffer filled by a GPU-side block transfer (IntraVRAMBlockTransferAllowCreateFB)
+	// only exists there. The XMB's UMD Video player saves the frame at 0x04110000 so, and while paused
+	// copies it to the display every frame without drawing anything else to it.
+	if (srcBuffer && srcRect.vfb) {
+		srcRect.vfb->last_frame_used = gpuStats.totals.numFlips;
 	}
 
 	// A small copy to RAM is likely read by the CPU, which can't see a buffer we create for it.
