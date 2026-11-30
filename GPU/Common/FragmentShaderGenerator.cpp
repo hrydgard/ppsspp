@@ -158,6 +158,8 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 	GEComparison alphaTestFunc = id.AlphaTestFunc();
 	GEComparison colorTestFunc = id.ColorTestFunc();
 	bool needShaderTexClamp = id.Bit(FS_BIT_SHADER_TEX_CLAMP);
+	// Through mode, the vertices' texture coordinate range (see UseVertexTexClamp()).
+	const bool vertexTexClamp = !needShaderTexClamp && id.Bit(FS_BIT_CLAMP_S) && id.Bit(FS_BIT_DO_TEXTURE) && !id.Bit(FS_BIT_CLEARMODE);
 
 	GETexFunc texFunc = (GETexFunc)id.Bits(FS_BIT_TEXFUNC, 3);
 
@@ -256,6 +258,9 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		if (fsMinmaxDiscard || fsDepthClamp) {
 			WRITE(p, "layout (location = 4) in highp vec2 v_zw;\n");
 		}
+		if (vertexTexClamp) {
+			WRITE(p, "layout (location = 5) in highp vec4 v_texclamp;\n");
+		}
 
 		if (enableAlphaTest && !alphaTestAgainstZero) {
 			WRITE(p, "int roundAndScaleTo255i(in highp float x) { return int(floor(x * 255.0 + 0.5)); }\n");
@@ -324,6 +329,9 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		}
 		if (fsMinmaxDiscard || fsDepthClamp) {
 			WRITE(p, "  vec2 v_zw : TEXCOORD2;\n");
+		}
+		if (vertexTexClamp) {
+			WRITE(p, "  vec4 v_texclamp : TEXCOORD3;\n");
 		}
 		WRITE(p, "};\n");
 
@@ -453,6 +461,9 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		if (fsMinmaxDiscard || fsDepthClamp) {
 			WRITE(p, "%s highp vec2 v_zw;\n", compat.varying_fs);
 		}
+		if (vertexTexClamp) {
+			WRITE(p, "%s %s vec4 v_texclamp;\n", compat.varying_fs, highpTexcoord ? "highp" : "mediump");
+		}
 
 		if (!enableFragmentTestCache) {
 			if (enableAlphaTest && !alphaTestAgainstZero) {
@@ -568,6 +579,9 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		if (fsMinmaxDiscard || fsDepthClamp) {
 			WRITE(p, "  vec2 v_zw = In.v_zw;\n");
 		}
+		if (vertexTexClamp) {
+			WRITE(p, "  vec4 v_texclamp = In.v_texclamp;\n");
+		}
 	}
 
 	// Two things read from the old framebuffer - shader replacement blending and bit-level masking.
@@ -652,6 +666,10 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 				truncate_cpy(texcoord, "fixedcoord");
 				// We already projected it.
 				doTextureProjection = false;
+			} else if (vertexTexClamp) {
+				// Through mode, so never projected.
+				WRITE(p, "  vec2 fixedcoord = clamp(%s.xy, v_texclamp.xy, v_texclamp.zw);\n", texcoord);
+				truncate_cpy(texcoord, "fixedcoord");
 			}
 
 			switch (shaderDepalMode) {

@@ -66,6 +66,15 @@ inline bool CanForceBilinear(const GEState &gstate) {
 // The texture filtering setting (a TextureFiltering), or TEX_FILTER_AUTO for a game that needs exact filtering.
 int GetTextureFilteringSetting();
 
+// Above 1x, the edge pixels of a through mode draw sample between the texel centers just inside its edges and
+// the texels outside them, which the PSP never samples at 1x: the next sprite in an atlas, the unused texels
+// around a sprite, or with wrapping, the other side of the texture. That's the lines along sprite edges in many
+// games' 2D. Then the software transform gives each vertex the range of texture coordinates the PSP samples at 1x
+// (TransformedVertex::texclamp), from the first to the last pixel center of its rectangle or quad, and the
+// fragment shader clamps to it. Inside that, filtering is as before. In the vertices rather than a uniform, so
+// sprites with different ranges still draw together.
+bool UseVertexTexClamp();
+
 StencilValueType ReplaceAlphaWithStencilType();
 int ClearModeChannelMask();
 ReplaceAlphaType ReplaceAlphaWithStencil(ReplaceBlendType replaceBlend);

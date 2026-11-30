@@ -73,6 +73,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 	bool highpTexcoord = gstate_c.Use(GPU_USE_FULL_PRECISION_IN_FRAGMENT);
 
 	const bool isModeThrough = id.Bit(VS_BIT_IS_THROUGH);
+	const bool vertexTexClamp = id.Bit(VS_BIT_VERTEX_TEX_CLAMP);
 	const bool useHWTransform = id.Bit(VS_BIT_USE_HW_TRANSFORM);
 
 	const bool clipNearPlane = gstate_c.Use(GPU_USE_CLIP_DISTANCE) && useHWTransform;
@@ -224,6 +225,9 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			WRITE(p, "layout (location = %d) in vec4 cpulit0;\n", (int)PspAttributeLocation::CPU_LIT0);
 			WRITE(p, "layout (location = %d) in vec4 cpulit1;\n", (int)PspAttributeLocation::CPU_LIT1);
 		}
+		if (vertexTexClamp) {
+			WRITE(p, "layout (location = %d) in vec4 texclamp;\n", (int)PspAttributeLocation::TEXCLAMP);
+		}
 
 		// Centroid keeps them inside the primitive on pixels it only partly covers with MSAA, so that
 		// textures aren't sampled from outside the UV range. Without MSAA, it's the same as center.
@@ -239,6 +243,9 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 
 		if (fsMinmaxDiscard || fsDepthClamp) {
 			WRITE(p, "layout (location = 4) out highp vec2 v_zw;\n");
+		}
+		if (vertexTexClamp) {
+			WRITE(p, "layout (location = 5) out highp vec4 v_texclamp;\n");
 		}
 
 		WRITE(p, "invariant gl_Position;\n");
@@ -284,6 +291,9 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 				WRITE(p, "  vec3 color1 : COLOR1;\n");
 			}
 			WRITE(p, "  float fog : NORMAL;\n");
+			if (vertexTexClamp) {
+				WRITE(p, "  vec4 texclamp : TEXCOORD1;\n");
+			}
 			WRITE(p, "};\n");
 		}
 
@@ -298,6 +308,9 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		WRITE(p, "  %s v_fogdepth : TEXCOORD1;\n", fogType);
 		if (fsMinmaxDiscard || fsDepthClamp) {
 			WRITE(p, "  highp vec2 v_zw : TEXCOORD2;\n");
+		}
+		if (vertexTexClamp) {
+			WRITE(p, "  highp vec4 v_texclamp : TEXCOORD3;\n");
 		}
 		// gl_Position must be last for D3D11.
 		WRITE(p, "  vec4 gl_Position   : SV_Position;\n");
@@ -352,6 +365,10 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			WRITE(p, "%s lowp vec4 cpulit0;\n", compat.attribute);
 			WRITE(p, "%s lowp vec4 cpulit1;\n", compat.attribute);
 			*attrMask |= (1 << ATTR_CPU_LIT0) | (1 << ATTR_CPU_LIT1);
+		}
+		if (vertexTexClamp) {
+			WRITE(p, "%s highp vec4 texclamp;\n", compat.attribute);
+			*attrMask |= 1 << ATTR_TEXCLAMP;
 		}
 
 		WRITE(p, "uniform vec4 u_xywh;\n");
@@ -450,6 +467,9 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		if (fsMinmaxDiscard || fsDepthClamp) {
 			WRITE(p, "%s highp vec2 v_zw;\n", compat.varying_vs);
 		}
+		if (vertexTexClamp) {
+			WRITE(p, "%s %s vec4 v_texclamp;\n", compat.varying_vs, highpTexcoord ? "highp" : "mediump");
+		}
 	}
 
 	if (useHWTransform) {
@@ -509,6 +529,9 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		if (!useHWTransform) {
 			WRITE(p, "  float fog = In.fog;\n");
 		}
+		if (vertexTexClamp) {
+			WRITE(p, "  vec4 texclamp = In.texclamp;\n");
+		}
 	}
 
 	WRITE(p, "  bool zClipped = false;\n");
@@ -525,6 +548,9 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			WRITE(p, "  %sv_color1 = color1;\n", compat.vsOutPrefix);
 		}
 		WRITE(p, "  %sv_fogdepth = %s;\n", compat.vsOutPrefix, screenLinearVaryings ? "vec2(fog, 1.0)" : "fog");
+		if (vertexTexClamp) {
+			WRITE(p, "  %sv_texclamp = texclamp;\n", compat.vsOutPrefix);
+		}
 
 		// If non-through, the viewport has already been applied here.
 		WRITE(p, "  vec4 outPos = position;\n");

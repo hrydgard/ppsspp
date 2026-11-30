@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "Common/CPUDetect.h"
 #include "Common/Math/math_util.h"
@@ -40,6 +41,15 @@
 #include "GPU/Software/GEMath.h"
 
 static bool ExpandRectangles(int vertexCount, int &numDecodedVerts, int vertsSize, u16 *&inds, int indsSize, const TransformedVertex *transformed, TransformedVertex *transformedExpanded, int *drawIndexCount, bool throughmode, bool *pixelMappedExactly);
+
+// TransformedVertex::texclamp for vertices that aren't clamped. Within mediump's range.
+static inline void SetNoTexClamp(float texclamp[4]) {
+	texclamp[0] = -16000.0f;
+	texclamp[1] = -16000.0f;
+	texclamp[2] = 16000.0f;
+	texclamp[3] = 16000.0f;
+}
+static void ThroughTrianglesTexClamp(TransformedVertex *verts, int numVerts, const u16 *inds, int indexCount);
 static bool ExpandLines(int vertexCount, int &numDecodedVerts, int vertsSize, u16 *&inds, int indsSize, const TransformedVertex *transformed, TransformedVertex *transformedExpanded, int *drawIndexCount, bool throughmode);
 static bool ExpandPoints(int vertexCount, int &maxIndex, int vertsSize, u16 *&inds, int indsSize, const TransformedVertex *transformed, TransformedVertex *transformedExpanded, int *drawIndexCount, bool throughmode, float pointScale);
 static SoftwareTransformAction ProjectClipAndExpand(SoftwareTransformParams &params, int prim, int vertexCount, u32 vertType, u16 *&inds, int indsSize, int numDecodedVerts, int vertsSize, SoftwareTransformResult *result);
@@ -205,6 +215,8 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 				vert.v = 0.0f;
 			}
 			vert.uv_w = 1.0f;
+			// Rectangles and triangles get their own below. Points and lines aren't clamped.
+			SetNoTexClamp(vert.texclamp);
 
 			// Ignore color1 and fog, never used in throughmode anyway.
 			// The w of uv is also never used (hardcoded to 1.0.)
@@ -844,6 +856,9 @@ static SoftwareTransformAction ProjectClipAndExpand(SoftwareTransformParams &par
 	} else if (prim == GE_PRIM_TRIANGLES) {
 		// Triangles. We can simply draw the unexpanded buffer, although we do also take the opportunity to perform culling.
 		result->drawBuffer = transformed;
+		if (throughmode && UseVertexTexClamp()) {
+			ThroughTrianglesTexClamp(transformed, numDecodedVerts, (const u16 *)inds, vertexCount);
+		}
 		// We might actually write more vertics at the end of transformed.
 
 		drawIndexCount = vertexCount;
@@ -1045,6 +1060,99 @@ static bool IsHalfPixelSprite(const TransformedVertex &tl, const TransformedVert
 	return br.x > tl.x && br.y > tl.y;
 }
 
+// The texture coordinates a through mode rectangle samples at 1x, from the first to the last pixel center it
+// covers, normalized with uScale and vScale. a and b are its two vertices, with texture coordinates in texels.
+static void ThroughRectTexClamp(const TransformedVertex &a, const TransformedVertex &b, float uScale, float vScale, float texclamp[4]) {
+	const float dx = b.x - a.x, dy = b.y - a.y;
+	const float cx1 = ceilf(std::min(a.x, b.x) - 0.5f) + 0.5f, cx2 = ceilf(std::max(a.x, b.x) - 0.5f) - 0.5f;
+	const float cy1 = ceilf(std::min(a.y, b.y) - 0.5f) + 0.5f, cy2 = ceilf(std::max(a.y, b.y) - 0.5f) - 0.5f;
+	if (dx == 0.0f || dy == 0.0f || cx1 > cx2 || cy1 > cy2) {
+		SetNoTexClamp(texclamp);
+		return;
+	}
+	// Like RotateUV: with these corners, u follows y and v follows x.
+	const bool rotated = (dx > 0.0f) != (dy > 0.0f);
+	auto at = [](float t0, float t1, float p0, float p1, float p) { return t0 + (t1 - t0) * (p - p0) / (p1 - p0); };
+	const float u1 = rotated ? at(a.u, b.u, a.y, b.y, cy1) : at(a.u, b.u, a.x, b.x, cx1);
+	const float u2 = rotated ? at(a.u, b.u, a.y, b.y, cy2) : at(a.u, b.u, a.x, b.x, cx2);
+	const float v1 = rotated ? at(a.v, b.v, a.x, b.x, cx1) : at(a.v, b.v, a.y, b.y, cy1);
+	const float v2 = rotated ? at(a.v, b.v, a.x, b.x, cx2) : at(a.v, b.v, a.y, b.y, cy2);
+	texclamp[0] = std::min(u1, u2) * uScale;
+	texclamp[1] = std::min(v1, v2) * vScale;
+	texclamp[2] = std::max(u1, u2) * uScale;
+	texclamp[3] = std::max(v1, v2) * vScale;
+}
+
+// The same for through mode triangles, with normalized texture coordinates: each triangle that maps the texture's
+// axes to the screen's samples from half a pixel inside its edges (by its texture coordinates per pixel). A vertex
+// gets the range of all the triangles it's in, which for a quad is the quad's. One in a rotated or warped triangle
+// isn't clamped.
+static void ThroughTrianglesTexClamp(TransformedVertex *verts, int numVerts, const u16 *inds, int indexCount) {
+	enum : u8 { EMPTY, RANGE, NONE };
+	static std::vector<u8> state;
+	if ((int)state.size() < numVerts) {
+		state.resize(numVerts);
+	}
+	for (int i = 0; i < indexCount; i++) {
+		state[inds[i]] = EMPTY;
+	}
+	constexpr float eps = 1.0f / 1024.0f;
+	for (int i = 0; i + 2 < indexCount; i += 3) {
+		TransformedVertex *tri[3] = { &verts[inds[i]], &verts[inds[i + 1]], &verts[inds[i + 2]] };
+		const TransformedVertex &a = *tri[0], &b = *tri[1], &c = *tri[2];
+		const float det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+		if (fabsf(det) < 1.0f / 256.0f) {
+			continue;
+		}
+		const float inv = 1.0f / det;
+		const float dudx = ((b.u - a.u) * (c.y - a.y) - (c.u - a.u) * (b.y - a.y)) * inv;
+		const float dudy = ((b.x - a.x) * (c.u - a.u) - (c.x - a.x) * (b.u - a.u)) * inv;
+		const float dvdx = ((b.v - a.v) * (c.y - a.y) - (c.v - a.v) * (b.y - a.y)) * inv;
+		const float dvdy = ((b.x - a.x) * (c.v - a.v) - (c.x - a.x) * (b.v - a.v)) * inv;
+		const float su = std::max(fabsf(dudx), fabsf(dudy)), sv = std::max(fabsf(dvdx), fabsf(dvdy));
+		float ru, rv;
+		if (fabsf(dudy) <= eps * su && fabsf(dvdx) <= eps * sv) {
+			ru = fabsf(dudx);
+			rv = fabsf(dvdy);
+		} else if (fabsf(dudx) <= eps * su && fabsf(dvdy) <= eps * sv) {
+			ru = fabsf(dudy);
+			rv = fabsf(dvdx);
+		} else {
+			for (int k = 0; k < 3; k++) {
+				state[inds[i + k]] = NONE;
+			}
+			continue;
+		}
+		float range[4] = {
+			std::min({ a.u, b.u, c.u }) + 0.5f * ru, std::min({ a.v, b.v, c.v }) + 0.5f * rv,
+			std::max({ a.u, b.u, c.u }) - 0.5f * ru, std::max({ a.v, b.v, c.v }) - 0.5f * rv,
+		};
+		for (int k = 0; k < 2; k++) {
+			if (range[k] > range[k + 2]) {
+				range[k] = range[k + 2] = (range[k] + range[k + 2]) * 0.5f;
+			}
+		}
+		for (int k = 0; k < 3; k++) {
+			u8 &st = state[inds[i + k]];
+			float *tc = tri[k]->texclamp;
+			if (st == EMPTY) {
+				memcpy(tc, range, sizeof(range));
+				st = RANGE;
+			} else if (st == RANGE) {
+				tc[0] = std::min(tc[0], range[0]);
+				tc[1] = std::min(tc[1], range[1]);
+				tc[2] = std::max(tc[2], range[2]);
+				tc[3] = std::max(tc[3], range[3]);
+			}
+		}
+	}
+	for (int i = 0; i < indexCount; i++) {
+		if (state[inds[i]] != RANGE) {
+			SetNoTexClamp(verts[inds[i]].texclamp);
+		}
+	}
+}
+
 static bool ExpandRectangles(int vertexCount, int &numDecodedVerts, int vertsSize, u16 *&inds, int indsSize, const TransformedVertex *transformed, TransformedVertex *transformedExpanded, int *drawIndexCount, bool throughmode, bool *pixelMappedExactly) {
 	// Before we start, do a sanity check - does the output fit?
 	// The expanded indices are written after the input ones, at inds + vertexCount.
@@ -1166,6 +1274,8 @@ static bool ExpandRectangles(int vertexCount, int &numDecodedVerts, int vertsSiz
 	const int depalBytesPerPixel = gstate_c.depalTextureFormat == GE_FORMAT_8888 ? 4 : 2;
 	int lockedByte = nudgeShortU ? -2 : -1;  // -2: no sprite yet.
 
+	const bool vertexTexClamp = throughmode && UseVertexTexClamp();
+
 	int outVerts = 0;
 	for (int i = 0; i < vertexCount; i += 2) {
 		const TransformedVertex &transVtxTL = transformed[indsIn[i + 0]];
@@ -1219,6 +1329,14 @@ static bool ExpandRectangles(int vertexCount, int &numDecodedVerts, int vertsSiz
 		trans[3].u = (transVtxTL.u + spriteBorderFixL - uNudge) * uScale;
 		trans[3].v = (transVtxBR.v - spriteBorderFixB) * vScale;
 		trans[3].z = z;
+
+		if (vertexTexClamp) {
+			float texclamp[4];
+			ThroughRectTexClamp(transVtxTL, transVtxBR, uScale, vScale, texclamp);
+			for (int c = 0; c < 4; c++) {
+				memcpy(trans[c].texclamp, texclamp, sizeof(texclamp));
+			}
+		}
 
 		if (PSP_CoreParameter().compat.flags().SnapHalfPixelSprites && gstate.isTextureMapEnabled()) {
 			// In texels for through mode (scaled below), else normalized.

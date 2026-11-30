@@ -245,6 +245,9 @@ struct TransformedVertex {
 	// These are RGBA values, 4x u8.
 	u32 color0_32;
 	u32 color1_32;
+	// Through mode: the texture coordinates the PSP samples at 1x around this vertex, u1, v1, u2, v2, which the
+	// fragment shader clamps to above 1x (UseVertexTexClamp()).
+	float texclamp[4];
 
 	void CopyFromWithOffset(const TransformedVertex &other, float xoff, float yoff) {
 		this->x = other.x + xoff;
