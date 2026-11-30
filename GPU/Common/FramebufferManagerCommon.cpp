@@ -2963,6 +2963,15 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
 		dstBuffer = true;
 	}
 
+	// Copying from a framebuffer uses it, as texturing from it does. Otherwise one that's only ever
+	// copied from gets decimated, and the copies fall back to memory, which may never have had its
+	// contents: a RAM framebuffer filled by a GPU-side block transfer (IntraVRAMBlockTransferAllowCreateFB)
+	// only exists there. The XMB's UMD Video player saves the frame at 0x04110000 so, and while paused
+	// copies it to the display every frame without drawing anything else to it.
+	if (srcBuffer && srcRect.vfb) {
+		srcRect.vfb->last_frame_used = gpuStats.totals.numFlips;
+	}
+
 	// A small copy to RAM is likely read by the CPU, which can't see a buffer we create for it.
 	const bool readbackSmall = PSP_CoreParameter().compat.flags().BlockTransferReadbackSmall && !Memory::IsVRAMAddress(dstBasePtr) && width * height <= 64;
 	if (srcBuffer && !dstBuffer && !readbackSmall) {
