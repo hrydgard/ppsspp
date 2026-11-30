@@ -418,7 +418,10 @@ void GPUDriverTestScreen::DiscardTest(UIContext &dc) {
 
 		inputLayout->Release();
 		blendOff->Release();
+		blendOffNoColor->Release();
 		depthStencilWrite->Release();
+		depthWrite->Release();
+		stencilWrite->Release();
 		stencilEqual->Release();
 		stencilNotEqual->Release();
 		stencilEqualDepthAlways->Release();
