@@ -673,13 +673,11 @@ void ConfirmMemstickMoveScreen::CreateSettingsViews(UI::ViewGroup *parent, bool 
 	if (!canChooseMove && IsBlocked()) {
 		return;
 	}
-	ChoiceGroup *confirmGroup = groups->Add(new ChoiceGroup());
 	if (!IsBlocked()) {
-		confirmGroup->Add(new Choice(di->T("OK"), ImageID("I_CHECKMARK")))->OnClick.Handle(this, &ConfirmMemstickMoveScreen::OnConfirm);
+		groups->Add(new ChoiceGroup())->Add(new Choice(di->T("OK"), ImageID("I_CHECKMARK")))->OnClick.Handle(this, &ConfirmMemstickMoveScreen::OnConfirm);
 	}
-	ChoiceGroup *moveGroup = groups->Add(new ChoiceGroup());
 	if (canChooseMove) {
-		moveGroup->Add(new CheckBox(&moveData_, ms->T("Move Data")))->OnClick.Handle(this, &ConfirmMemstickMoveScreen::OnMoveDataClick);
+		groups->Add(new ChoiceGroup())->Add(new CheckBox(&moveData_, ms->T("Move Data")))->OnClick.Handle(this, &ConfirmMemstickMoveScreen::OnMoveDataClick);
 	}
 }
 
