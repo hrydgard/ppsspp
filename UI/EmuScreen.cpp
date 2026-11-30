@@ -690,7 +690,8 @@ void EmuScreen::sendMessage(UIMessage message, const char *value) {
 		}
 	} else if (message == UIMessage::SHOW_CHAT_SCREEN) {
 		if (g_Config.bEnableNetworkChat && !g_Config.bShowImDebugger) {
-			if (!chatButton_)
+			// The chat menu is there whenever chat is enabled, also with the button set to None.
+			if (!chatMenu_)
 				RecreateViews();
 
 			if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_DESKTOP) {
@@ -705,7 +706,7 @@ void EmuScreen::sendMessage(UIMessage message, const char *value) {
 				OpenChat(false);
 			}
 		} else if (!g_Config.bEnableNetworkChat) {
-			if (chatButton_) {
+			if (chatMenu_) {
 				RecreateViews();
 			}
 		}
