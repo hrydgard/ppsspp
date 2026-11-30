@@ -1451,6 +1451,13 @@ void EmuScreen::OnDevTools(UI::EventParams &params) {
 }
 
 void EmuScreen::OpenChat(bool focus) {
+	if (!chatMenu_ && g_Config.bEnableNetworkChat) {
+		// Opened in update(), once the views have been recreated with one.
+		RecreateViews();
+		openChatAfterCreate_ = true;
+		openChatFocus_ = focus;
+		return;
+	}
 	if (chatButton_ != nullptr && chatButton_->GetVisibility() == UI::V_VISIBLE) {
 		chatButton_->SetVisibility(UI::V_GONE);
 	}
@@ -1516,6 +1523,12 @@ void EmuScreen::update() {
 
 	// This is where views are recreated.
 	UIScreen::update();
+
+	// Chat was asked for before its menu existed (chat enabled with the game already running).
+	if (openChatAfterCreate_ && chatMenu_) {
+		openChatAfterCreate_ = false;
+		OpenChat(openChatFocus_);
+	}
 
 	if (releaseMapperInput_) {
 		// Otherwise a stick let go inside the chat would stay pushed for the game.

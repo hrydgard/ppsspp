@@ -163,6 +163,9 @@ private:
 	// Set when the chat opens. Stick movements don't reach the control mapper while it's open (key
 	// releases do), so what's held is let go up front.
 	bool releaseMapperInput_ = false;
+	// OpenChat() was called while the chat menu didn't exist yet.
+	bool openChatAfterCreate_ = false;
+	bool openChatFocus_ = false;
 
 	UI::Button *cardboardDisableButton_ = nullptr;
 
