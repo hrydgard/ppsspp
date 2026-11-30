@@ -626,11 +626,21 @@ std::string PopupSliderChoiceFloat::ValueText(bool *shadow) const {
 	return temp;
 }
 
-void SliderPopupScreen::OnDecrease(EventParams &params) {
-	if (sliderValue_ > minValue_ && sliderValue_ < maxValue_) {
-		sliderValue_ = step_ * floor((sliderValue_ / step_) + 0.5f);
+// The nearest multiple of step below (dir < 0) or above value. The slider itself moves in
+// steps of one, so the value is often between two.
+static int NextStep(int value, int step, int dir) {
+	if (step <= 1) {
+		return value + dir;
 	}
-	sliderValue_ -= step_;
+	const int below = (int)floor((double)value / step) * step;
+	if (dir < 0) {
+		return below == value ? value - step : below;
+	}
+	return below + step;
+}
+
+void SliderPopupScreen::OnDecrease(EventParams &params) {
+	sliderValue_ = NextStep(sliderValue_, step_, -1);
 	slider_->Clamp();
 	changing_ = true;
 	UpdateTextBox();
@@ -639,10 +649,7 @@ void SliderPopupScreen::OnDecrease(EventParams &params) {
 }
 
 void SliderPopupScreen::OnIncrease(EventParams &params) {
-	if (sliderValue_ > minValue_ && sliderValue_ < maxValue_) {
-		sliderValue_ = step_ * floor((sliderValue_ / step_) + 0.5f);
-	}
-	sliderValue_ += step_;
+	sliderValue_ = NextStep(sliderValue_, step_, 1);
 	slider_->Clamp();
 	changing_ = true;
 	UpdateTextBox();
@@ -841,6 +848,12 @@ void SliderPopupScreen::OnCompleted(DialogResult result) {
 		e.v = nullptr;
 		e.a = *value_;
 		OnChange.Trigger(e);
+	} else if (*value_ != originalValue_) {
+		*value_ = originalValue_;
+		EventParams e{};
+		e.v = nullptr;
+		e.a = *value_;
+		OnChange.Trigger(e);
 	}
 }
 
@@ -947,7 +960,7 @@ ViewGroup *CreateSoftKeyboard(TextEdit *edit, SoftKeyboardState *state) {
 		{"QWERTYUIOP", "U"},
 		{"ASDFGHJKL", "U"},
 		{"ZXCVBNM,.", "U"},
-		{"@#$_&()/-+_", "S"},
+		{"@#$_&()/-+%", "S"},
 		{"*\"':;!?[]", "S"},
 		{"={}~<>|", "S"},
 		{"", "A"},
@@ -1009,7 +1022,7 @@ ViewGroup *CreateSoftKeyboard(TextEdit *edit, SoftKeyboardState *state) {
 			});
 
 			row->Add(new Button("Space", new LinearLayoutParams(200.0f, 50.0f)))->OnClick.Add([edit](EventParams &) {
-				edit->SetText(edit->GetText() + " ");
+				edit->InsertAtCaret(" ");
 			});
 			row->Add(new Button("", ImageID("I_ARROW_LEFT"), new LinearLayoutParams(60.0f, 50.0f)))->OnClick.Add([edit](EventParams &) {
 				edit->MoveLeft();

@@ -156,7 +156,7 @@ void ConfirmAction(ScreenManager *screenManager, std::string_view actionName, st
 class SliderPopupScreen : public PopupScreen {
 public:
 	SliderPopupScreen(int *value, int minValue, int maxValue, int defaultValue, std::string_view title, int step, std::string_view units, bool liveUpdate)
-		: PopupScreen(title, T(I18NCat::DIALOG, "OK"), T(I18NCat::DIALOG, "Cancel")), units_(units), value_(value), minValue_(minValue), maxValue_(maxValue), defaultValue_(defaultValue), step_(step), liveUpdate_(liveUpdate) {}
+		: PopupScreen(title, T(I18NCat::DIALOG, "OK"), T(I18NCat::DIALOG, "Cancel")), units_(units), value_(value), originalValue_(*value), minValue_(minValue), maxValue_(maxValue), defaultValue_(defaultValue), step_(step), liveUpdate_(liveUpdate) {}
 	void CreatePopupContents(ViewGroup *parent) override;
 
 	void SetNegativeDisable(const std::string &str) {
@@ -184,6 +184,8 @@ private:
 	std::string units_;
 	std::string negativeLabel_;
 	int *value_;
+	// Live update writes the value while the popup is open, so Cancel has to put this back.
+	int originalValue_;
 	int sliderValue_ = 0;
 	int minValue_;
 	int maxValue_;

@@ -213,7 +213,7 @@ bool ScrollView::Touch(const TouchInput &input) {
 	}
 
 	// We modify the input2 we send to children, so we can cancel drags if we start scrolling, and stuff like that.
-	TouchInput input2;
+	TouchInput input2 = input;
 	if (CanScroll()) {
 		if (draggingBob_) {
 			// Cancel any drags/holds on the children instantly to avoid accidental click-throughs.
