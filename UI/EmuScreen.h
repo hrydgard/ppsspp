@@ -166,6 +166,8 @@ private:
 	// OpenChat() was called while the chat menu didn't exist yet.
 	bool openChatAfterCreate_ = false;
 	bool openChatFocus_ = false;
+	// Character input is dropped until then, see VIRTKEY_OPENCHAT.
+	double ignoreCharsUntil_ = 0.0;
 
 	UI::Button *cardboardDisableButton_ = nullptr;
 

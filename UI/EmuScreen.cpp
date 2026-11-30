@@ -838,6 +838,8 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 			if (g_Config.bEnableNetworkChat && !g_Config.bShowImDebugger) {
 				UI::EventParams e{};
 				g_controlMapper.ForceReleaseVKey(VIRTKEY_OPENCHAT);
+				// The key press that opens the chat also arrives as a character, right after.
+				ignoreCharsUntil_ = time_now_d() + 0.2;
 				OpenChat(true);
 			}
 		}
@@ -1203,6 +1205,10 @@ bool EmuScreen::key(const KeyInput &key) {
 		if (key.flags & KeyInputFlags::DOWN) {
 			gameBoot_->Stop();
 		}
+		return true;
+	}
+	// Don't type the chat hotkey into the chat it just opened.
+	if ((key.flags & KeyInputFlags::CHAR) && time_now_d() < ignoreCharsUntil_) {
 		return true;
 	}
 	bool retval = UIScreen::key(key);
