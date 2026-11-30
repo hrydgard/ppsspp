@@ -379,10 +379,12 @@ void DevMenuScreen::dialogFinished(const Screen *dialog, DialogResult result) {
 void GPIGPOScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	using namespace UI;
 	auto dev = GetI18NCategory(I18NCat::DEVELOPER);
-	parent->Add(new CheckBox(&g_Config.bShowGPOLEDs, dev->T("Show GPO LEDs")));
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	LinearLayout *content = scroll->Add(new LinearLayout(ORIENT_VERTICAL));
+	content->Add(new CheckBox(&g_Config.bShowGPOLEDs, dev->T("Show GPO LEDs")));
 	for (int i = 0; i < 8; i++) {
 		std::string name = ApplySafeSubstitutions(dev->T("GPI switch %1"), i);
-		parent->Add(new BitCheckBox(&g_GPIBits, 1 << i, name));
+		content->Add(new BitCheckBox(&g_GPIBits, 1 << i, name));
 	}
 }
 

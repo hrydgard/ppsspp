@@ -701,17 +701,6 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 		});
 	}
 
-	// TODO: This is synchronous, bad!
-	if (!inGame_ && g_recentFiles.ContainsFile(gamePath_.ToString())) {
-		Choice *removeButton = parent->Add(new Choice(ga->T("Remove From Recent"), ImageID("I_UNPIN")));
-		removeButton->OnClick.Add([this](UI::EventParams &e) {
-			g_recentFiles.Remove(gamePath_.ToString());
-			System_PostUIMessage(UIMessage::GAME_SELECTED, "");
-			// We're under the context menu, so close in update() once it's gone.
-			gameRemoved_ = true;
-		});
-	}
-
 	if (System_GetPropertyBool(SYSPROP_HAS_DEEP_LINKS)) {
 		Choice *btnCopyDeepLink = parent->Add(new Choice(di->T("Copy deep link"), ImageID("I_FILE_COPY")));
 		btnCopyDeepLink->OnClick.Add([this](UI::EventParams &e) {
@@ -723,21 +712,33 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 		});
 	}
 
+	// The groups are only added if something ends up in them.
+	ChoiceGroup *saveOptions = new ChoiceGroup();
+
 	if (info_->saveDataSize || info_->installDataSize) {
 		auto sa = GetI18NCategory(I18NCat::SAVEDATA);
-		parent->Add(new Choice(sa->T("Savedata Manager"), ImageID("I_FILE_SAVE")))->OnClick.Add([this](UI::EventParams &e) {
+		saveOptions->Add(new Choice(sa->T("Savedata Manager"), ImageID("I_FILE_SAVE")))->OnClick.Add([this](UI::EventParams &e) {
 			screenManager()->push(new SavedataScreen(gamePath_));
 		});
 	}
 	if (info_->saveDataSize && CanShareFiles()) {
 		auto sa = GetI18NCategory(I18NCat::SAVEDATA);
-		parent->Add(new Choice(sa->T("Export all saves for this game"), ImageID("I_SHARE")))->OnClick.Add([this](UI::EventParams &e) {
+		saveOptions->Add(new Choice(sa->T("Export all saves for this game"), ImageID("I_SHARE")))->OnClick.Add([this](UI::EventParams &e) {
 			ExportAllGameSavesForGame(info_.get());
 		});
 	}
 	if (info_->saveDataSize) {
 		Choice *btnDeleteSaveData = new Choice(ga->T("Delete Save Data"), ImageID("I_TRASHCAN"));
-		parent->Add(btnDeleteSaveData)->OnClick.Handle(this, &GameScreen::OnDeleteSaveData);
+		saveOptions->Add(btnDeleteSaveData)->OnClick.Handle(this, &GameScreen::OnDeleteSaveData);
+	}
+	if (!inGame_ && lookups_.hasInstalledUpdate) {
+		Choice *btnDeleteUpdate = saveOptions->Add(new Choice(ga->T("Delete game update"), ImageID("I_TRASHCAN")));
+		btnDeleteUpdate->OnClick.Handle(this, &GameScreen::OnDeleteGameUpdate);
+	}
+	if (saveOptions->GetNumSubviews() > 0) {
+		parent->Add(saveOptions);
+	} else {
+		delete saveOptions;
 	}
 
 	if (info_->pic1.texture) {
@@ -755,10 +756,15 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 			}
 		});
 	}
-
-	if (!inGame_ && lookups_.hasInstalledUpdate) {
-		Choice *btnDeleteUpdate = parent->Add(new Choice(ga->T("Delete game update"), ImageID("I_TRASHCAN")));
-		btnDeleteUpdate->OnClick.Handle(this, &GameScreen::OnDeleteGameUpdate);
+	// TODO: This is synchronous, bad!
+	if (!inGame_ && g_recentFiles.ContainsFile(gamePath_.ToString())) {
+		Choice *removeButton = parent->Add(new Choice(ga->T("Remove From Recent"), ImageID("I_UNPIN")));
+		removeButton->OnClick.Add([this](UI::EventParams &e) {
+			g_recentFiles.Remove(gamePath_.ToString());
+			System_PostUIMessage(UIMessage::GAME_SELECTED, "");
+			// We're under the context menu, so close in update() once it's gone.
+			gameRemoved_ = true;
+		});
 	}
 
 	// Most discs carry a firmware updater, and the firmware inside it is what our flash0 wants.
@@ -772,15 +778,17 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 		});
 	}
 
+	ChoiceGroup *gameHandling = new ChoiceGroup();
+
 	if (GamePacker::IsPacking(gamePath_)) {
-		parent->Add(new Choice(di->T("Cancel"), ImageID("I_STOP")))->OnClick.Add([](UI::EventParams &) {
+		gameHandling->Add(new Choice(di->T("Cancel"), ImageID("I_STOP")))->OnClick.Add([](UI::EventParams &) {
 			GamePacker::Abort();
 		});
 	} else if (!inGame_ && !isHomebrew_ && FileTypeSupportsCRC(info_->fileType)) {
 		// Homebrew and PS1 EBOOTs aren't disc images.
 		const GamePacker::Container packContainer = GamePacker::DetectContainer(gamePath_, nullptr);
 		if (packContainer != GamePacker::Container::None) {
-			Choice *compress = parent->Add(new Choice(ga->T("Compress game"), ImageID("I_UMD")));
+			Choice *compress = gameHandling->Add(new Choice(ga->T("Compress game"), ImageID("I_UMD")));
 			compress->OnClick.Add([this, packContainer](UI::EventParams &) {
 				screenManager()->push(new GamePackPopupScreen(gamePath_, packContainer));
 			});
@@ -791,8 +799,13 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 
 	// Don't want to be able to delete the game while it's running, or being compressed.
 	if (!inGame_ && !GamePacker::IsPacking(gamePath_)) {
-		Choice *deleteChoice = parent->Add(new Choice(ga->T("Delete Game"), ImageID("I_WARNING")));
+		Choice *deleteChoice = gameHandling->Add(new Choice(ga->T("Delete Game"), ImageID("I_WARNING")));
 		deleteChoice->OnClick.Handle(this, &GameScreen::OnDeleteGame);
+	}
+	if (gameHandling->GetNumSubviews() > 0) {
+		parent->Add(gameHandling);
+	} else {
+		delete gameHandling;
 	}
 }
 

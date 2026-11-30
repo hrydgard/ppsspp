@@ -246,10 +246,15 @@ void MessagePopupScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	using namespace UI;
 	UIContext &dc = *screenManager()->getUIContext();
 
+	// Scrolls when the message is taller than the screen, so the buttons below stay on it.
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	LinearLayout *content = scroll->Add(new LinearLayout(ORIENT_VERTICAL));
+	content->SetSpacing(12.0f);
+
 	std::vector<std::string_view> messageLines;
 	SplitString(message_, '\n', messageLines);
 	for (auto lineOfText : messageLines) {
-		parent->Add(new UI::TextView(lineOfText, ALIGN_LEFT | ALIGN_VCENTER | FLAG_WRAP_TEXT, false));
+		content->Add(new UI::TextView(lineOfText, ALIGN_LEFT | ALIGN_VCENTER | FLAG_WRAP_TEXT, false));
 	}
 }
 
@@ -257,6 +262,16 @@ void MessagePopupScreen::OnCompleted(DialogResult result) {
 	if (callback_) {
 		callback_(result == DR_OK);
 	}
+}
+
+void ConfirmAction(ScreenManager *screenManager, std::string_view actionName, std::function<void()> onConfirm) {
+	auto di = GetI18NCategory(I18NCat::DIALOG);
+	std::string_view question = di->T("ConfirmAction", "Are you sure you want to do this?\nYou can't undo it.");
+	screenManager->push(new MessagePopupScreen(actionName, question, actionName, di->T("Cancel"), [onConfirm](bool confirmed) {
+		if (confirmed) {
+			onConfirm();
+		}
+	}));
 }
 
 ListPopupScreen::~ListPopupScreen() {}
@@ -346,11 +361,21 @@ PopupCallbackScreen::PopupCallbackScreen(std::function<void(UI::ViewGroup *)> cr
 	}
 }
 
+// Menu items can be nested in groups (like ChoiceGroup).
+static void SetAutoResultRecursive(ViewGroup *group, DialogResult result) {
+	for (int i = 0; i < group->GetNumSubviews(); i++) {
+		View *view = group->GetViewByIndex(i);
+		if (view->IsViewGroup()) {
+			SetAutoResultRecursive(static_cast<ViewGroup *>(view), result);
+		} else {
+			view->SetAutoResult(result);
+		}
+	}
+}
+
 void PopupCallbackScreen::CreatePopupContents(ViewGroup *parent) {
 	createViews_(parent);
-	for (int i = 0; i < parent->GetNumSubviews(); i++) {
-		parent->GetViewByIndex(i)->SetAutoResult(DialogResult::DR_OK);
-	}
+	SetAutoResultRecursive(parent, DialogResult::DR_OK);
 	AlignPopup(parent);
 }
 

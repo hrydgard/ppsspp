@@ -32,6 +32,7 @@
 #include "Common/System/System.h"
 #include "Common/UI/PopupScreens.h"
 #include "Common/UI/ScreenManager.h"
+#include "Common/UI/ScrollView.h"
 #include "Common/UI/View.h"
 #include "Common/UI/ViewGroup.h"
 #include "Core/Config.h"
@@ -297,12 +298,16 @@ void RestoreSettingsScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		"RestoreDefaultSettings",
 		"Restore these settings back to their defaults?\nYou can't undo this.\nPlease restart PPSSPP after restoring settings.");
 
-	TextView *textView = parent->Add(new TextView(text, FLAG_WRAP_TEXT, false));
-	textView->SetPadding(Margins(10));
+	// Scrolls when the window is too short, so the buttons below stay on screen.
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	PopupChoiceGroupList *content = scroll->Add(new PopupChoiceGroupList());
 
-	parent->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::SETTINGS, ga->T("Game Settings")));
-	parent->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::CONTROLS, ms->T("Controls")));
-	parent->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::RECENT, mm->T("Recent")));
+	content->Add(new TextView(text, FLAG_WRAP_TEXT, true));
+
+	ChoiceGroup *boxes = content->Add(new ChoiceGroup());
+	boxes->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::SETTINGS, ga->T("Game Settings")));
+	boxes->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::CONTROLS, ms->T("Controls")));
+	boxes->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::RECENT, mm->T("Recent")));
 }
 
 void RestoreSettingsScreen::OnCompleted(DialogResult result) {

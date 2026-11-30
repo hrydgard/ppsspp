@@ -149,6 +149,10 @@ private:
 	std::function<void(bool)> callback_;
 };
 
+// Asks before running an action that can't be undone, with a generic question. The action's
+// (translated) name is the title and the confirm button, so no string per action is needed.
+void ConfirmAction(ScreenManager *screenManager, std::string_view actionName, std::function<void()> onConfirm);
+
 class SliderPopupScreen : public PopupScreen {
 public:
 	SliderPopupScreen(int *value, int minValue, int maxValue, int defaultValue, std::string_view title, int step, std::string_view units, bool liveUpdate)
