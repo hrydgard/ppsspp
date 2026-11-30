@@ -159,7 +159,8 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 	GEComparison colorTestFunc = id.ColorTestFunc();
 	bool needShaderTexClamp = id.Bit(FS_BIT_SHADER_TEX_CLAMP);
 	// Through mode, the vertices' texture coordinate range (see UseVertexTexClamp()).
-	const bool vertexTexClamp = !needShaderTexClamp && id.Bit(FS_BIT_CLAMP_S) && id.Bit(FS_BIT_DO_TEXTURE) && !id.Bit(FS_BIT_CLEARMODE);
+	// Only through mode sets it, which never projects (the ID test generates any combination, though).
+	const bool vertexTexClamp = !needShaderTexClamp && id.Bit(FS_BIT_CLAMP_S) && id.Bit(FS_BIT_DO_TEXTURE) && !id.Bit(FS_BIT_DO_TEXTURE_PROJ) && !id.Bit(FS_BIT_CLEARMODE);
 
 	GETexFunc texFunc = (GETexFunc)id.Bits(FS_BIT_TEXFUNC, 3);
 
