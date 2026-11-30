@@ -968,10 +968,16 @@ void RoundToFATDateTimes(ScePspDateTime &ctime, ScePspDateTime &atime, ScePspDat
 
 // isFAT is whether the file lives on a FAT volume (the memory stick), which changes both the
 // permissions reported and whether st_private means anything.
-static void __IoGetStat(SceIoStat *stat, const PSPFileInfo &info, bool isFAT) {
+// dest is in PSP memory and need not be aligned, so the struct is filled in a local copy: storing
+// st_size straight into a misaligned buffer is a SIGBUS on 32-bit ARM.
+static void __IoGetStat(void *dest, const PSPFileInfo &info, bool isFAT) {
 	// Deliberately no memset: pspautotests io/stat poisons the struct and shows a real PSP writes
 	// only as far as the timestamps - the six st_private words come back exactly as the caller
 	// left them. Clearing the whole struct would destroy 24 bytes the kernel never touches.
+	SceIoStat local;
+	memcpy(&local, dest, sizeof(local));
+	SceIoStat *stat = &local;
+
 	int type, attr;
 	if (info.type & FILETYPE_DIRECTORY) {
 		type = SCE_STM_FDIR;
@@ -1004,6 +1010,7 @@ static void __IoGetStat(SceIoStat *stat, const PSPFileInfo &info, bool isFAT) {
 	if (!isFAT) {
 		stat->st_private[0] = info.startSector;
 	}
+	memcpy(dest, &local, sizeof(local));
 }
 
 static void __IoSchedAsync(FileNode *f, int fd, int usec) {
@@ -3564,14 +3571,16 @@ int __IoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 out
 			u32_le whence;
 		};
 		if (Memory::IsValidRange(indataPtr, sizeof(SeekInfo)) && inlen >= 4) {
-			const auto seekInfo = PSPPointer<SeekInfo>::Create(indataPtr);
+			// Copied out: indataPtr need not be aligned, and a misaligned u64 read faults on 32-bit ARM.
+			SeekInfo seekInfo;
+			Memory::Memcpy(&seekInfo, indataPtr, sizeof(seekInfo), "IoctlSeek");
 			FileMove seek;
-			s64 newPos = __IoLseekDest(f, seekInfo->offset, seekInfo->whence, seek);
+			s64 newPos = __IoLseekDest(f, seekInfo.offset, seekInfo.whence, seek);
 			if (newPos < 0 || newPos > f->FileInfo().size) {
 				// Not allowed to seek past the end of the file with this API.
 				return SCE_KERNEL_ERROR_ERRNO_IO_ERROR;
 			}
-			pspFileSystem.SeekFile(f->handle, (s32)seekInfo->offset, seek);
+			pspFileSystem.SeekFile(f->handle, (s32)seekInfo.offset, seek);
 		} else {
 			return SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
 		}
@@ -3670,15 +3679,17 @@ int __IoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 out
 				u32_le unk;
 				u32_le whence;
 			};
-			const auto seekInfo = PSPPointer<SeekInfo>::Create(indataPtr);
+			// Copied out: indataPtr need not be aligned, and a misaligned u64 read faults on 32-bit ARM.
+			SeekInfo seekInfo;
+			Memory::Memcpy(&seekInfo, indataPtr, sizeof(seekInfo), "IoctlSeek");
 			FileMove seek;
-			s64 newPos = __IoLseekDest(f, seekInfo->offset, seekInfo->whence, seek);
+			s64 newPos = __IoLseekDest(f, seekInfo.offset, seekInfo.whence, seek);
 			// Position is in sectors, don't forget.
 			if (newPos < 0 || newPos > f->FileInfo().size) {
 				// Not allowed to seek past the end of the file with this API.
 				return SCE_KERNEL_ERROR_ERRNO_INVALID_FILE_SIZE;
 			}
-			pspFileSystem.SeekFile(f->handle, (s32)seekInfo->offset, seek);
+			pspFileSystem.SeekFile(f->handle, (s32)seekInfo.offset, seek);
 		} else {
 			return SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
 		}
