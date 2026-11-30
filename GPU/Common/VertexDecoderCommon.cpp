@@ -380,10 +380,13 @@ void VertexDecoder::Step_TcFloatThrough(const VertexDecoder *dec, const u8 *ptr,
 	uv[0] = uvdata[0];
 	uv[1] = uvdata[1];
 
-	gstate_c.vertBounds.minU = std::min(gstate_c.vertBounds.minU, (u16)uvdata[0]);
-	gstate_c.vertBounds.maxU = std::max(gstate_c.vertBounds.maxU, (u16)uvdata[0]);
-	gstate_c.vertBounds.minV = std::min(gstate_c.vertBounds.minV, (u16)uvdata[1]);
-	gstate_c.vertBounds.maxV = std::max(gstate_c.vertBounds.maxV, (u16)uvdata[1]);
+	// Truncated, with coordinates below 0 (a filter's taps reaching past the edge) as 0.
+	const u16 u = uv[0] > 0.0f ? (u16)(s32)uv[0] : 0;
+	const u16 v = uv[1] > 0.0f ? (u16)(s32)uv[1] : 0;
+	gstate_c.vertBounds.minU = std::min(gstate_c.vertBounds.minU, u);
+	gstate_c.vertBounds.maxU = std::max(gstate_c.vertBounds.maxU, u);
+	gstate_c.vertBounds.minV = std::min(gstate_c.vertBounds.minV, v);
+	gstate_c.vertBounds.maxV = std::max(gstate_c.vertBounds.maxV, v);
 }
 
 void VertexDecoder::Step_TcU8Prescale(const VertexDecoder *dec, const u8 *ptr, u8 *decoded) {
