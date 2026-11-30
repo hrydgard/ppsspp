@@ -338,6 +338,14 @@ bool InstallZipScreen::key(const KeyInput &key) {
 	return false;
 }
 
+// The top bar's back button comes this way too, not through key().
+void InstallZipScreen::TriggerFinish(DialogResult result) {
+	if (g_GameManager.GetState() != GameManagerState::IDLE) {
+		return;
+	}
+	UITwoPaneBaseDialogScreen::TriggerFinish(result);
+}
+
 void InstallZipScreen::OnInstall(UI::EventParams &params) {
 	ZipFileTask task;
 	task.url = zipPath_;
@@ -369,14 +377,7 @@ void InstallZipScreen::update() {
 	auto iz = GetI18NCategory(I18NCat::INSTALLZIP);
 
 	using namespace UI;
-	if (g_GameManager.GetState() != GameManagerState::IDLE) {
-		if (backChoice_) {
-			backChoice_->SetEnabled(false);
-		}
-	} else {
-		if (backChoice_) {
-			backChoice_->SetEnabled(true);
-		}
+	if (g_GameManager.GetState() == GameManagerState::IDLE) {
 		std::string err = g_GameManager.GetInstallError();
 		if (!err.empty()) {
 			if (doneView_) {
