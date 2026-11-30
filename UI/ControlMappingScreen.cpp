@@ -608,13 +608,16 @@ void AnalogCalibrationScreen::CreateContentViews(UI::ViewGroup *parent) {
 }
 
 void AnalogCalibrationScreen::OnResetToDefaults(UI::EventParams &e) {
-	g_Config.fAnalogDeadzone = 0.15f;
-	g_Config.fAnalogInverseDeadzone = 0.0f;
-	g_Config.fAnalogSensitivity = 1.1f;
-	g_Config.bAnalogIsCircular = false;
-	g_Config.fAnalogAutoRotSpeed = 8.0f;
-	// Advanced settings
-	g_Config.iAnalogDeadzoneShape = 1;  // Square (matches legacy default)
-	g_Config.fAnalogAxialDeadzone = 0.0f;
-	g_Config.iAnalogResponseCurve = 0;
+	auto co = GetI18NCategory(I18NCat::CONTROLS);
+	UI::ConfirmAction(screenManager(), co->T("Reset to defaults"), [] {
+		g_Config.fAnalogDeadzone = 0.15f;
+		g_Config.fAnalogInverseDeadzone = 0.0f;
+		g_Config.fAnalogSensitivity = 1.1f;
+		g_Config.bAnalogIsCircular = false;
+		g_Config.fAnalogAutoRotSpeed = 8.0f;
+		// Advanced settings
+		g_Config.iAnalogDeadzoneShape = 1;  // Square (matches legacy default)
+		g_Config.fAnalogAxialDeadzone = 0.0f;
+		g_Config.iAnalogResponseCurve = 0;
+	});
 }

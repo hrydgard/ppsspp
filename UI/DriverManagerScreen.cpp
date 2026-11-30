@@ -266,12 +266,15 @@ void DriverManagerScreen::OnCustomDriverUninstall(UI::EventParams &e) {
 	if (e.s.empty()) {
 		return;
 	}
-	INFO_LOG(Log::G3D, "Uninstalling driver: %s", e.s.c_str());
+	auto di = GetI18NCategory(I18NCat::DIALOG);
+	UI::ConfirmAction(screenManager(), di->T("Delete"), [this, name = e.s] {
+		INFO_LOG(Log::G3D, "Uninstalling driver: %s", name.c_str());
 
-	Path folder = GetDriverPath() / e.s;
-	File::DeleteDirRecursively(folder);
+		Path folder = GetDriverPath() / name;
+		File::DeleteDirRecursively(folder);
 
-	RecreateViews();
+		RecreateViews();
+	});
 }
 
 void DriverManagerScreen::OnCustomDriverInstall(UI::EventParams &e) {
