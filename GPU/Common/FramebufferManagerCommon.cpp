@@ -2226,6 +2226,12 @@ bool FramebufferManagerCommon::SkipsEffectDraw(const VirtualFramebuffer *target)
 	if (!target || !gstate.isTextureMapEnabled() || !gstate.isAlphaBlendEnabled() || gstate.isModeClear() || MayBeEffectBuffer(target)) {
 		return false;
 	}
+	// A model, testing and writing depth, isn't put over the scene like an effect, even with a texture drawn like
+	// one: Jak and Daxter: The Lost Frontier draws Jak's face into a small buffer, filtered like an effect, and Effects
+	// opacity at 0 took his face away with the glow.
+	if (!gstate.isModeThrough() && gstate.isDepthTestEnabled() && gstate.isDepthWriteEnabled()) {
+		return false;
+	}
 	u32 texAddr = gstate.getTextureAddress(0) & 0x3FFFFFFF;
 	if (Memory::IsVRAMAddress(texAddr)) {
 		texAddr &= 0x041FFFFF;
