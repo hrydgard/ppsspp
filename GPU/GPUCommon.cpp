@@ -2714,10 +2714,13 @@ bool GPUCommon::PerformWriteColorFromMemory(u32 dest, int size) {
 
 void GPUCommon::PerformWriteFormattedFromMemory(u32 addr, int size, int frameWidth, GEBufferFormat format, int rectWidth) {
 	NoteVideoRange(addr, (u32)size, (u32)(rectWidth * BufferFormatBytesPerPixel(format)));
+	bool rectWritten = false;
 	if (Memory::IsVRAMAddress(addr)) {
-		framebufferManager_->PerformWriteFormattedFromMemory(addr, size, frameWidth, format, rectWidth);
+		rectWritten = framebufferManager_->PerformWriteFormattedFromMemory(addr, size, frameWidth, format, rectWidth);
 	}
-	InvalidateCache(addr, size, GPU_INVALIDATE_SAFE);
+	// SAFE also uploads a whole framebuffer starting at addr from memory, which a written rectangle
+	// makes unnecessary. FORCE invalidates the textures the same way without it.
+	InvalidateCache(addr, size, rectWritten ? GPU_INVALIDATE_FORCE : GPU_INVALIDATE_SAFE);
 }
 
 void GPUCommon::PerformWriteRectFromMemory(u32 addr, int stride, int width, int height, GEBufferFormat format) {
