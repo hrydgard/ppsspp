@@ -16,6 +16,7 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include "Common/Data/Text/I18n.h"
+#include "Common/System/OSD.h"
 #include "Common/Data/Text/Parsers.h"
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
@@ -79,6 +80,8 @@ void FirmwareScreen::update() {
 	}
 	if (!scan_->eraseError.empty()) {
 		ERROR_LOG(Log::Loader, "Failed to erase the firmware: %s", scan_->eraseError.c_str());
+		// Otherwise the firmware just stays listed, with no word on why.
+		g_OSD.Show(OSDType::MESSAGE_ERROR, T(I18NCat::SYSTEM, "Failed"), scan_->eraseError);
 	}
 	if (scan_->erased) {
 		// Back to our own UI sounds.
