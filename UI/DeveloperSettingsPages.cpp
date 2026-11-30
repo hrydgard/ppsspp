@@ -133,8 +133,6 @@ static void BuildGeneralPage(SettingsPage *page) {
 	using namespace UI;
 	SettingsPageHost *host = page->Host();
 
-	auto dev = GetI18NCategory(I18NCat::DEVELOPER);
-
 	page->Header();
 	page->Setting(&g_Config.bShowDeveloperMenu);
 	page->Custom("Debug overlay", [host](UI::ViewGroup *parent) -> UI::View * {
@@ -142,7 +140,7 @@ static void BuildGeneralPage(SettingsPage *page) {
 		return parent->GetViewByIndex(parent->GetNumSubviews() - 1);
 	});
 
-	page->Header({I18NCat::SYSTEM, "CPU Core"});
+	page->Header({ I18NCat::SYSTEM, "CPU Core" });
 
 	bool canUseJit = System_GetPropertyBool(SYSPROP_CAN_JIT);
 	// iOS can now use JIT on all modes, apparently.
@@ -171,7 +169,7 @@ static void BuildGeneralPage(SettingsPage *page) {
 		OnJitDebugTools(host);
 	});
 
-	page->Header({I18NCat::MAINSETTINGS, "General"});
+	page->Header({ I18NCat::MAINSETTINGS, "General" });
 
 	page->Bool(&g_Config.bEnableLogging, "Enable Logging").OnChange(&OnLoggingChanged);
 	page->Choice("Logging Channels").OpensScreen().OnClick([host](UI::EventParams &e) {
@@ -198,17 +196,17 @@ static void BuildGeneralPage(SettingsPage *page) {
 		page->Setting(&g_Config.bGpuLogProfiler);
 	}
 
+	page->Setting(&g_Config.bAutoSaveLoadSymbols);
+
 	auto debuggerAllowed = [] {
 		return !WebServerStopped(WebServerFlags::DEBUGGER);
 	};
 
-	page->Header({I18NCat::DEVELOPER, "Remote debugger"});
+	page->Header({ I18NCat::DEVELOPER, "Remote debugger" });
 	page->Bool("Allow remote debugger", debuggerAllowed, &SetRemoteDebuggerAllowed).EnabledFunc([] {
 		return !WebServerStopping(WebServerFlags::DEBUGGER);
 	});
 	page->Setting(&g_Config.bRemoteDebuggerLocal).EnabledFunc(debuggerAllowed);
-
-	page->Setting(&g_Config.bAutoSaveLoadSymbols);
 
 	page->Header();
 	page->Choice("GPI/GPO switches/LEDs").OnClick([host](UI::EventParams &e) {

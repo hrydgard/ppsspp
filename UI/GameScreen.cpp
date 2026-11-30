@@ -712,7 +712,8 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 		});
 	}
 
-	ChoiceGroup *saveOptions = parent->Add(new ChoiceGroup());
+	// The groups are only added if something ends up in them.
+	ChoiceGroup *saveOptions = new ChoiceGroup();
 
 	if (info_->saveDataSize || info_->installDataSize) {
 		auto sa = GetI18NCategory(I18NCat::SAVEDATA);
@@ -733,6 +734,11 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 	if (!inGame_ && lookups_.hasInstalledUpdate) {
 		Choice *btnDeleteUpdate = saveOptions->Add(new Choice(ga->T("Delete game update"), ImageID("I_TRASHCAN")));
 		btnDeleteUpdate->OnClick.Handle(this, &GameScreen::OnDeleteGameUpdate);
+	}
+	if (saveOptions->GetNumSubviews() > 0) {
+		parent->Add(saveOptions);
+	} else {
+		delete saveOptions;
 	}
 
 	if (info_->pic1.texture) {
@@ -772,7 +778,7 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 		});
 	}
 
-	ChoiceGroup *gameHandling = parent->Add(new ChoiceGroup());
+	ChoiceGroup *gameHandling = new ChoiceGroup();
 
 	if (GamePacker::IsPacking(gamePath_)) {
 		gameHandling->Add(new Choice(di->T("Cancel"), ImageID("I_STOP")))->OnClick.Add([](UI::EventParams &) {
@@ -795,6 +801,11 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 	if (!inGame_ && !GamePacker::IsPacking(gamePath_)) {
 		Choice *deleteChoice = gameHandling->Add(new Choice(ga->T("Delete Game"), ImageID("I_WARNING")));
 		deleteChoice->OnClick.Handle(this, &GameScreen::OnDeleteGame);
+	}
+	if (gameHandling->GetNumSubviews() > 0) {
+		parent->Add(gameHandling);
+	} else {
+		delete gameHandling;
 	}
 }
 

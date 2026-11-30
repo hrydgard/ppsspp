@@ -351,11 +351,21 @@ PopupCallbackScreen::PopupCallbackScreen(std::function<void(UI::ViewGroup *)> cr
 	}
 }
 
+// Menu items can be nested in groups (like ChoiceGroup).
+static void SetAutoResultRecursive(ViewGroup *group, DialogResult result) {
+	for (int i = 0; i < group->GetNumSubviews(); i++) {
+		View *view = group->GetViewByIndex(i);
+		if (view->IsViewGroup()) {
+			SetAutoResultRecursive(static_cast<ViewGroup *>(view), result);
+		} else {
+			view->SetAutoResult(result);
+		}
+	}
+}
+
 void PopupCallbackScreen::CreatePopupContents(ViewGroup *parent) {
 	createViews_(parent);
-	for (int i = 0; i < parent->GetNumSubviews(); i++) {
-		parent->GetViewByIndex(i)->SetAutoResult(DialogResult::DR_OK);
-	}
+	SetAutoResultRecursive(parent, DialogResult::DR_OK);
 	AlignPopup(parent);
 }
 
