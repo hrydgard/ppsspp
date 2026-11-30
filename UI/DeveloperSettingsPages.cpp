@@ -514,6 +514,13 @@ static void BuildGraphicsPage(SettingsPage *page) {
 
 	page->Setting(&g_Config.iDisplayRefreshRate);
 
+	page->Setting(&g_Config.iDepthRasterMode).Disabled(&g_Config.bSoftwareRendering).Setup([](View *view) {
+		PopupMultiChoice *depthRasterMode = static_cast<PopupMultiChoice *>(view);
+		depthRasterMode->SetDefault(DefaultDepthRaster());
+		depthRasterMode->SetChoiceIcon(3, ImageID("I_WARNING"));  // It's a performance trap.
+	});
+
+	// Shown on every backend: the overlays setting is how you get back into Vulkan when one crashes it.
 	page->Header({ I18NCat::GRAPHICS, "Vulkan" });
 	page->Setting(&g_Config.bVulkanDisableImplicitLayers);
 
@@ -530,15 +537,9 @@ static void BuildGraphicsPage(SettingsPage *page) {
 		});
 	}
 
-	page->Setting(&g_Config.iDepthRasterMode).Disabled(&g_Config.bSoftwareRendering).Setup([](View *view) {
-		PopupMultiChoice *depthRasterMode = static_cast<PopupMultiChoice *>(view);
-		depthRasterMode->SetDefault(DefaultDepthRaster());
-		depthRasterMode->SetChoiceIcon(3, ImageID("I_WARNING"));  // It's a performance trap.
-	});
-
-	page->Header("Ubershaders");
 	if (draw->GetShaderLanguageDesc().bitwiseOps && !draw->GetBugs().Has(Draw::Bugs::UNIFORM_INDEXING_BROKEN)) {
 		// If the above if fails, the checkbox is redundant since it'll be force disabled anyway.
+		page->Header("Ubershaders");
 		page->Setting(&g_Config.bUberShaderVertex);
 	}
 
