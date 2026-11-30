@@ -61,6 +61,8 @@ struct AdhocSocketRequest {
 	u64 startTime;
 	SceNetEtherAddr* remoteMAC;
 	u16_le* remotePort;
+	// PTP_SEND: how much of *length is queued so far.
+	int sent = 0;
 };
 
 enum AdhocSocketRequestType : int

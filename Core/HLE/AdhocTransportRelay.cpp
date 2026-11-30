@@ -279,40 +279,6 @@ int RelayTransport::PtpSendNow(int id, const char *data, int len) {
 	return result == SCE_NET_ADHOC_ERROR_WOULD_BLOCK ? 0 : -1;
 }
 
-int RelayTransport::DoBlockingPtpSend(AdhocSocketRequest &req, s64 &result) {
-	auto sock = adhocSockets[req.id - 1];
-	auto& ptpsocket = sock->data.ptp;
-	int ret = ptp_send_postoffice(req.id - 1, req.buffer, req.length);
-	if (ret == 0) {
-		// sent
-		// Set to Established on successful Send when an attempt to Connect was initiated
-		if (ptpsocket.state == ADHOC_PTP_STATE_SYN_SENT)
-			ptpSetEstablished(sock);
-
-		DEBUG_LOG(Log::sceNet, "sceNetAdhocPtpSend[%i:%u]: Sent %u bytes to %s:%u\n", req.id, ptpsocket.lport, ret, mac2str(&ptpsocket.paddr).c_str(), ptpsocket.pport);
-
-		result = 0;
-		return 0;
-	}
-	if (ret == SOCKET_ERROR) {
-		ptpsocket.state = ADHOC_PTP_STATE_CLOSED;
-		result = SCE_NET_ADHOC_ERROR_DISCONNECTED;
-
-		DEBUG_LOG(Log::sceNet, "sceNetAdhocPtpSend[%i]: Socket Error (%i)", req.id, 0);
-
-		return 0;
-	}
-
-	// SCE_NET_ADHOC_ERROR_WOULD_BLOCK
-	u64 now = CoreTiming::GetGlobalTimeUs();
-	if (req.timeout == 0 || now - req.startTime <= req.timeout) {
-		return -1;
-	}
-	result = SCE_NET_ADHOC_ERROR_TIMEOUT;
-	DEBUG_LOG(Log::sceNet, "sceNetAdhocPtpSend[%i]: Socket Error (%i)", req.id, EAGAIN);
-	return 0;
-}
-
 // A PSP's back-to-back PTP sends arrive about a millisecond apart, 0.95 ms plus 0.65 us a byte, so a receiver
 // polling fast reads them one at a time; once they have all arrived they come back together (pspautotests
 // net/adhoc/pair/ptpsegments, ptpmsg). Capcom Classics Collection Reloaded's Street Fighter II needs the
@@ -649,6 +615,7 @@ static int ptp_accept_postoffice(int idx, SceNetEtherAddr *saddr, uint16_t *spor
 	internal->data.ptp.rcv_sb_cc = adhocSockets[idx]->data.ptp.rcv_sb_cc;
 	internal->data.ptp.snd_sb_cc = adhocSockets[idx]->data.ptp.snd_sb_cc;
 	internal->buffer_size = adhocSockets[idx]->buffer_size;
+	internal->ptpNoSendBuffer = adhocSockets[idx]->ptpNoSendBuffer;
 	internal->flags = 0;
 	internal->connectThread = NULL;
 

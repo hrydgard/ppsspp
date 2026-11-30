@@ -101,7 +101,6 @@ public:
 	virtual int PtpSendNow(int id, const char *data, int len) = 0;
 	virtual int PtpRecv(int id, void *buf, int *len, int timeout, int flag) = 0;
 	virtual int PtpAccept(int id, SceNetEtherAddr *addr, uint16_t *port, int timeout, int flag) = 0;
-	virtual int DoBlockingPtpSend(AdhocSocketRequest &req, s64 &result) = 0;
 	virtual int DoBlockingPtpRecv(AdhocSocketRequest &req, s64 &result) = 0;
 	virtual int DoBlockingPtpAccept(AdhocSocketRequest &req, s64 &result) = 0;
 	// Starts connecting to sin. Returns 0 if connected, or SOCKET_ERROR with an errno value in *error.
@@ -180,7 +179,6 @@ public:
 	int PtpSendNow(int id, const char *data, int len) override;
 	int PtpRecv(int id, void *buf, int *len, int timeout, int flag) override;
 	int PtpAccept(int id, SceNetEtherAddr *addr, uint16_t *port, int timeout, int flag) override;
-	int DoBlockingPtpSend(AdhocSocketRequest &req, s64 &result) override;
 	int DoBlockingPtpRecv(AdhocSocketRequest &req, s64 &result) override;
 	int DoBlockingPtpAccept(AdhocSocketRequest &req, s64 &result) override;
 	int PtpConnect(int id, const sockaddr_in &sin, int *error) override;
@@ -216,7 +214,6 @@ public:
 	int PtpSendNow(int id, const char *data, int len) override;
 	int PtpRecv(int id, void *buf, int *len, int timeout, int flag) override;
 	int PtpAccept(int id, SceNetEtherAddr *addr, uint16_t *port, int timeout, int flag) override;
-	int DoBlockingPtpSend(AdhocSocketRequest &req, s64 &result) override;
 	int DoBlockingPtpRecv(AdhocSocketRequest &req, s64 &result) override;
 	int DoBlockingPtpAccept(AdhocSocketRequest &req, s64 &result) override;
 	int PtpConnect(int id, const sockaddr_in &sin, int *error) override;
@@ -261,7 +258,6 @@ public:
 	int PtpSendNow(int id, const char *data, int len) override { return inner_->PtpSendNow(id, data, len); }
 	int PtpRecv(int id, void *buf, int *len, int timeout, int flag) override { return inner_->PtpRecv(id, buf, len, timeout, flag); }
 	int PtpAccept(int id, SceNetEtherAddr *addr, uint16_t *port, int timeout, int flag) override { return inner_->PtpAccept(id, addr, port, timeout, flag); }
-	int DoBlockingPtpSend(AdhocSocketRequest &req, s64 &result) override { return inner_->DoBlockingPtpSend(req, result); }
 	int DoBlockingPtpRecv(AdhocSocketRequest &req, s64 &result) override { return inner_->DoBlockingPtpRecv(req, result); }
 	int DoBlockingPtpAccept(AdhocSocketRequest &req, s64 &result) override { return inner_->DoBlockingPtpAccept(req, result); }
 	int PtpConnect(int id, const sockaddr_in &sin, int *error) override { return inner_->PtpConnect(id, sin, error); }
