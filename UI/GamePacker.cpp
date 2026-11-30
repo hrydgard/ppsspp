@@ -442,7 +442,9 @@ void GamePackPopupScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	auto ga = GetI18NCategory(I18NCat::GAME);
 
 	choices_.clear();
-	LinearLayout *list = parent->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+	// The options scroll when the window is too short. The checkbox and buttons below stay put.
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	LinearLayout *list = scroll->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 	list->SetSpacing(0.0f);
 	for (size_t i = 0; i < options_.size(); i++) {
 		PackOptionView *view = list->Add(new PackOptionView(options_[i].title, options_[i].description));

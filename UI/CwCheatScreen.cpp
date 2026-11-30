@@ -134,12 +134,17 @@ void CwCheatDownloadPopupScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	using namespace UI;
 	auto cw = GetI18NCategory(I18NCat::CWCHEATS);
 
+	// The list of databases is downloaded, so it can be longer than the screen.
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	LinearLayout *content = scroll->Add(new LinearLayout(ORIENT_VERTICAL));
+	content->SetSpacing(12.0f);
+
 	if (File::Exists(GetGlobalCheatFilePath())) {
-		parent->Add(new NoticeView(NoticeLevel::WARN, cw->T("A cheat database already exists. Downloading a new one will overwrite it."), ""));
+		content->Add(new NoticeView(NoticeLevel::WARN, cw->T("A cheat database already exists. Downloading a new one will overwrite it."), ""));
 	}
 
 	for (auto &db : cheatDbs_) {
-		parent->Add(new Choice(db.name + " - " + db.maintainer, ImageID("I_DOWNLOAD")))->OnClick.Add([this, url = db.url](UI::EventParams &) {
+		content->Add(new Choice(db.name + " - " + db.maintainer, ImageID("I_DOWNLOAD")))->OnClick.Add([this, url = db.url](UI::EventParams &) {
 			INFO_LOG(Log::CwCheats, "Chosen cheat database URL: %s", url.c_str());
 			chosenUrl_ = url;
 			TriggerFinish(DialogResult::DR_OK);
