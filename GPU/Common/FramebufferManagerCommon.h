@@ -286,6 +286,9 @@ enum class TempFBO {
 	CEL,
 	CEL_2,
 	CEL_WHITE,
+	// The scene before draws through a soft stencil, and the mask's two forms (see BeginSoftStencil).
+	SOFT_STENCIL_SCENE,
+	SOFT_STENCIL_MASK,
 };
 
 inline Draw::DataFormat GEFormatToThin3D(GEBufferFormat geFormat) {
@@ -465,6 +468,17 @@ public:
 	bool DrawsCelOutline(const VirtualFramebuffer *src) const;
 	// Draws the outline over the scene once a frame, and returns a white texture for the game's own draws.
 	Draw::Framebuffer *DrawCelOutline(const VirtualFramebuffer *src, Draw::Framebuffer *factor);
+	// Auto (smooth): a draw from effect buffer src over the current target, limited by the stencil test. The game's
+	// stencil there is usually the squares of its sprites, sharp at any resolution, so the draws' edges are faded.
+	bool DrawsThroughSoftStencil(const VirtualFramebuffer *src) const;
+	// Call with the draws before flushed. Saves the scene, which the draws then fade into at their stencil's edges
+	// when EndSoftStencil is called (with them flushed too). Does nothing if already begun with the same test.
+	void BeginSoftStencil();
+	void EndSoftStencil();
+	bool InSoftStencil() const { return softStencilVfb_ != nullptr; }
+	bool SoftStencilMatches() const { return softStencilVfb_ && softStencilVfb_ == currentRenderVfb_ && softStencilParam_ == SoftStencilParam(); }
+	// The parameters of the current stencil test, as DRAW2D_STENCIL_MASK takes them.
+	static int SoftStencilParam();
 	bool SmoothsEffects() const {
 		return bloomHack_ == BLOOMHACK_AUTO_SMOOTH;
 	}
@@ -968,6 +982,12 @@ protected:
 	Draw2DPipeline *draw2DPipelineCelMinD_ = nullptr;
 	Draw2DPipeline *draw2DPipelineCelOutline_ = nullptr;
 	Draw2DPipeline *draw2DPipelineCopyColorMultiply_ = nullptr;
+	Draw2DPipeline *draw2DPipelineStencilMask_ = nullptr;
+	Draw2DPipeline *draw2DPipelineSoftStencilRestore_ = nullptr;
+
+	// See BeginSoftStencil.
+	VirtualFramebuffer *softStencilVfb_ = nullptr;
+	int softStencilParam_ = 0;
 
 	Draw2D draw2D_;
 	// The fragment shaders are "owned" by the pipelines since they're 1:1.

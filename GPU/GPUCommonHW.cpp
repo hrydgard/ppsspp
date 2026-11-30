@@ -1016,6 +1016,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// change within the batch below, so this holds for all of it.
 	const bool skipEffectDraw = framebufferManager_->SkipsEffectDraw(vfb);
 	DrawnBounds drawnBounds{};
+	bool softStencil = false;
 	if (gstate.isModeThrough()) {
 		int bytesRead = 0;
 		if (!drawEngineCommon_->TestBoundingBoxThrough(prim, verts, inds, count, decoder, vertexType, &bytesRead, &flags, (tracksSelfTexture || tracksEffects) ? &drawnBounds : nullptr)) {
@@ -1039,6 +1040,17 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 			if (texFb && DrawEngineCommon::GetThroughTexOffset(verts, inds, count, decoder, vertexType, &dx, &dy, &nearby, &bounds)) {
 				framebufferManager_->NotifyThroughDrawOffset(texFb, vfb, dx, dy, nearby, bounds);
 			}
+			if (texFb && framebufferManager_->DrawsThroughSoftStencil(texFb)) {
+				softStencil = true;
+			}
+		}
+	}
+	if (softStencil ? !framebufferManager_->SoftStencilMatches() : framebufferManager_->InSoftStencil()) {
+		drawEngineCommon_->Flush();
+		if (softStencil) {
+			framebufferManager_->BeginSoftStencil();
+		} else {
+			framebufferManager_->EndSoftStencil();
 		}
 	}
 	if (tracksSelfTexture) {

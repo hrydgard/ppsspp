@@ -34,6 +34,9 @@ enum Draw2DShader {
 	DRAW2D_CEL_MIN_D,
 	DRAW2D_CEL_OUTLINE,
 	DRAW2D_COPY_COLOR_MULTIPLY,  // Multiplies the destination's color by the source's, faded toward white by 100 - the scale factor (%).
+	// Auto (smooth)'s soft stencil (see FramebufferManagerCommon::EndSoftStencil).
+	DRAW2D_STENCIL_MASK,  // Red where the source's alpha passes the stencil test in the scale factor, green near edges in the depth (tex1).
+	DRAW2D_SOFT_STENCIL_RESTORE,  // The source over the destination, where tex1 (the blurred mask) is low. Leaves the alpha.
 };
 
 inline RasterChannel Draw2DSourceChannel(Draw2DShader shader) {
@@ -91,6 +94,7 @@ public:
 	void Ensure2DResources();
 	// For pipelines that read more than one texture: Blit only sets the first's sampler.
 	Draw::SamplerState *NearestSampler() const { return draw2DSamplerNearest_; }
+	Draw::SamplerState *LinearSampler() const { return draw2DSamplerLinear_; }
 
 private:
 	Draw::DrawContext *draw_;

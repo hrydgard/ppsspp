@@ -1096,6 +1096,9 @@ Draw2DPipeline *FramebufferManagerCommon::GetReinterpretPipeline(GEBufferFormat 
 }
 
 void FramebufferManagerCommon::DestroyFramebuf(VirtualFramebuffer *v) {
+	if (v == softStencilVfb_) {
+		softStencilVfb_ = nullptr;
+	}
 	// Notify the texture cache of both the color and depth buffers.
 	textureCache_->NotifyFramebuffer(v, NOTIFY_FB_DESTROYED);
 	if (v->fbo) {
@@ -1284,6 +1287,7 @@ bool FramebufferManagerCommon::ShouldDownloadFramebufferDepth(const VirtualFrame
 }
 
 void FramebufferManagerCommon::NotifyRenderFramebufferSwitched(VirtualFramebuffer *prevVfb, VirtualFramebuffer *vfb, bool isClearingDepth) {
+	EndSoftStencil();
 	if (prevVfb) {
 		if (ShouldDownloadFramebufferColor(prevVfb) && !prevVfb->memoryUpdated) {
 			// NOTE: This path is ONLY for the Dangan Ronpa hack, see ShouldDownloadFramebufferColor
@@ -1912,6 +1916,7 @@ void FramebufferManagerCommon::SetViewport2D(int x, int y, int w, int h) {
 }
 
 void FramebufferManagerCommon::CopyDisplayToOutput(const DisplayLayoutConfig &config) {
+	EndSoftStencil();
 	// PresentationCommon sets all kinds of state, we can't rely on anything.
 	gstate_c.Dirty(DIRTY_ALL);
 	DiscardFramebufferCopy();
@@ -2663,6 +2668,110 @@ Draw::Framebuffer *FramebufferManagerCommon::DrawCelOutline(const VirtualFramebu
 	return white;
 }
 
+// God of War's shockwave when a boss dies: the game draws its glowing orbs as sprites, each setting a stencil bit over
+// its whole square, then a blurred, warped copy of the scene over it all through that stencil. The squares' edges are
+// sharp at any resolution, and above 1x the blur stops at them in squares. So the scene before such draws is saved,
+// and afterwards put back over them where the stencil's edges are near: they fade out inside the squares instead.
+bool FramebufferManagerCommon::DrawsThroughSoftStencil(const VirtualFramebuffer *src) const {
+	const VirtualFramebuffer *dst = currentRenderVfb_;
+	if (!SmoothsEffects() || !TracksEffectBuffers() || !gstate_c.Use(GPU_USE_DEPTH_TEXTURE) || !dst || !src || src == dst || !dst->fbo || dst->fb_format != GE_FORMAT_8888) {
+		return false;
+	}
+	if (!gstate.isStencilTestEnabled() || !gstate.isAlphaBlendEnabled() || !gstate.isTextureMapEnabled()) {
+		return false;
+	}
+	// Only reading the stencil.
+	if (gstate.getStencilOpSFail() != GE_STENCILOP_KEEP || gstate.getStencilOpZFail() != GE_STENCILOP_KEEP || gstate.getStencilOpZPass() != GE_STENCILOP_KEEP) {
+		return false;
+	}
+	const GEComparison func = gstate.getStencilTestFunction();
+	if (func == GE_COMP_ALWAYS || func == GE_COMP_NEVER) {
+		return false;
+	}
+	return IsEffectBuffer(src);
+}
+
+int FramebufferManagerCommon::SoftStencilParam() {
+	return (gstate.getStencilTestRef() & 0xFF) | ((gstate.getStencilTestMask() & 0xFF) << 8) | ((int)gstate.getStencilTestFunction() << 16);
+}
+
+void FramebufferManagerCommon::BeginSoftStencil() {
+	VirtualFramebuffer *dst = currentRenderVfb_;
+	const int param = SoftStencilParam();
+	if (softStencilVfb_ == dst && softStencilParam_ == param) {
+		return;
+	}
+	EndSoftStencil();
+	Draw2DPipeline *copyPipeline = Get2DPipeline(DRAW2D_COPY_COLOR);
+	Draw::Framebuffer *scene = GetTempFBO(TempFBO::SOFT_STENCIL_SCENE, dst->renderWidth, dst->renderHeight);
+	if (!copyPipeline || !scene || !Get2DPipeline(DRAW2D_STENCIL_MASK) || !Get2DPipeline(DRAW2D_SOFT_STENCIL_RESTORE)) {
+		return;
+	}
+	const float w = (float)dst->renderWidth;
+	const float h = (float)dst->renderHeight;
+	BlitUsingRaster(dst->fbo, 0.0f, 0.0f, w, h, scene, 0.0f, 0.0f, w, h, false, 1, copyPipeline, "SoftStencilScene");
+	RebindFramebuffer("After BeginSoftStencil");
+	softStencilVfb_ = dst;
+	softStencilParam_ = param;
+}
+
+void FramebufferManagerCommon::EndSoftStencil() {
+	VirtualFramebuffer *dst = softStencilVfb_;
+	if (!dst) {
+		return;
+	}
+	softStencilVfb_ = nullptr;
+	Draw2DPipeline *maskPipeline = Get2DPipeline(DRAW2D_STENCIL_MASK);
+	Draw2DPipeline *restorePipeline = Get2DPipeline(DRAW2D_SOFT_STENCIL_RESTORE);
+	Draw::Framebuffer *scene = GetTempFBO(TempFBO::SOFT_STENCIL_SCENE, dst->renderWidth, dst->renderHeight);
+	// The mask at 1x: the stencil comes from sprites drawn at the PSP's resolution, and it's blurred anyway.
+	const int mw = dst->renderWidth / std::max((int)dst->renderScaleFactor, 1);
+	const int mh = dst->renderHeight / std::max((int)dst->renderScaleFactor, 1);
+	Draw::Framebuffer *mask = GetTempFBO(TempFBO::SOFT_STENCIL_MASK, mw, mh);
+	if (!maskPipeline || !restorePipeline || !scene || !mask || !dst->fbo) {
+		return;
+	}
+	const float w = (float)dst->renderWidth;
+	const float h = (float)dst->renderHeight;
+	const int param = softStencilParam_ | (std::min((int)dst->renderScaleFactor, 15) << 20);
+	draw_->BindTexture(0, nullptr);
+	draw_->BindTexture(1, nullptr);
+	draw_->BindFramebufferAsRenderTarget(mask, { Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE }, "SoftStencilMask");
+	draw_->BindFramebufferAsTexture(scene, 0, Draw::Aspect::COLOR_BIT, Draw::ALL_LAYERS);
+	draw_->BindFramebufferAsTexture(dst->fbo, 1, Draw::Aspect::DEPTH_BIT, Draw::ALL_LAYERS);
+	{
+		Draw::SamplerState *samplers[2] = { draw2D_.NearestSampler(), draw2D_.NearestSampler() };
+		draw_->BindSamplerStates(0, 2, samplers);
+		Draw::Viewport viewport{ 0.0f, 0.0f, (float)mw, (float)mh, 0.0f, 1.0f };
+		draw_->SetViewport(viewport);
+		draw_->SetScissorRect(0, 0, mw, mh);
+		draw2D_.Blit(maskPipeline, 0.0f, 0.0f, (float)mw, (float)mh, 0.0f, 0.0f, (float)mw, (float)mh, (float)mw, (float)mh, (float)mw, (float)mh, false, param);
+		draw_->BindTexture(1, nullptr);
+	}
+	// A few PSP pixels, wider with Effects spread.
+	const float spread = std::min(std::max(g_Config.iEffectsSpread, 25), 300) / 100.0f;
+	Draw::Framebuffer *blurred = BlurEffectSource(mask, mw, mh, 2.0f * spread);
+	if (!blurred) {
+		RebindFramebuffer("After EndSoftStencil");
+		return;
+	}
+
+	draw_->BindTexture(0, nullptr);
+	draw_->BindTexture(1, nullptr);
+	draw_->BindFramebufferAsRenderTarget(dst->fbo, { Draw::RPAction::KEEP, Draw::RPAction::KEEP, Draw::RPAction::KEEP }, "SoftStencilRestore");
+	draw_->BindFramebufferAsTexture(scene, 0, Draw::Aspect::COLOR_BIT, Draw::ALL_LAYERS);
+	draw_->BindFramebufferAsTexture(blurred, 1, Draw::Aspect::COLOR_BIT, Draw::ALL_LAYERS);
+	Draw::SamplerState *samplers[2] = { draw2D_.NearestSampler(), draw2D_.LinearSampler() };
+	draw_->BindSamplerStates(0, 2, samplers);
+	Draw::Viewport viewport{ 0.0f, 0.0f, w, h, 0.0f, 1.0f };
+	draw_->SetViewport(viewport);
+	draw_->SetScissorRect(0, 0, (int)w, (int)h);
+	draw2D_.Blit(restorePipeline, 0.0f, 0.0f, w, h, 0.0f, 0.0f, w, h, w, h, w, h, false, param);
+	draw_->BindTexture(1, nullptr);
+	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	RebindFramebuffer("After EndSoftStencil");
+}
+
 // A game can save a piece of the scene into a small buffer and draw it back later: MGS Peace Walker saves the
 // grass or sky under a light into a 64x64 one, shrinks a copy of it there to see how much of the light shows,
 // and puts the piece back. That buffer also takes part in its bloom, so it's an effect buffer at 1x, and the
@@ -3183,6 +3292,7 @@ static int ClampCopyRows(u32 srcAddr, int strideInBytes, int height, const char 
 }
 
 bool FramebufferManagerCommon::NotifyFramebufferCopy(u32 src, u32 dst, int size, GPUCopyFlag flags, u32 skipDrawReason) {
+	EndSoftStencil();
 	if (size == 0) {
 		return false;
 	}
@@ -3831,6 +3941,7 @@ void FramebufferManagerCommon::ApplyClearToMemory(int x1, int y1, int x2, int y2
 }
 
 bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dstStride, int dstX, int dstY, u32 srcBasePtr, int srcStride, int srcX, int srcY, int width, int height, int bpp, u32 skipDrawReason) {
+	EndSoftStencil();
 	if (!useBufferedRendering_) {
 		return false;
 	}
@@ -4186,6 +4297,7 @@ void FramebufferManagerCommon::NotifyConfigChanged() {
 }
 
 void FramebufferManagerCommon::DestroyAllFBOs() {
+	softStencilVfb_ = nullptr;
 	DiscardFramebufferCopy();
 	currentRenderVfb_ = nullptr;
 	effectBuffers_.clear();
@@ -4724,6 +4836,7 @@ bool FramebufferManagerCommon::ReadbackFramebufferRows(u32 addr, int size, Draw:
 }
 
 void FramebufferManagerCommon::ReadFramebufferToMemory(VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, Draw::ReadbackMode mode) {
+	EndSoftStencil();
 	if (!vfb || !vfb->fbo) {
 		return;
 	}
@@ -4917,6 +5030,8 @@ void FramebufferManagerCommon::ReleasePipelines() {
 	DoRelease(draw2DPipelineCelMinD_);
 	DoRelease(draw2DPipelineCelOutline_);
 	DoRelease(draw2DPipelineCopyColorMultiply_);
+	DoRelease(draw2DPipelineStencilMask_);
+	DoRelease(draw2DPipelineSoftStencilRestore_);
 }
 
 void FramebufferManagerCommon::DeviceLost() {

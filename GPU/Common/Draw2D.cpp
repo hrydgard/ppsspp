@@ -318,6 +318,87 @@ Draw2DPipelineInfo GenerateDraw2DCelOutlineFs(ShaderWriter &writer) {
 	return Draw2DPipelineInfo{ "draw2d_cel_outline", RASTER_COLOR, RASTER_COLOR, celSamplers };
 }
 
+// The PSP keeps the stencil in the color's alpha. stencilPass() is 1 where it passes the test packed in param
+// (ref | mask << 8 | func << 16 | render scale << 20), in floats for GLSL ES 1.0.
+static void WriteStencilPassFunction(ShaderWriter &writer) {
+	writer.C("float stencilPass(float alpha, float param) {\n");
+	writer.C("  float s = floor(alpha * 255.0 + 0.5);\n");
+	writer.C("  float func = mod(floor(param / 65536.0), 16.0);\n");
+	writer.C("  float mask = mod(floor(param / 256.0), 256.0);\n");
+	writer.C("  float ref = mod(param, 256.0);\n");
+	writer.C("  float rm = 0.0;\n");
+	writer.C("  float sm = 0.0;\n");
+	writer.C("  float bit = 1.0;\n");
+	writer.C("  for (int i = 0; i < 8; i++) {\n");
+	writer.C("    float m = mod(floor(mask / bit), 2.0);\n");
+	writer.C("    rm += m * mod(floor(ref / bit), 2.0) * bit;\n");
+	writer.C("    sm += m * mod(floor(s / bit), 2.0) * bit;\n");
+	writer.C("    bit *= 2.0;\n");
+	writer.C("  }\n");
+	writer.C("  bool ok = func == 1.0;\n");
+	writer.C("  if (func == 2.0) { ok = rm == sm; }\n");
+	writer.C("  if (func == 3.0) { ok = rm != sm; }\n");
+	writer.C("  if (func == 4.0) { ok = rm < sm; }\n");
+	writer.C("  if (func == 5.0) { ok = rm <= sm; }\n");
+	writer.C("  if (func == 6.0) { ok = rm > sm; }\n");
+	writer.C("  if (func == 7.0) { ok = rm >= sm; }\n");
+	writer.C("  return ok ? 1.0 : 0.0;\n");
+	writer.C("}\n");
+}
+
+static const SamplerDef softStencilSamplers[2] = {
+	{ 0, "tex", SamplerFlags::ARRAY_ON_VULKAN },
+	{ 1, "tex1", SamplerFlags::ARRAY_ON_VULKAN },
+};
+
+// At 1x (texSize). Red is where the stencil test passes. Green is where its edge is something's outline: the depth
+// (tex1) steps or bends right there. A surface's depth changes linearly across the screen, so where the stencil's
+// edge is just the side of a sprite's square over it, it doesn't.
+Draw2DPipelineInfo GenerateDraw2DStencilMaskFs(ShaderWriter &writer) {
+	writer.HighPrecisionFloat();
+	writer.DeclareSamplers(softStencilSamplers);
+	WriteStencilPassFunction(writer);
+	writer.BeginFSMain(g_draw2Duniforms, varyings);
+	writer.C("  float param = floor(scaleFactor + 0.5);\n");
+	writer.C("  vec2 px = 1.0 / texSize;\n");
+	writer.C("  float v = stencilPass(").SampleTexture2D("tex", "v_texcoord.xy").C(".a, param);\n");
+	writer.C("  float d = ").SampleTexture2D("tex1", "v_texcoord.xy").C(".x;\n");
+	writer.C("  float bend = 0.0;\n");
+	writer.C("  for (int i = 0; i < 4; i++) {\n");
+	writer.C("    vec2 o = (i == 0 ? vec2(1.0, 0.0) : i == 1 ? vec2(-1.0, 0.0) : i == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0)) * px;\n");
+	writer.C("    if (stencilPass(").SampleTexture2D("tex", "v_texcoord.xy + o").C(".a, param) != v) {\n");
+	writer.C("      float dq = ").SampleTexture2D("tex1", "v_texcoord.xy + o").C(".x;\n");
+	writer.C("      float dq2 = ").SampleTexture2D("tex1", "v_texcoord.xy + 2.0 * o").C(".x;\n");
+	writer.C("      float dm = ").SampleTexture2D("tex1", "v_texcoord.xy - o").C(".x;\n");
+	writer.C("      bend = max(bend, max(abs(dq + dm - 2.0 * d), abs(dq2 + d - 2.0 * dq)));\n");
+	writer.C("    }\n");
+	writer.C("  }\n");
+	writer.C("  float hard = clamp(bend * 1000.0 - 1.0, 0.0, 1.0);\n");
+	writer.C("  vec4 outColor = vec4(v, hard, 0.0, 1.0);\n");
+	writer.EndFSMain("outColor");
+	return Draw2DPipelineInfo{ "draw2d_stencil_mask", RASTER_COLOR, RASTER_COLOR, softStencilSamplers };
+}
+
+// tex is the scene from before the draws, tex1 the blurred mask: the scene goes back over them as the mask fades.
+Draw2DPipelineInfo GenerateDraw2DSoftStencilRestoreFs(ShaderWriter &writer) {
+	writer.HighPrecisionFloat();
+	writer.DeclareSamplers(softStencilSamplers);
+	WriteStencilPassFunction(writer);
+	writer.BeginFSMain(g_draw2Duniforms, varyings);
+	writer.C("  vec4 scene = ").SampleTexture2D("tex", "v_texcoord.xy").C(";\n");
+	writer.C("  vec2 mg = ").SampleTexture2D("tex1", "v_texcoord.xy").C(".rg;\n");
+	// The mask is blurred both ways from the edge: inside it, it's 0.5 there and 1 a radius in. Stretched to go
+	// from 0 at the edge. Near an outline (green, blurred from the edge), the stencil as it is.
+	writer.C("  float k = clamp(mg.r * 2.0 - 1.0, 0.0, 1.0);\n");
+	writer.C("  float v = stencilPass(scene.a, floor(scaleFactor + 0.5));\n");
+	writer.C("  float keep = mix(k * k * (3.0 - 2.0 * k), v, clamp(mg.g * 4.0, 0.0, 1.0));\n");
+	writer.C("  vec4 outColor = vec4(scene.rgb, 1.0 - keep);\n");
+	writer.EndFSMain("outColor");
+	Draw2DPipelineInfo info{ "draw2d_soft_stencil_restore", RASTER_COLOR, RASTER_COLOR, softStencilSamplers };
+	info.blend = true;
+	return info;
+}
+
 Draw2DPipelineInfo GenerateDraw2DCopyColorMultiplyFs(ShaderWriter &writer) {
 	writer.DeclareSamplers(samplers);
 	writer.BeginFSMain(g_draw2Duniforms, varyings);
@@ -698,6 +779,18 @@ Draw2DPipeline *FramebufferManagerCommon::Get2DPipeline(Draw2DShader shader) {
 			draw2DPipelineCopyColorMultiply_ = draw2D_.Create2DPipeline(&GenerateDraw2DCopyColorMultiplyFs);
 		}
 		pipeline = draw2DPipelineCopyColorMultiply_;
+		break;
+	case DRAW2D_STENCIL_MASK:
+		if (!draw2DPipelineStencilMask_) {
+			draw2DPipelineStencilMask_ = draw2D_.Create2DPipeline(&GenerateDraw2DStencilMaskFs);
+		}
+		pipeline = draw2DPipelineStencilMask_;
+		break;
+	case DRAW2D_SOFT_STENCIL_RESTORE:
+		if (!draw2DPipelineSoftStencilRestore_) {
+			draw2DPipelineSoftStencilRestore_ = draw2D_.Create2DPipeline(&GenerateDraw2DSoftStencilRestoreFs);
+		}
+		pipeline = draw2DPipelineSoftStencilRestore_;
 		break;
 	case DRAW2D_GAUSSIAN_H:
 		if (!draw2DPipelineGaussianH_) {
