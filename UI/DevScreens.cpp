@@ -337,7 +337,9 @@ void DevMenuScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	// This one is not very useful these days, and only really on desktop. Hide it on other platforms.
 	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_DESKTOP) {
 		items->Add(new Choice(dev->T("Dump next frame to log")))->OnClick.Add([](UI::EventParams &e) {
-			gpu->DumpNextFrame();
+			if (gpu) {
+				gpu->DumpNextFrame();
+			}
 		});
 	}
 
@@ -646,6 +648,10 @@ const bool IsSameExceptForVertexFormat(const VulkanPipelineKey &a, const VulkanP
 void ShaderListScreen::AddPipelineAnalysis(UI::LinearLayout *tabContent) {
 #if !PPSSPP_PLATFORM(UWP)
 	GPU_Vulkan *vgpu = dynamic_cast<GPU_Vulkan *>(gpu);
+	// The software renderer can run on the Vulkan backend too.
+	if (!vgpu) {
+		return;
+	}
 	const PipelineManagerVulkan *pipelineManager = vgpu->GetPipelineManager();
 	// Collect all pipeline keys in a vector.
 	std::vector<VulkanPipelineKey> keys;
