@@ -610,8 +610,11 @@ static std::string QueryConfig(std::string_view query) {
 		INFO_LOG(Log::G3D, "g_Config.screenRotation = %d", g_Config.iScreenRotation);
 		snprintf(temp, sizeof(temp), "%d", g_Config.iScreenRotation);
 		return temp;
-	} else if (query == "immersiveMode") {
-		return g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation()).bImmersiveMode ? "1" : "0";
+	} else if (query == "immersiveModePortrait") {
+		// The caller names the orientation: mid-rotation, g_display still has the old one.
+		return g_Config.GetDisplayLayoutConfig(DeviceOrientation::Portrait).bImmersiveMode ? "1" : "0";
+	} else if (query == "immersiveModeLandscape") {
+		return g_Config.GetDisplayLayoutConfig(DeviceOrientation::Landscape).bImmersiveMode ? "1" : "0";
 	} else if (query == "sustainedPerformanceMode") {
 		return g_Config.bSustainedPerformanceMode ? "1" : "0";
 	} else if (query == "audioMixWithOthers") {
