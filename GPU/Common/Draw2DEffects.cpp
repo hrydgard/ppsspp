@@ -369,6 +369,15 @@ Draw2DPipelineInfo GenerateDraw2DCopyColorMultiplyFs(ShaderWriter &writer) {
 	return info;
 }
 
+Draw2DPipelineInfo GenerateDraw2DCopyFadeWhiteFs(ShaderWriter &writer) {
+	writer.DeclareSamplers(samplers);
+	writer.BeginFSMain(g_draw2Duniforms, varyings);
+	writer.C("  vec4 c = ").SampleTexture2D("tex", "v_texcoord.xy").C(";\n");
+	writer.C("  vec4 outColor = vec4(mix(vec3(1.0, 1.0, 1.0), c.rgb, scaleFactor / 100.0), c.a);\n");
+	writer.EndFSMain("outColor");
+	return Draw2DPipelineInfo{ "draw2d_copy_fade_white", RASTER_COLOR, RASTER_COLOR };
+}
+
 Draw2DPipeline *FramebufferManagerCommon::GetEffect2DPipeline(Draw2DShader shader) {
 	Draw2DPipeline *pipeline = nullptr;
 
@@ -442,6 +451,12 @@ Draw2DPipeline *FramebufferManagerCommon::GetEffect2DPipeline(Draw2DShader shade
 		}
 		pipeline = draw2DPipelineStencilMask_;
 		break;
+	case DRAW2D_COPY_FADE_WHITE:
+		if (!draw2DPipelineCopyFadeWhite_) {
+			draw2DPipelineCopyFadeWhite_ = draw2D_.Create2DPipeline(&GenerateDraw2DCopyFadeWhiteFs);
+		}
+		pipeline = draw2DPipelineCopyFadeWhite_;
+		break;
 	case DRAW2D_SOFT_STENCIL_RESTORE:
 		if (!draw2DPipelineSoftStencilRestore_) {
 			draw2DPipelineSoftStencilRestore_ = draw2D_.Create2DPipeline(&GenerateDraw2DSoftStencilRestoreFs);
@@ -483,6 +498,7 @@ void FramebufferManagerCommon::ReleaseEffectPipelines() {
 		&draw2DPipelineCopyColorMultiply_,
 		&draw2DPipelineStencilMask_,
 		&draw2DPipelineSoftStencilRestore_,
+		&draw2DPipelineCopyFadeWhite_,
 	};
 	for (Draw2DPipeline **pipeline : pipelines) {
 		if (*pipeline) {

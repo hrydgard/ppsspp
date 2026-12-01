@@ -147,7 +147,7 @@ Draw::Framebuffer *FramebufferManagerCommon::EffectTextureFor(VirtualFramebuffer
 	}
 	if (fbo == framebuffer->fbo && IsFeedbackSource(framebuffer, currentRenderVfb_)) {
 		fbo = SoftFeedback(framebuffer);
-		gstate_c.feedbackAlpha = FeedbackAlpha();
+		gstate_c.effectVertexAlpha = FeedbackAlpha();
 	} else if (fbo == framebuffer->fbo && IsRamGlowSource(framebuffer)) {
 		fbo = SoftFeedback(framebuffer);
 	}
@@ -165,6 +165,33 @@ void FramebufferManagerCommon::NotifyEffectTextureBound(VirtualFramebuffer *fram
 		gstate_c.effectOpacityActive = true;
 		gstate_c.effectOpacity = std::max(g_Config.iEffectsOpacity, 0) / 100.0f;
 		gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_SHADERBLEND);
+		if (FadesEffectInVertices()) {
+			if (GetEffectOpacityMode() == EffectOpacityMode::ALPHA) {
+				gstate_c.effectVertexAlpha = gstate_c.effectOpacity;
+			} else {
+				gstate_c.effectVertexRGB = gstate_c.effectOpacity;
+			}
+		}
+	}
+}
+
+// Effects opacity, where the draw's fixed blend colors can't do it (GetEffectOpacityMode): by the vertices' alpha or
+// color, where the texture function takes them into the result. That works whatever the effect buffer holds, and
+// for any draw of it, smoothed or not: Macross Triangle Frontier adds its glow by the vertex alpha, with the
+// texture's alpha unused. Through mode only (the vertices are transformed on the CPU). Otherwise the texture is
+// scaled (in SmoothEffectTexture). Not for an effect that multiplies the scene, which fades toward white.
+bool FramebufferManagerCommon::FadesEffectInVertices() {
+	if (!gstate.isModeThrough() || !gstate.isTextureMapEnabled() || EffectCompositeDarkens()) {
+		return false;
+	}
+	switch (GetEffectOpacityMode()) {
+	case EffectOpacityMode::ALPHA:
+		// Only a replace with the texture's alpha leaves the vertex alpha out.
+		return !gstate.isTextureAlphaUsed() || gstate.getTextureFunction() != GE_TEXFUNC_REPLACE;
+	case EffectOpacityMode::COLOR:
+		return gstate.getTextureFunction() == GE_TEXFUNC_MODULATE;
+	default:
+		return false;
 	}
 }
 
@@ -259,8 +286,12 @@ bool FramebufferManagerCommon::DrawsEffectOverScene(const VirtualFramebuffer *sr
 	if (!SmoothsEffects() || (g_Config.iEffectsOpacity <= 0 && !EffectDrawScalesScene())) {
 		return false;
 	}
-	// DrawCelOutline fades its own outline, and SoftFeedback the previous frame.
-	return currentRenderVfb_ && src != currentRenderVfb_ && IsEffectBuffer(src) && !MayBeEffectBuffer(currentRenderVfb_) && !DrawsCelOutline(src);
+	// DrawCelOutline fades its own outline, and SoftFeedback the previous frame. A glow added from a copy in RAM
+	// (IsRamGlowSource) isn't an effect buffer, but drawn the same way.
+	if (!currentRenderVfb_ || src == currentRenderVfb_) {
+		return false;
+	}
+	return (IsEffectBuffer(src) && !MayBeEffectBuffer(currentRenderVfb_) && !DrawsCelOutline(src)) || IsRamGlowSource(src);
 }
 
 bool FramebufferManagerCommon::SkipsEffectDraw(const VirtualFramebuffer *target) const {
@@ -282,7 +313,7 @@ bool FramebufferManagerCommon::SkipsEffectDraw(const VirtualFramebuffer *target)
 		texAddr &= 0x041FFFFF;
 	}
 	for (const VirtualFramebuffer *vfb : vfbs_) {
-		if (vfb != target && texAddr >= vfb->fb_address && texAddr < vfb->fb_address + vfb->FbStrideInBytes() * vfb->bufferHeight && (IsEffectBuffer(vfb) || IsFeedbackSource(vfb, target))) {
+		if (vfb != target && texAddr >= vfb->fb_address && texAddr < vfb->fb_address + vfb->FbStrideInBytes() * vfb->bufferHeight && (IsEffectBuffer(vfb) || IsFeedbackSource(vfb, target) || IsRamGlowSource(vfb))) {
 			return true;
 		}
 	}
@@ -921,7 +952,7 @@ bool FramebufferManagerCommon::IsFeedbackSource(const VirtualFramebuffer *src, c
 // - They're blurred three times as wide as a stencil-limited effect (times Effects spread), so what moved turns
 //   into a faint smear instead of copies of its shape.
 // - They're faded: the draws' alpha comes from their vertices (not the texture), so it's scaled there (see
-//   feedbackAlpha), to half the game's at 100% Effects opacity. At 0 the draws are skipped.
+//   effectVertexAlpha), to half the game's at 100% Effects opacity. At 0 the draws are skipped.
 float FramebufferManagerCommon::FeedbackAlpha() const {
 	return SmoothsEffects() ? std::min(std::max(g_Config.iEffectsOpacity, 0), 100) / 200.0f : 1.0f;
 }
@@ -983,7 +1014,7 @@ Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectComposite(VirtualFrameb
 		return src->fbo;
 	}
 	const bool masked = EffectCompositeIsMasked();
-	const int param = (g_Config.iEffectsSpread << 14) | (g_Config.iEffectsOpacity << 4) | ((int)EffectCompositeShadows() << 13) | ((int)EffectCompositeDarkens() << 3) | ((int)masked << 2) | (int)GetEffectOpacityMode();
+	const int param = (g_Config.iEffectsSpread << 14) | (g_Config.iEffectsOpacity << 4) | ((int)EffectCompositeShadows() << 13) | ((int)EffectCompositeDarkens() << 3) | ((int)masked << 2) | ((int)FadesEffectInVertices() << 12) | (int)GetEffectOpacityMode();
 	if (effectSourceVfb_ == src && effectSourceBindSeq_ == src->colorBindSeq && effectSourceFrame_ == gpuStats.totals.numFlips && effectSourceParam_ == param) {
 		return effectSourceCopy_;
 	}
@@ -1031,6 +1062,8 @@ Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuff
 	const float spread = std::min(std::max(g_Config.iEffectsSpread, 0), 300) / 100.0f;
 	// Not past what fits in a texture comfortably, for a wide buffer at a high scale.
 	const int scale = std::min((int)dst->renderScaleFactor, std::max(2, 4096 / std::max(w, h)));
+	const int fullW = w * scale;
+	const int fullH = h * scale;
 
 	// Layers: the effect at twice its size, then at 1x, 1/2 and 1/4, each blurred by 1.5 of its texels times
 	// Effects spread (at least half a texel, for a smooth first layer). At up to 100%, only the first layer: the
@@ -1103,11 +1136,9 @@ Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuff
 			}
 			BlitUsingRaster(up, 0.0f, 0.0f, (float)upW, (float)upH, levels[i - 1], 0.0f, 0.0f, (float)toW, (float)toH, true, alpha, blendPipeline, "SmoothEffectComposite_Blend");
 		}
-		result = ResampleEffectSource(levels[0], levelW[0], levelH[0], w * scale, h * scale);
+		result = ResampleEffectSource(levels[0], levelW[0], levelH[0], fullW, fullH);
 	}
 	if (result && darkens && minPipeline) {
-		const int fullW = w * scale;
-		const int fullH = h * scale;
 		Draw::Framebuffer *dilated = GetTempFBO(TempFBO::EFFECT_SOURCE_3, fullW, fullH);
 		if (dilated == result) {
 			dilated = GetTempFBO(TempFBO::EFFECT_SOURCE_2, fullW, fullH);
@@ -1127,14 +1158,16 @@ Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuff
 	// targets are free again by now; at scale 2 the result may be one of them.
 	const int opacity = std::min(std::max(g_Config.iEffectsOpacity, 0), 100);
 	const EffectOpacityMode opacityMode = GetEffectOpacityMode();
-	if (result && applyOpacity && opacity != 100 && opacityMode != EffectOpacityMode::FIXED_COLORS) {
-		Draw2DPipeline *scalePipeline = Get2DPipeline(opacityMode == EffectOpacityMode::ALPHA ? DRAW2D_COPY_SCALE_ALPHA : DRAW2D_COPY_SCALE_RGB);
-		Draw::Framebuffer *scaled = GetTempFBO(TempFBO::EFFECT_SOURCE_3, w * scale, h * scale);
+	if (result && applyOpacity && opacity != 100 && opacityMode != EffectOpacityMode::FIXED_COLORS && !FadesEffectInVertices()) {
+		// One that multiplies the scene fades toward white.
+		const Draw2DShader shader = darkens ? DRAW2D_COPY_FADE_WHITE : opacityMode == EffectOpacityMode::ALPHA ? DRAW2D_COPY_SCALE_ALPHA : DRAW2D_COPY_SCALE_RGB;
+		Draw2DPipeline *scalePipeline = Get2DPipeline(shader);
+		Draw::Framebuffer *scaled = GetTempFBO(TempFBO::EFFECT_SOURCE_3, fullW, fullH);
 		if (scaled == result) {
-			scaled = GetTempFBO(TempFBO::EFFECT_SOURCE_2, w * scale, h * scale);
+			scaled = GetTempFBO(TempFBO::EFFECT_SOURCE_2, fullW, fullH);
 		}
 		if (scaled && scalePipeline) {
-			BlitUsingRaster(result, 0.0f, 0.0f, (float)(w * scale), (float)(h * scale), scaled, 0.0f, 0.0f, (float)(w * scale), (float)(h * scale), false, opacity, scalePipeline, "SmoothEffectComposite_Opacity");
+			BlitUsingRaster(result, 0.0f, 0.0f, (float)fullW, (float)fullH, scaled, 0.0f, 0.0f, (float)fullW, (float)fullH, false, opacity, scalePipeline, "SmoothEffectComposite_Opacity");
 			result = scaled;
 		}
 	}

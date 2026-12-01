@@ -681,9 +681,11 @@ public:
 	// Translucent draws blend in the shader and round after that (with framebuffer fetch, or "Exact 16-bit
 	// blending"). Otherwise they're rounded before the blend. See RoundsAfterBlend().
 	bool round16BitExact;
-	// Scales the vertex alpha of through mode draws from the bound texture, set where that's the previous frame
-	// blended over this one (see FramebufferManagerCommon::SoftFeedback). 1 otherwise.
-	float feedbackAlpha = 1.0f;
+	// Scale the vertex color and alpha of through mode draws from the bound texture: for the previous frame blended
+	// over this one (see FramebufferManagerCommon::SoftFeedback), and for Effects opacity where the draw's blend
+	// can't do it (see FramebufferManagerCommon::FadesEffectInVertices). 1 otherwise.
+	float effectVertexRGB = 1.0f;
+	float effectVertexAlpha = 1.0f;
 	// Effects opacity below 100% on a draw of an effect buffer over the scene, done by changing the fixed blend colors (see GetBlendFixA).
 	bool effectOpacityActive;
 	float effectOpacity;

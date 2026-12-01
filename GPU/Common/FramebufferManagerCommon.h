@@ -942,6 +942,7 @@ protected:
 		FIXED_COLORS,
 	};
 	static EffectOpacityMode GetEffectOpacityMode();
+	static bool FadesEffectInVertices();
 	// The last filtered source, reused until the source is drawn to again.
 	const VirtualFramebuffer *effectSourceVfb_ = nullptr;
 	Draw::Framebuffer *effectSourceCopy_ = nullptr;
@@ -1006,6 +1007,7 @@ protected:
 	Draw2DPipeline *draw2DPipelineCopyColorMultiply_ = nullptr;
 	Draw2DPipeline *draw2DPipelineStencilMask_ = nullptr;
 	Draw2DPipeline *draw2DPipelineSoftStencilRestore_ = nullptr;
+	Draw2DPipeline *draw2DPipelineCopyFadeWhite_ = nullptr;
 
 	// See BeginSoftStencil.
 	VirtualFramebuffer *softStencilVfb_ = nullptr;

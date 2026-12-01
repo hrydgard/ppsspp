@@ -173,7 +173,8 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 		const u32 materialAmbientRGBA = gstate.getMaterialAmbientRGBA();
 		const bool hasColor = reader.hasColor0();
 		const bool hasUV = reader.hasUV();
-		const float feedbackAlpha = gstate.isTextureMapEnabled() ? gstate_c.feedbackAlpha : 1.0f;
+		const float fadeRGB = gstate.isTextureMapEnabled() ? gstate_c.effectVertexRGB : 1.0f;
+		const float fadeAlpha = gstate.isTextureMapEnabled() ? gstate_c.effectVertexAlpha : 1.0f;
 
 		float uscale = 1.0f;
 		float vscale = 1.0f;
@@ -195,9 +196,14 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 			} else {
 				vert.color0_32 = materialAmbientRGBA;
 			}
-			if (feedbackAlpha != 1.0f) {
-				const u32 alpha = (u32)((vert.color0_32 >> 24) * feedbackAlpha + 0.5f);
-				vert.color0_32 = (vert.color0_32 & 0x00FFFFFF) | (std::min(alpha, 255u) << 24);
+			if (fadeRGB != 1.0f || fadeAlpha != 1.0f) {
+				u32 c = vert.color0_32;
+				u32 faded = 0;
+				for (int shift = 0; shift < 32; shift += 8) {
+					const float f = shift == 24 ? fadeAlpha : fadeRGB;
+					faded |= std::min((u32)(((c >> shift) & 0xFF) * f + 0.5f), 255u) << shift;
+				}
+				vert.color0_32 = faded;
 			}
 
 			if (hasUV) {
