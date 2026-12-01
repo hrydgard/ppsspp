@@ -239,13 +239,6 @@ bool UIDialogScreen::key(const KeyInput &key) {
 	return retval;
 }
 
-void UIDialogScreen::sendMessage(UIMessage message, const char *value) {
-	Screen *screen = screenManager()->dialogParent(this);
-	if (screen) {
-		screen->sendMessage(message, value);
-	}
-}
-
 UIDialogScreen::~UIDialogScreen() {
 	System_NotifyUIEvent(UIEventNotification::DIALOG_CLOSED);
 }

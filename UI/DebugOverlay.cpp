@@ -615,7 +615,7 @@ void DrawFPS(UIContext *ctx, const Bounds &bounds) {
 		if (g_Config.iShowStatusFlags & (int)ShowStatusFlags::FPS_COUNTER) {
 			w.F("FPS: %0.1f", actual_fps);
 		} else if (g_Config.iShowStatusFlags & (int)ShowStatusFlags::SPEED_COUNTER) {
-			w.F("Speed: %0.1f%%", vps / (59.94f / 100.0f));
+			w.F("Speed: %0.1f%%", vps / ((g_Config.iDisplayRefreshRate / 60.0f * 59.94f) / 100.0f));
 		}
 	}
 	if (System_GetPropertyBool(SYSPROP_CAN_READ_BATTERY_PERCENTAGE)) {

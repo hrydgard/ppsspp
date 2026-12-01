@@ -433,6 +433,9 @@ void ReportFinishScreen::CreateDialogViews(UI::ViewGroup *parent) {
 	parent->Add(new Spacer(20.0f));
 
 	parent->Add(new Choice(rp->T("View Feedback"), ImageID("I_LINK_OUT"), new LayoutParams(WRAP_CONTENT, ITEM_HEIGHT)))->OnClick.Handle(this, &ReportFinishScreen::HandleViewFeedback);
+
+	// The new views start out with the waiting text, so update() has to fill in the result again.
+	setStatus_ = false;
 }
 
 void ReportFinishScreen::update() {

@@ -460,6 +460,9 @@ bool BackgroundAudio::Play() {
 				}
 				volumeFader_ = vol;
 			}
+		} else {
+			// Nothing was read, so don't play what the last call left in there.
+			memset(buffer_, 0, sz * 2 * sizeof(buffer_[0]));
 		}
 	} else {
 		for (int i = 0; i < sz * 2; i += 2) {
