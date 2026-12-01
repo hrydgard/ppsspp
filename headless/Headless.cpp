@@ -1605,6 +1605,7 @@ int main(int argc, const char* argv[]) {
 	coreParameter.graphicsContext = graphicsContext;
 	coreParameter.enableSound = false;
 	coreParameter.mountIso = mountIso.empty() ? Path() : Path(mountIso);
+	coreParameter.umdAutoboot = cmdLineOptions.UmdAutoboot();
 	coreParameter.mountRoot = mountRoot.empty() ? Path() : Path(mountRoot);
 	coreParameter.startBreak = false;
 	coreParameter.headLess = true;
