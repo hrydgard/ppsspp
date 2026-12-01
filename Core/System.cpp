@@ -58,6 +58,7 @@
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/Plugins.h"
 #include "Core/HLE/ReplaceTables.h"
+#include "Core/HLE/sceDisplay.h"
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceUtility.h"
 #include "Core/HW/Display.h"
@@ -988,6 +989,9 @@ BootState PSP_InitUpdate(std::string *error_string) {
 	if (gpu->IsLoadingShaderCache()) {
 		return BootState::Booting;
 	}
+
+	// The loader has already run some guest code, and the time since isn't emulation falling behind.
+	__DisplayRestartLagSyncClock();
 
 	g_bootCount++;
 	g_bootState = BootState::Complete;
