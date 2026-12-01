@@ -20,7 +20,7 @@ jobs:
             source $DEVKITPRO/switch2vars.sh
             env | grep -E "FLAGS|LIBS|PORTLIBS|LIBNX"; ls $DEVKITPRO/portlibs $DEVKITPRO/libounce/include | head -40; find $DEVKITPRO -name "egl.h" -o -name "kaihen.h" -o -name "libGLESv2*"
             make -k -j4 platform=libounce > make.log 2>&1; rc=$?
-            grep -E -A4 "error:|Error [0-9]|undefined reference" make.log | head -250
+            grep -E -A4 "error:|Error [0-9]|undefined reference" make.log | head -600
             [ $rc = 0 ] || { tail -5 make.log | cut -c1-300; exit 1; }
             T=$DEVKITPRO/devkitA64/bin/aarch64-none-elf
             $T-readelf -dW ppsspp_libretro_libounce.elf
