@@ -333,7 +333,7 @@ static bool ReadVolumeSize(BlockDevice *bd, u32 startBlock, u32 *volumeSize) {
 bool FindMediaVolume(BlockDevice *bd, u32 *startBlock, u32 *numBlocks) {
 	// Get the size of first volume.
 	u32 firstSize;
-	if (!ReadVolumeSize(bd, 0, &firstSize) || firstSize == 0) {
+	if (!ReadVolumeSize(bd, 0, &firstSize)) {
 		return false;
 	}
 	// Check for media volume directly after first volume.
