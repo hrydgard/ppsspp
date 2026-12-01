@@ -26,6 +26,7 @@
  * FFT/IFFT transforms.
  */
 
+#include <mutex>
 #include <stdlib.h>
 #include <string.h>
 
@@ -73,7 +74,7 @@ static int split_radix_permutation(int i, int n, int inverse)
     else                  return split_radix_permutation(i, m, inverse)*4 - 1;
 }
 
-void ff_init_ff_cos_tabs(int index)
+static void init_ff_cos_tabs(int index)
 {
     int i;
     int m = 1<<index;
@@ -83,6 +84,12 @@ void ff_init_ff_cos_tabs(int index)
         tab[i] = cos(i*freq);
     for(i=1; i<m/4; i++)
         tab[m/2-i] = tab[i];
+}
+
+void ff_init_ff_cos_tabs(int index)
+{
+    static std::once_flag once[FF_ARRAY_ELEMS(av_cos_tabs)];
+    std::call_once(once[index], init_ff_cos_tabs, index);
 }
 
 static const int avx_tab[] = {
