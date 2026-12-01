@@ -553,6 +553,9 @@ void HLEDoState(PointerWrap &p) {
 void HLEShutdown() {
 	hleAfterSyscall = HLE_AFTER_NOTHING;
 	moduleDB.clear();
+	for (auto &call : enqueuedMipsCalls) {
+		delete call.action;
+	}
 	enqueuedMipsCalls.clear();
 	for (auto p : mipsCallActions) {
 		delete p;
