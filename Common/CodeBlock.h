@@ -13,6 +13,14 @@
 #if PPSSPP_PLATFORM(SWITCH)
 #include <cstdio>
 #include <switch.h>
+#ifdef __SWITCH2__
+// MemoryUtilHorizon.cpp. What's written becomes what's executed only when it's published, which the
+// emitter does where it flushes the icache.
+Result Switch2JitCreate(Jit *jit, size_t size);
+void Switch2JitClose(Jit *jit);
+void Switch2JitPublish(const u8 *start, const u8 *end);
+bool Switch2JitAvailable();
+#endif
 #endif // PPSSPP_PLATFORM(SWITCH)
 
 // Everything that needs to generate code should inherit from this.
@@ -75,7 +83,11 @@ public:
 	void AllocCodeSpace(int size) {
 		region_size = size;
 #if PPSSPP_PLATFORM(SWITCH)
+#ifdef __SWITCH2__
+		Result rc = Switch2JitCreate(&jitController, size);
+#else
 		Result rc = jitCreate(&jitController, size);
+#endif
 		if(R_FAILED(rc)) {
 			printf("Failed to create Jitbuffer of size 0x%x err: 0x%x\n", size, rc);
 		}
@@ -168,7 +180,11 @@ public:
 		ProtectMemoryPages(region, region_size, MEM_PROT_READ | MEM_PROT_WRITE);
 		FreeExecutableMemory(region, region_size);
 #else // !PPSSPP_PLATFORM(SWITCH)
+#ifdef __SWITCH2__
+		Switch2JitClose(&jitController);
+#else
 		jitClose(&jitController);
+#endif
 		printf("[NXJIT]: Jit closed\n");
 #endif // PPSSPP_PLATFORM(SWITCH)
 		region = nullptr;

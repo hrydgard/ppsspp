@@ -1,3 +1,6 @@
+#ifdef __SWITCH2__
+#include "Common/CodeBlock.h"
+#endif
 #include "ppsspp_config.h"
 #include "libretro/LibretroVR.h"
 #include <array>
@@ -2119,6 +2122,8 @@ bool System_GetPropertyBool(SystemProperty prop) {
 #if PPSSPP_PLATFORM(IOS)
       bool can_jit;
       return (environ_cb(RETRO_ENVIRONMENT_GET_JIT_CAPABLE, &can_jit) && can_jit);
+#elif defined(__SWITCH2__)
+      return Switch2JitAvailable();
 #else
       return true;
 #endif

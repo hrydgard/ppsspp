@@ -17,9 +17,55 @@
 
 #include <stdio.h>
 #include <malloc.h> // memalign
+#include <string.h>
 #include <switch.h>
 
 #include "Common/MemArena.h"
+
+#ifdef NO_MMAP
+
+// The Switch 2: homebrew isn't sure to have its process handle, which mapping views of the same
+// memory needs. One block and masked addresses do without (MemArenaPosix.cpp has the same).
+
+static const size_t ARENA_SIZE = 0x10000000;
+static void *arena = nullptr;
+
+size_t MemArena::roundup(size_t x) {
+	return x;
+}
+
+bool MemArena::NeedsProbing() {
+	return false;
+}
+
+bool MemArena::GrabMemSpace(size_t size) {
+	return true;
+}
+
+void MemArena::ReleaseSpace() {
+	free(arena);
+	arena = nullptr;
+}
+
+void *MemArena::CreateView(s64 offset, size_t size, void *base) {
+	return base;
+}
+
+void MemArena::ReleaseView(s64 offset, void *view, size_t size) {
+}
+
+u8 *MemArena::Find4GBBase() {
+	if (!arena)
+		arena = memalign(0x1000, ARENA_SIZE);
+	if (!arena) {
+		printf("Failed to allocate the PSP's memory\n");
+		return nullptr;
+	}
+	memset(arena, 0, ARENA_SIZE);
+	return (u8 *)arena;
+}
+
+#else
 
 static uintptr_t memoryBase = 0;
 static uintptr_t memoryCodeBase = 0;
@@ -118,5 +164,7 @@ u8 *MemArena::Find4GBBase() {
 
 	return (u8 *)memoryBase;
 }
+
+#endif // !NO_MMAP
 
 #endif // PPSSPP_PLATFORM(SWITCH)

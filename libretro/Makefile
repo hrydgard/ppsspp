@@ -231,7 +231,7 @@ else ifeq ($(platform), libounce)
    AS := $(CC)
    TARGET := $(TARGET_NAME)_libretro_$(platform).nro
    fpic := $(SWITCH2_SHARED_ARCH)
-   PLATCFLAGS = $(CPPFLAGS) -I$(LIBNX)/include -D_GNU_SOURCE -D__SWITCH__=1 -D__SWITCH2__ -DMOBILE_DEVICE -DHAVE_LIBNX -DEGL
+   PLATCFLAGS = $(CPPFLAGS) -I$(LIBNX)/include -D_GNU_SOURCE -D__SWITCH__=1 -D__SWITCH2__ -DNO_MMAP -DMASKED_PSP_MEMORY -DMOBILE_DEVICE -DHAVE_LIBNX -DEGL
    PLATCFLAGS += -D__unix -DENET_IPV4_ONLY
    # switch2vars.sh with OUNCE_SHARED=1 (the buildbot) has the specs in LDFLAGS already; given
    # twice, the linker script is an error

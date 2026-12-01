@@ -63,6 +63,19 @@ typedef signed __int64 s64;
 #define Elf32_Dyn _nx_Elf32_Dyn
 #include <elf.h>
 #undef Elf32_Addr
+#undef R_MIPS_NONE
+#undef R_MIPS_16
+#undef R_MIPS_32
+#undef R_MIPS_REL32
+#undef R_MIPS_26
+#undef R_MIPS_HI16
+#undef R_MIPS_LO16
+#undef R_MIPS_GPREL16
+#undef R_MIPS_LITERAL
+#undef R_MIPS_GOT16
+#undef R_MIPS_PC16
+#undef R_MIPS_CALL16
+#undef R_MIPS_GPREL32
 #undef Elf32_Half
 #undef Elf32_Off
 #undef Elf32_Sword
