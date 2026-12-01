@@ -1,0 +1,33 @@
+# Runs the buildbot's Switch 2 job (libounce-make.yml) in its public image.
+name: switch 2
+
+on:
+  push:
+    branches: [switch2]
+
+jobs:
+  libounce:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build
+        run: |
+          docker run --rm --user root -v "$PWD":/src -w /src/libretro reallibretroretroarch/libretro-build-libounce-devkitpro bash -c '
+            git config --global --add safe.directory "*"
+            export OUNCE_SHARED=1
+            source $DEVKITPRO/switch2vars.sh
+            env | grep -E "FLAGS|LIBS|PORTLIBS|LIBNX"; ls $DEVKITPRO/portlibs $DEVKITPRO/libounce/include | head -40; find $DEVKITPRO -name "egl.h" -o -name "kaihen.h" -o -name "libGLESv2*"
+            make -k -j4 platform=libounce > make.log 2>&1; rc=$?
+            grep -E -A4 "error:|Error [0-9]|undefined reference" make.log | head -250
+            [ $rc = 0 ] || { tail -5 make.log | cut -c1-300; exit 1; }
+            T=$DEVKITPRO/devkitA64/bin/aarch64-none-elf
+            $T-readelf -dW ppsspp_libretro_libounce.elf
+            echo "retro_* exported:"; $T-nm -D --defined-only ppsspp_libretro_libounce.elf | grep -c " T retro_"
+            echo "undefined:"; $T-nm -D --undefined-only ppsspp_libretro_libounce.elf
+            ls -la *.nro'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ppsspp_libretro_libounce
+          path: libretro/ppsspp_libretro_libounce.nro
