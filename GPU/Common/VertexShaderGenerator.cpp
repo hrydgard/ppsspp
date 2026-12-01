@@ -73,8 +73,9 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 	bool highpTexcoord = gstate_c.Use(GPU_USE_FULL_PRECISION_IN_FRAGMENT);
 
 	const bool isModeThrough = id.Bit(VS_BIT_IS_THROUGH);
-	const bool vertexTexClamp = id.Bit(VS_BIT_VERTEX_TEX_CLAMP);
 	const bool useHWTransform = id.Bit(VS_BIT_USE_HW_TRANSFORM);
+	// Only set for software transform (the range comes from TransformedVertex), but the ID test generates any combination.
+	const bool vertexTexClamp = id.Bit(VS_BIT_VERTEX_TEX_CLAMP) && !useHWTransform;
 
 	const bool clipNearPlane = gstate_c.Use(GPU_USE_CLIP_DISTANCE) && useHWTransform;
 	const bool clipMinMax = gstate_c.Use(GPU_USE_CLIP_DISTANCE) && !isModeThrough;  // If clip planes are available, we want to use them for min/max. We skip the min/max culling in software transform (not yet implemented).
