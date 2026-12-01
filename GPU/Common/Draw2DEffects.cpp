@@ -18,6 +18,8 @@
 // The Draw2D shaders of the effect passes in FramebufferEffects.cpp: blurs, blended and scaled copies,
 // cel outlines and the soft stencil.
 
+#include <cstring>
+
 #include "Common/GPU/Shader.h"
 #include "Common/GPU/ShaderWriter.h"
 #include "Common/GPU/thin3d.h"
@@ -33,11 +35,18 @@ static const SamplerDef samplers[1] = {
 	{ 0, "tex", SamplerFlags::ARRAY_ON_VULKAN },
 };
 
-// For samples in a loop whose count depends on a uniform, or under a condition: D3D11's compiler refuses the
-// implicit level of detail (gradients) there. The effect buffers have no mipmaps, so it's level 0 anyway.
+// For samples in a loop whose count depends on a uniform, or under a condition that varies per pixel, where the
+// implicit level of detail (gradients) is undefined, and D3D11's compiler refuses it. The effect buffers have no
+// mipmaps, so it's level 0 anyway. Not on OpenGL ES 2.0, which has no explicit level in fragment shaders.
 static ShaderWriter &SampleLevel0(ShaderWriter &writer, const char *texName, const char *uv) {
-	if (writer.Lang().shaderLanguage == HLSL_D3D11) {
+	const ShaderLanguageDesc &lang = writer.Lang();
+	if (lang.shaderLanguage == HLSL_D3D11) {
 		return writer.F("%s.SampleLevel(%sSamp, %s, 0.0)", texName, texName, uv);
+	} else if (lang.shaderLanguage == GLSL_VULKAN) {
+		// All of these are ARRAY_ON_VULKAN.
+		return writer.F("textureLod(%s, vec3(%s, 0.0), 0.0)", texName, uv);
+	} else if (!strcmp(lang.texture, "texture")) {
+		return writer.F("textureLod(%s, %s, 0.0)", texName, uv);
 	}
 	return writer.SampleTexture2D(texName, uv);
 }
@@ -183,15 +192,25 @@ Draw2DPipelineInfo GenerateDraw2DCelEdgesFs(ShaderWriter &writer) {
 		writer.C("    if (abs(an - a) > 0.002 && dn > d + 0.0005) { front = true; }\n");
 		writer.C("  }\n");
 	}
-	// The game's line is a pixel or two wide (in PSP pixels), on either side of the edge.
+	// The game's line is a pixel or two wide (in PSP pixels), on either side of the edge, and can be thinner than a
+	// PSP pixel at the render resolution: so every pixel out to two PSP pixels along eight directions, not just a
+	// few of them (which above 4x step over a thin line, leaving gaps in the outline). Only at edges.
 	writer.C("  float g = 1.0;\n");
-	writer.C("  for (int i = 0; i < 17; i++) {\n");
-	writer.C("    float ang = float(i) * 0.7854;\n");
-	writer.C("    vec2 o = i == 16 ? vec2(0.0, 0.0) : vec2(cos(ang), sin(ang)) * (i < 8 ? s : 2.0 * s);\n");
-	writer.C("    vec3 c = ").SampleTexture2D("tex", "v_texcoord.xy + o * px").C(".rgb;\n");
-	writer.C("    g = min(g, min(c.r, min(c.g, c.b)));\n");
+	writer.C("  if (front) {\n");
+	writer.C("    float reach = min(2.0 * s, 64.0);\n");
+	writer.C("    for (int i = 0; i < 8; i++) {\n");
+	writer.C("      float ang = float(i) * 0.7854;\n");
+	writer.C("      vec2 dir = vec2(cos(ang), sin(ang)) * px;\n");
+	writer.C("      for (int k = 0; k <= 64; k++) {\n");
+	writer.C("        if (float(k) > reach) { break; }\n");
+	writer.C("        vec3 c = ");
+	SampleLevel0(writer, "tex", "v_texcoord.xy + dir * float(k)").C(".rgb;\n");
+	writer.C("        g = min(g, min(c.r, min(c.g, c.b)));\n");
+	writer.C("      }\n");
+	writer.C("    }\n");
+	writer.C("  } else {\n");
+	writer.C("    d = 1.0;\n");
 	writer.C("  }\n");
-	writer.C("  if (!front) { d = 1.0; g = 1.0; }\n");
 	WriteCelEncode(writer, "d", "g");
 	writer.EndFSMain("outColor");
 
