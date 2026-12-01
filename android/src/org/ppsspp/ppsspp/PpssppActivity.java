@@ -645,8 +645,11 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		}
 	}
 
-	private boolean useImmersive() {
-		String immersive = NativeApp.queryConfig("immersiveMode");
+	// The setting is per orientation. During a rotation the native side still has the old one (it follows
+	// the surface size), so say which one we mean.
+	private boolean useImmersive(int orientation) {
+		boolean portrait = orientation == Configuration.ORIENTATION_PORTRAIT;
+		String immersive = NativeApp.queryConfig(portrait ? "immersiveModePortrait" : "immersiveModeLandscape");
 		return immersive.equals("1");
 	}
 
@@ -676,8 +679,9 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		);
 
 		// We always hide the status bar in landscape.
-		statusBarsHidden = useImmersive() || orientation == Configuration.ORIENTATION_LANDSCAPE;
-		navigationBarsHidden = useImmersive();
+		final boolean immersive = useImmersive(orientation);
+		statusBarsHidden = immersive || orientation == Configuration.ORIENTATION_LANDSCAPE;
+		navigationBarsHidden = immersive;
 		if (statusBarsHidden) {
 			controller.hide(WindowInsetsCompat.Type.statusBars());
 		} else {
