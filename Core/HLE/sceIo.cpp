@@ -1105,8 +1105,8 @@ static u32 sceIoChstat(const char *filename, u32 iostatptr, u32 changebits) {
 		ERROR_LOG(Log::sceIo, "sceIoChstat: change creation time requested");
 	if (changebits & SCE_CST_AT)
 		ERROR_LOG(Log::sceIo, "sceIoChstat: change access time requested");
-	if (changebits & SCE_CST_MT)
-		ERROR_LOG_REPORT(Log::sceIo, "sceIoChstat: change modification time to %04d-%02d-%02d requested", iostat->st_m_time.year, iostat->st_m_time.month, iostat->st_m_time.day);
+	if (changebits & SCE_CST_MT)  // This is used by iso_tool, XMB, uo_snes9x and nothing else.
+		ERROR_LOG(Log::sceIo, "sceIoChstat: change modification time to %04d-%02d-%02d requested", iostat->st_m_time.year, iostat->st_m_time.month, iostat->st_m_time.day);
 	if (changebits & SCE_CST_PRVT)
 		ERROR_LOG(Log::sceIo, "sceIoChstat: change private data requested");
 	return 0;
