@@ -203,11 +203,8 @@ u32 __CtrlPeekButtons()
 
 u32 __CtrlPeekButtonsVisual()
 {
-	u32 buttons;
-	{
-		std::lock_guard<std::mutex> guard(ctrlMutex);
-		buttons = ctrlCurrent.buttons;
-	}
+	std::lock_guard<std::mutex> guard(ctrlMutex);
+	u32 buttons = ctrlCurrent.buttons;
 
 	if (emuRapidFire && emuRapidFireToggle)
 		buttons &= CTRL_EMU_RAPIDFIRE_MASK;
@@ -318,6 +315,7 @@ void __CtrlSetAnalogY(int stick, float y) {
 }
 
 void __CtrlSetRapidFire(bool state, int interval) {
+	std::lock_guard<std::mutex> guard(ctrlMutex);
 	emuRapidFire = state;
 	emuRapidFireToggle = true;
 	emuRapidFireInterval = interval;
@@ -325,6 +323,7 @@ void __CtrlSetRapidFire(bool state, int interval) {
 
 bool __CtrlGetRapidFire()
 {
+	std::lock_guard<std::mutex> guard(ctrlMutex);
 	return emuRapidFire;
 }
 
@@ -715,10 +714,12 @@ void Register_sceCtrl_driver()
 }
 
 u16 sceCtrlGetRightVibration() {
+	std::lock_guard<std::mutex> guard(ctrlMutex);
 	return hleNoLog(rightVibration);
 }
 
 u16 sceCtrlGetLeftVibration() {
+	std::lock_guard<std::mutex> guard(ctrlMutex);
 	return hleNoLog(leftVibration);
 }
 
