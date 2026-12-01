@@ -323,7 +323,7 @@ void GameButton::Draw(UIContext &dc) {
 			// Just draw the text, centered.
 			dc.Draw()->Flush();
 			dc.PushScissor(bounds_);
-			dc.DrawText(dc.GetTheme().uiFont, title_, bounds_.x + 4, bounds_.centerY(), style.fgColor, ALIGN_VCENTER);
+			dc.DrawText(dc.GetTheme().uiFont, text, bounds_.x + 4, bounds_.centerY(), style.fgColor, ALIGN_VCENTER);
 			dc.Draw()->Flush();
 			dc.PopScissor();
 		}

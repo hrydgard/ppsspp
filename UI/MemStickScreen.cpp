@@ -500,9 +500,12 @@ ConfirmMemstickMoveScreen::ConfirmMemstickMoveScreen(const Path &newMemstickFold
 	}
 
 	newSpaceTask_ = Promise<SpaceResult *>::Spawn(&g_threadManager, [newMemstickFolder]() -> SpaceResult * {
-		int64_t freeSpaceNew;
+		// Stays negative if it can't be found out, which is shown as N/A.
+		int64_t freeSpaceNew = -1;
 		INFO_LOG(Log::System, "Computing free space in '%s'", newMemstickFolder.c_str());
-		free_disk_space(newMemstickFolder, freeSpaceNew);
+		if (!free_disk_space(newMemstickFolder, freeSpaceNew)) {
+			freeSpaceNew = -1;
+		}
 		return new SpaceResult{ freeSpaceNew };
 	}, TaskType::IO_BLOCKING, TaskPriority::HIGH);
 }
@@ -771,6 +774,7 @@ void ConfirmMemstickMoveScreen::update() {
 		if (result) {
 			freeSpace_ = result->bytesFree;
 			newFreeSpaceView_->SetRightText(FormatSpaceString(freeSpace_));
+			delete result;
 			delete newSpaceTask_;
 			newSpaceTask_ = nullptr;
 		}
