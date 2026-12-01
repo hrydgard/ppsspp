@@ -127,8 +127,9 @@ static bool HasUmdPlaylist(const std::shared_ptr<BlockDevice> &bd) {
 // Detect and choose the correct media volume for multi-volume disc images
 static std::shared_ptr<BlockDevice> ChooseMediaVolume(FileLoader *fileLoader, const std::shared_ptr<BlockDevice> &bd) {
 	u32 secondStart, secondBlocks;
-	// Use 1st volume if it already has UMD-Video playlist, or no 2nd volume is found
-	if (HasUmdPlaylist(bd) || !FindMediaVolume(bd.get(), &secondStart, &secondBlocks)) {
+	// Use the 1st volume if there's no 2nd one (the cheaper check, and the usual case), or if it
+	// already has the UMD-Video playlist.
+	if (!FindMediaVolume(bd.get(), &secondStart, &secondBlocks) || HasUmdPlaylist(bd)) {
 		return bd;
 	}
 	auto second = std::make_shared<PartitionBlockDevice>(fileLoader, bd, secondStart, secondBlocks);
@@ -155,7 +156,7 @@ bool MountGameISO(FileLoader *fileLoader, std::string *errorString) {
 		}
 
 		// If launching via XMB and the disc has no bootable game, mount the media volume instead.
-		if (PSP_CoreParameter().fileToStart.GetFilename() == "vshmain.prx" && !UmdHasBootableGame(fileLoader)) {
+		if (PSP_CoreParameter().fileToStart.GetFilename() == "vshmain.prx" && !UmdHasBootableGame(bd)) {
 			bd = ChooseMediaVolume(fileLoader, bd);
 		}
 

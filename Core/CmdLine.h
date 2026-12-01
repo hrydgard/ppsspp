@@ -79,6 +79,14 @@ struct CommandLineOptions {
 	// Attempts to boot the vsh, which will only work if the correct files are present in the flash
 	// and once we've fixed all the bugs. This is just here to allow testing.
 	std::optional<bool> bootVSH;
+	// What CoreParameter::umdAutoboot gets. --vsh --mount=DISC only puts the disc in the drive,
+	// whatever the XMB's "UMD auto-start" setting says.
+	std::optional<bool> UmdAutoboot() const {
+		if (bootVSH.value_or(false) && bootFilenames.empty() && !mountIso.value_or("").empty()) {
+			return false;
+		}
+		return std::nullopt;
+	}
 
 	std::optional<std::string> appendConfig;
 	std::optional<std::string> root;  // This is supposed to configure host0:.
