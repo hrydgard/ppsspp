@@ -585,13 +585,13 @@ bool Delete(const Path &filename, bool quiet) {
 		return false;
 	}
 
-	// Return true because we care about the file no
-	// being there, not the actual delete.
+	// A failure, like for content URIs. Callers that retry with another spelling of the name
+	// (DirectoryFileSystem::RemoveFile) depend on it.
 	if (!Exists(filename)) {
 		if (!quiet) {
-			WARN_LOG(Log::IO, "Delete: '%s' already does not exist", filename.c_str());
+			WARN_LOG(Log::IO, "Delete: '%s' does not exist", filename.c_str());
 		}
-		return true;
+		return false;
 	}
 
 	// We can't delete a directory

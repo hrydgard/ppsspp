@@ -1896,7 +1896,10 @@ static u32 sceIoRemove(const char *filename) {
 		return hleDelayResult(hleLogWarning(Log::sceIo, SCE_KERNEL_ERROR_ERRNO_NO_PERM), "file removed", 100);
 	}
 
-	pspFileSystem.RemoveFile(filename);
+	if (!pspFileSystem.RemoveFile(filename)) {
+		// The host refused (read-only, locked by another program). Not a case the PSP has.
+		return hleDelayResult(hleLogError(Log::sceIo, SCE_KERNEL_ERROR_ERRNO_NO_PERM, "host delete failed"), "file removed", 100);
+	}
 	// TODO: This timing isn't necessarily accurate, low end for now.
 	return hleDelayResult(hleLogDebug(Log::sceIo, 0), "file removed", 100);
 }

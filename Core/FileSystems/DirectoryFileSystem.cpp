@@ -669,7 +669,8 @@ bool DirectoryFileSystem::RemoveFile(const std::string &filename) {
 	ResolveShortNames(resolved);
 	Path localPath = GetLocalPath(resolved);
 
-	bool retValue = File::Delete(localPath);
+	// Quiet when a miss only means the case is off.
+	bool retValue = File::Delete(localPath, (bool)(flags & FileSystemFlags::CASE_SENSITIVE));
 
 	if (flags & FileSystemFlags::CASE_SENSITIVE) {
 		if (!retValue) {
