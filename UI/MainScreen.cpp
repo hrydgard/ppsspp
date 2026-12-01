@@ -477,10 +477,15 @@ void MainScreen::CreateViews() {
 
 		if (g_lastMainScreenTab >= 0 && g_lastMainScreenHadRecent == showRecent) {
 			tabHolder_->SetCurrentTab(g_lastMainScreenTab, true);
-		} else if (g_recentFiles.HasAny()) {
-			tabHolder_->SetCurrentTab(std::clamp(g_Config.iDefaultTab, 0, g_Config.bRemoteTab ? 3 : 2), true);
-		} else if (g_Config.iMaxRecent > 0) {
-			tabHolder_->SetCurrentTab(1, true);	
+		} else {
+			// 0 is Recent, 1 is Games, 2 is Homebrew & Demos.
+			int defaultTab = std::clamp(g_Config.iDefaultTab, 0, 2);
+			if (defaultTab == 0 && (!showRecent || !g_recentFiles.HasAny())) {
+				// Nothing to show in Recent.
+				defaultTab = 1;
+			}
+			// Without the Recent tab, the others move down one.
+			tabHolder_->SetCurrentTab(showRecent ? defaultTab : defaultTab - 1, true);
 		}
 
 		if (backFromStore_ || showHomebrewTab) {
