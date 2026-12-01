@@ -317,9 +317,10 @@ ReplaceBlendType ReplaceBlendWithShader(GEBufferFormat bufferFormat) {
 	if (!gstate.isAlphaBlendEnabled() || gstate.isModeClear()) {
 		return REPLACE_BLEND_NO;
 	}
-	// The color is rounded to 16-bit precision after blending, so the blend has to happen in the shader. For
-	// "16-bit color rounding" only where that's affordable (RoundsAfterBlend()).
-	if (GetEffect16BitMode() != EFFECT_16BIT_OFF || (gstate_c.round16Bit != EFFECT_16BIT_OFF && RoundsAfterBlend() && !BlendReplacesDst())) {
+	// The color is rounded to 16-bit precision after blending, so the blend has to happen in the shader. For the
+	// draw adding an effect to the scene, and "16-bit color rounding", only where that's done right and affordable
+	// (EffectCompositeRoundsAfterBlend(), RoundsAfterBlend()).
+	if (gstate_c.effect16Bit != EFFECT_16BIT_OFF || (gstate_c.effect16BitComposite != EFFECT_16BIT_OFF && EffectCompositeRoundsAfterBlend()) || (gstate_c.round16Bit != EFFECT_16BIT_OFF && RoundsAfterBlend() && !BlendReplacesDst())) {
 		return REPLACE_BLEND_READ_FRAMEBUFFER;
 	}
 

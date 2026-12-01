@@ -108,6 +108,16 @@ inline bool ColorRoundingDrawsAlone() {
 	return !replaces;
 }
 
+// The draw that adds a 16-bit effect to the scene (Effect16BitForComposite) rounds after its blend only where
+// that's done right. Without framebuffer fetch the shader reads a copy of the framebuffer made before the draw,
+// so a glow built from overlapping sprites in one draw (Metal Gear Solid: Peace Walker's sun) lost all but the
+// top one, and its rectangle showed as a darker band with a line at its edge. "Exact 16-bit blending" draws
+// those a primitive at a time (ColorRoundingDrawsAlone()). Otherwise the effect's color is rounded before the
+// blend, like "16-bit color rounding" does it.
+inline bool EffectCompositeRoundsAfterBlend() {
+	return gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH) || (gstate_c.round16Bit != EFFECT_16BIT_OFF && gstate_c.round16BitExact);
+}
+
 // Called by the draw engines once they know the vertex alpha, before the draw state is applied.
 inline void UpdateColorRoundingBlend() {
 	if (gstate_c.round16Bit == EFFECT_16BIT_OFF || !RoundsAfterBlend()) {
