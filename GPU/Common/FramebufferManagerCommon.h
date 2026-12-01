@@ -344,6 +344,7 @@ struct DrawPixelsEntry {
 };
 
 struct GPUDebugBuffer;
+class VertexDecoder;
 class DrawEngineCommon;
 class PresentationCommon;
 struct OutputParams;
@@ -439,6 +440,13 @@ public:
 
 	bool BindFramebufferAsColorTexture(int stage, VirtualFramebuffer *framebuffer, int flags, int layer);
 	// A draw into the current render target samples the color of src. Feeds the effect buffer detection.
+	// Effect buffers (FramebufferEffects.cpp): the calls from the rest of the GPU code.
+	void NotifyEffectTextureBound(VirtualFramebuffer *framebuffer);
+	Draw::Framebuffer *EffectDepalTexture(const VirtualFramebuffer *framebuffer, Draw::Framebuffer *depalFBO, int depalWidth, bool celOutline);
+	// Returns whether the draw goes through the soft stencil.
+	bool NotifyEffectThroughDraw(VirtualFramebuffer *vfb, const void *verts, const void *inds, int count, const VertexDecoder *decoder, u32 vertexType, const DrawnBounds &drawnBounds);
+	bool SoftStencilChanges(bool softStencil) const;
+	void SetSoftStencil(bool softStencil);
 	void NotifyFramebufferSampled(VirtualFramebuffer *src);
 	// The framebuffer a through mode draw into dst reads, if its texture is one (the newest at that address).
 	VirtualFramebuffer *GetThroughDrawSource(u32 texAddr, const VirtualFramebuffer *dst) const;
@@ -835,6 +843,11 @@ protected:
 	int bloomHack_ = 0;
 	bool updatePostShaders_ = false;
 	static int EffectiveBloomHack();
+	void ForgetEffectFramebuffer(const VirtualFramebuffer *v);
+	void ResetEffects();
+	void UpdateEffectRenderTarget(VirtualFramebuffer *vfb);
+	Draw::Framebuffer *EffectTextureFor(VirtualFramebuffer *framebuffer, int flags);
+	void ReleaseEffectPipelines();
 
 	// Effect buffers (bloom, glow, blur) found by how they're drawn and sampled, for the Auto levels of
 	// "Lower resolution for effects". Keyed by EffectKey(), the address: games keep framebuffers of several

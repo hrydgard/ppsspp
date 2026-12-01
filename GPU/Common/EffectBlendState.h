@@ -150,3 +150,15 @@ inline u32 GetBlendFixA() {
 inline u32 GetBlendFixB() {
 	return EffectOpacityFadesFixB() ? FadeFixColor(gstate.getFixB(), gstate_c.effectOpacity, true) : gstate.getFixB();
 }
+
+// Where a texture is applied, before the effect buffer passes look at it (FramebufferManagerCommon::NotifyEffectTextureBound).
+inline void ClearEffectTextureState() {
+	if (gstate_c.effectOpacityActive) {
+		gstate_c.effectOpacityActive = false;
+		gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_SHADERBLEND);
+	}
+	if (gstate_c.effect16BitComposite != EFFECT_16BIT_OFF) {
+		gstate_c.effect16BitComposite = EFFECT_16BIT_OFF;
+		gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_FRAGMENTSHADER_STATE);
+	}
+}

@@ -433,3 +433,28 @@ Draw2DPipeline *FramebufferManagerCommon::GetEffect2DPipeline(Draw2DShader shade
 
 	return pipeline;
 }
+
+void FramebufferManagerCommon::ReleaseEffectPipelines() {
+	Draw2DPipeline **pipelines[] = {
+		&draw2DPipelineGaussianH_,
+		&draw2DPipelineGaussianV_,
+		&draw2DPipelineCopyColorBlend_,
+		&draw2DPipelineCopyColorMin_,
+		&draw2DPipelineCopyScaleRGB_,
+		&draw2DPipelineCopyScaleAlpha_,
+		&draw2DPipelineCelEdges_,
+		&draw2DPipelineCelMinH_,
+		&draw2DPipelineCelMinV_,
+		&draw2DPipelineCelMinD_,
+		&draw2DPipelineCelOutline_,
+		&draw2DPipelineCopyColorMultiply_,
+		&draw2DPipelineStencilMask_,
+		&draw2DPipelineSoftStencilRestore_,
+	};
+	for (Draw2DPipeline **pipeline : pipelines) {
+		if (*pipeline) {
+			(*pipeline)->Release();
+			*pipeline = nullptr;
+		}
+	}
+}

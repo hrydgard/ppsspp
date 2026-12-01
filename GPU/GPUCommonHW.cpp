@@ -1030,29 +1030,13 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 			return;
 		}
 		cyclesExecuted += EstimateFillCycles(prim, verts, inds, count, decoder, vertexType);
-		if (tracksEffects) {
-			gstate_c.queuedThroughDraws.Add(drawnBounds);
-			// Drawing from itself counts too (a blur in place, see NotifyThroughDrawOffset).
-			const u32 texAddr = gstate.getTextureAddress(0);
-			VirtualFramebuffer *texFb = (texAddr & 0x3FFFFFFF) == (vfb->fb_address & 0x3FFFFFFF) ? vfb : framebufferManager_->GetThroughDrawSource(texAddr, vfb);
-			float dx, dy;
-			bool nearby;
-			ThroughDrawBounds bounds;
-			if (texFb && DrawEngineCommon::GetThroughTexOffset(verts, inds, count, decoder, vertexType, &dx, &dy, &nearby, &bounds)) {
-				framebufferManager_->NotifyThroughDrawOffset(texFb, vfb, dx, dy, nearby, bounds);
-			}
-			if (texFb && framebufferManager_->DrawsThroughSoftStencil(texFb)) {
-				softStencil = true;
-			}
+		if (tracksEffects && framebufferManager_->NotifyEffectThroughDraw(vfb, verts, inds, count, decoder, vertexType, drawnBounds)) {
+			softStencil = true;
 		}
 	}
-	if (softStencil ? !framebufferManager_->SoftStencilMatches() : framebufferManager_->InSoftStencil()) {
+	if (framebufferManager_->SoftStencilChanges(softStencil)) {
 		drawEngineCommon_->Flush();
-		if (softStencil) {
-			framebufferManager_->BeginSoftStencil();
-		} else {
-			framebufferManager_->EndSoftStencil();
-		}
+		framebufferManager_->SetSoftStencil(softStencil);
 	}
 	if (tracksSelfTexture) {
 		// The bounding box test reads the first morph frame's positions, unskinned.

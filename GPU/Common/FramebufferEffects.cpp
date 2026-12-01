@@ -33,8 +33,180 @@
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
+#include "GPU/Common/VertexDecoderCommon.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/GPUState.h"
+
+// For a through mode draw, the first vertex's texture coordinates (in texels) minus its position, and whether
+// another vertex has them a pixel or two off from that (one draw taking several taps of a filter). Also the
+// bounds of the positions and texture coordinates.
+static bool GetThroughTexOffset(const void *vdata, const void *idata, int vertexCount, const VertexDecoder *dec, u32 vertType, float *dx, float *dy, bool *nearby, ThroughDrawBounds *bounds) {
+	IndexConverter conv(vertType, idata);
+	const u32 posType = vertType & GE_VTYPE_POS_MASK;
+	const u32 tcType = vertType & GE_VTYPE_TC_MASK;
+	if (vertexCount <= 0 || posType == 0 || tcType == 0) {
+		return false;
+	}
+	*nearby = false;
+	// The first few are enough to find a filter's taps.
+	for (int i = 0; i < std::min(vertexCount, 64); i++) {
+		const u8 *v = (const u8 *)vdata + dec->VertexSize() * conv(i);
+		float x, y, u, t;
+		switch (posType) {
+		case GE_VTYPE_POS_FLOAT: x = ((const float *)(v + dec->posoff))[0]; y = ((const float *)(v + dec->posoff))[1]; break;
+		case GE_VTYPE_POS_16BIT: x = ((const s16 *)(v + dec->posoff))[0]; y = ((const s16 *)(v + dec->posoff))[1]; break;
+		default: x = (v + dec->posoff)[0]; y = (v + dec->posoff)[1]; break;
+		}
+		switch (tcType) {
+		case GE_VTYPE_TC_FLOAT: u = ((const float *)(v + dec->tcoff))[0]; t = ((const float *)(v + dec->tcoff))[1]; break;
+		case GE_VTYPE_TC_16BIT: u = ((const u16 *)(v + dec->tcoff))[0]; t = ((const u16 *)(v + dec->tcoff))[1]; break;
+		default: u = (v + dec->tcoff)[0]; t = (v + dec->tcoff)[1]; break;
+		}
+		if (i == 0) {
+			*dx = u - x;
+			*dy = t - y;
+			*bounds = ThroughDrawBounds{ x, y, x, y, u, t, u, t };
+		} else {
+			const float ox = fabsf(u - x - *dx);
+			const float oy = fabsf(t - y - *dy);
+			if ((ox != 0.0f || oy != 0.0f) && ox <= 2.0f && oy <= 2.0f) {
+				*nearby = true;
+			}
+			bounds->x1 = std::min(bounds->x1, x);
+			bounds->y1 = std::min(bounds->y1, y);
+			bounds->x2 = std::max(bounds->x2, x);
+			bounds->y2 = std::max(bounds->y2, y);
+			bounds->u1 = std::min(bounds->u1, u);
+			bounds->v1 = std::min(bounds->v1, t);
+			bounds->u2 = std::max(bounds->u2, u);
+			bounds->v2 = std::max(bounds->v2, t);
+		}
+	}
+	return true;
+}
+
+// The calls from the rest of the GPU code. Each one is all an effect feature needs there.
+
+void FramebufferManagerCommon::ForgetEffectFramebuffer(const VirtualFramebuffer *v) {
+	if (v == softStencilVfb_)
+		softStencilVfb_ = nullptr;
+	if (effectSourceVfb_ == v)
+		effectSourceVfb_ = nullptr;
+	if (filterSourceVfb_ == v)
+		filterSourceVfb_ = nullptr;
+	if (celSourceVfb_ == v)
+		celSourceVfb_ = nullptr;
+	if (feedbackVfb_ == v)
+		feedbackVfb_ = nullptr;
+	if (sceneCopyOwner_ == v)
+		sceneCopyOwner_ = nullptr;
+	pendingSceneCopies_.clear();
+}
+
+void FramebufferManagerCommon::ResetEffects() {
+	softStencilVfb_ = nullptr;
+	effectBuffers_.clear();
+	effectTaps_.clear();
+	SetEffect16Bit(nullptr);
+	effectSourceVfb_ = nullptr;
+	effectSourceCopy_ = nullptr;
+	filterSourceVfb_ = nullptr;
+	filterSourceCopy_ = nullptr;
+	celSourceVfb_ = nullptr;
+	feedbackVfb_ = nullptr;
+	sceneCopyOwner_ = nullptr;
+	pendingSceneCopies_.clear();
+}
+
+void FramebufferManagerCommon::UpdateEffectRenderTarget(VirtualFramebuffer *vfb) {
+	// Found to be an effect buffer after it was created, or found not to be one after all (it got displayed).
+	// Its contents are copied over at the new size.
+	if (useBufferedRendering_ && BloomHackRendersEffectsAt1x(bloomHack_) && (vfb->renderScaleFactor != 1 || vfb->effectAt1x) && vfb->effectAt1x != IsEffectBuffer(vfb)) {
+		ResizeFramebufFBO(vfb, vfb->bufferWidth, vfb->bufferHeight, true);
+		gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_FRAMEBUFFER_DIM);
+	}
+	SetEffect16Bit(vfb);
+}
+
+Draw::Framebuffer *FramebufferManagerCommon::EffectTextureFor(VirtualFramebuffer *framebuffer, int flags) {
+	SaveSceneCopies(framebuffer);
+	Draw::Framebuffer *fbo = RestoredSceneCopy(framebuffer);
+	if (fbo != framebuffer->fbo) {
+		return fbo;
+	}
+	// At most one of these applies: one draws from an effect buffer at 1x, the other into one.
+	if ((flags & BINDFBCOLOR_EFFECT_SOURCE) && DrawsCelOutline(framebuffer)) {
+		if (Draw::Framebuffer *white = DrawCelOutline(framebuffer, framebuffer->fbo)) {
+			fbo = white;
+		}
+	} else if (flags & BINDFBCOLOR_EFFECT_SOURCE) {
+		fbo = SmoothEffectComposite(framebuffer);
+	}
+	if (fbo == framebuffer->fbo) {
+		fbo = FilterSourceAt1x(framebuffer);
+	}
+	if (fbo == framebuffer->fbo && IsFeedbackSource(framebuffer, currentRenderVfb_)) {
+		fbo = SoftFeedback(framebuffer);
+		gstate_c.feedbackAlpha = FeedbackAlpha();
+	} else if (fbo == framebuffer->fbo && IsRamGlowSource(framebuffer)) {
+		fbo = SoftFeedback(framebuffer);
+	}
+	return fbo;
+}
+
+void FramebufferManagerCommon::NotifyEffectTextureBound(VirtualFramebuffer *framebuffer) {
+	NotifyFramebufferSampled(framebuffer);
+	const u8 effect16Bit = Effect16BitForComposite(framebuffer);
+	if (effect16Bit != EFFECT_16BIT_OFF) {
+		gstate_c.effect16BitComposite = effect16Bit;
+		gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_FRAGMENTSHADER_STATE);
+	}
+	if (g_Config.iEffectsOpacity < 100 && DrawsEffectOverScene(framebuffer)) {
+		gstate_c.effectOpacityActive = true;
+		gstate_c.effectOpacity = std::max(g_Config.iEffectsOpacity, 0) / 100.0f;
+		gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_SHADERBLEND);
+	}
+}
+
+Draw::Framebuffer *FramebufferManagerCommon::EffectDepalTexture(const VirtualFramebuffer *framebuffer, Draw::Framebuffer *depalFBO, int depalWidth, bool celOutline) {
+	if (celOutline) {
+		if (Draw::Framebuffer *white = DrawCelOutline(framebuffer, depalFBO)) {
+			return white;
+		}
+		return depalFBO;
+	}
+	Draw::Framebuffer *smoothed = SmoothEffectTexture(depalFBO, depalWidth, framebuffer->renderHeight, EffectCompositeIsMasked());
+	return smoothed ? smoothed : depalFBO;
+}
+
+bool FramebufferManagerCommon::NotifyEffectThroughDraw(VirtualFramebuffer *vfb, const void *verts, const void *inds, int count, const VertexDecoder *decoder, u32 vertexType, const DrawnBounds &drawnBounds) {
+	gstate_c.queuedThroughDraws.Add(drawnBounds);
+	// Drawing from itself counts too (a blur in place, see NotifyThroughDrawOffset).
+	const u32 texAddr = gstate.getTextureAddress(0);
+	VirtualFramebuffer *texFb = (texAddr & 0x3FFFFFFF) == (vfb->fb_address & 0x3FFFFFFF) ? vfb : GetThroughDrawSource(texAddr, vfb);
+	if (!texFb) {
+		return false;
+	}
+	float dx, dy;
+	bool nearby;
+	ThroughDrawBounds bounds;
+	if (GetThroughTexOffset(verts, inds, count, decoder, vertexType, &dx, &dy, &nearby, &bounds)) {
+		NotifyThroughDrawOffset(texFb, vfb, dx, dy, nearby, bounds);
+	}
+	return DrawsThroughSoftStencil(texFb);
+}
+
+bool FramebufferManagerCommon::SoftStencilChanges(bool softStencil) const {
+	return softStencil ? !SoftStencilMatches() : InSoftStencil();
+}
+
+void FramebufferManagerCommon::SetSoftStencil(bool softStencil) {
+	if (softStencil) {
+		BeginSoftStencil();
+	} else {
+		EndSoftStencil();
+	}
+}
 
 u64 FramebufferManagerCommon::EffectKey(const VirtualFramebuffer *vfb) {
 	return ((u64)vfb->fb_address << 32) | (u64)vfb->fb_format;

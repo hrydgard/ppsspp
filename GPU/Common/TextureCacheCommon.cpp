@@ -622,14 +622,7 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 	// Should probably revisit how this works..
 	gstate_c.SetNeedShaderTexclamp(false);
 	gstate_c.skipDrawReason &= ~SKIPDRAW_BAD_FB_TEXTURE;
-	if (gstate_c.effectOpacityActive) {
-		gstate_c.effectOpacityActive = false;
-		gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_SHADERBLEND);
-	}
-	if (gstate_c.effect16BitComposite != EFFECT_16BIT_OFF) {
-		gstate_c.effect16BitComposite = EFFECT_16BIT_OFF;
-		gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_FRAGMENTSHADER_STATE);
-	}
+	ClearEffectTextureState();
 
 	if (entryIter != cache_.Map().end()) {
 		TexCacheEntry *entry = entryIter->second.get();
@@ -916,17 +909,7 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 		if (framebuffer) {
 			// Not for the debugger's looks at the texture.
 			if (doBind && channel == RASTER_COLOR) {
-				framebufferManager_->NotifyFramebufferSampled(framebuffer);
-				const u8 effect16Bit = framebufferManager_->Effect16BitForComposite(framebuffer);
-				if (effect16Bit != EFFECT_16BIT_OFF) {
-					gstate_c.effect16BitComposite = effect16Bit;
-					gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_FRAGMENTSHADER_STATE);
-				}
-				if (g_Config.iEffectsOpacity < 100 && framebufferManager_->DrawsEffectOverScene(framebuffer)) {
-					gstate_c.effectOpacityActive = true;
-					gstate_c.effectOpacity = std::max(g_Config.iEffectsOpacity, 0) / 100.0f;
-					gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_SHADERBLEND);
-				}
+				framebufferManager_->NotifyEffectTextureBound(framebuffer);
 			}
 			// ApplyTextureFramebuffer is responsible for setting SetTextureFullAlpha.
 			if (doBind) {
@@ -2754,17 +2737,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 		gstate_c.curTextureWidth = clut8From16 ? texWidth * 2 : texWidth;
 		gstate_c.Dirty(DIRTY_UVSCALEOFFSET);
 
-		Draw::Framebuffer *depalOut = depalFBO;
-		if (celOutline) {
-			if (Draw::Framebuffer *white = framebufferManager_->DrawCelOutline(framebuffer, depalFBO)) {
-				depalOut = white;
-			}
-		} else if (smoothEffect) {
-			Draw::Framebuffer *smoothed = framebufferManager_->SmoothEffectTexture(depalFBO, depalWidth, framebuffer->renderHeight, FramebufferManagerCommon::EffectCompositeIsMasked());
-			if (smoothed) {
-				depalOut = smoothed;
-			}
-		}
+		Draw::Framebuffer *depalOut = (celOutline || smoothEffect) ? framebufferManager_->EffectDepalTexture(framebuffer, depalFBO, depalWidth, celOutline) : depalFBO;
 
 		draw_->BindTexture(0, nullptr);
 		framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");

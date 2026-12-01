@@ -696,13 +696,7 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 		NotifyRenderFramebufferUpdated(vfb);
 	}
 
-	// Found to be an effect buffer after it was created, or found not to be one after all (it got displayed).
-	// Its contents are copied over at the new size.
-	if (useBufferedRendering_ && BloomHackRendersEffectsAt1x(bloomHack_) && (vfb->renderScaleFactor != 1 || vfb->effectAt1x) && vfb->effectAt1x != IsEffectBuffer(vfb)) {
-		ResizeFramebufFBO(vfb, vfb->bufferWidth, vfb->bufferHeight, true);
-		gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_FRAMEBUFFER_DIM);
-	}
-	SetEffect16Bit(vfb);
+	UpdateEffectRenderTarget(vfb);
 
 	vfb->colorBindSeq = GetBindSeqCount();
 
@@ -1097,9 +1091,6 @@ Draw2DPipeline *FramebufferManagerCommon::GetReinterpretPipeline(GEBufferFormat 
 }
 
 void FramebufferManagerCommon::DestroyFramebuf(VirtualFramebuffer *v) {
-	if (v == softStencilVfb_) {
-		softStencilVfb_ = nullptr;
-	}
 	// Notify the texture cache of both the color and depth buffers.
 	textureCache_->NotifyFramebuffer(v, NOTIFY_FB_DESTROYED);
 	if (v->fbo) {
@@ -1111,17 +1102,7 @@ void FramebufferManagerCommon::DestroyFramebuf(VirtualFramebuffer *v) {
 	DiscardFramebufferCopy();
 	if (currentRenderVfb_ == v)
 		currentRenderVfb_ = nullptr;
-	if (effectSourceVfb_ == v)
-		effectSourceVfb_ = nullptr;
-	if (filterSourceVfb_ == v)
-		filterSourceVfb_ = nullptr;
-	if (celSourceVfb_ == v)
-		celSourceVfb_ = nullptr;
-	if (feedbackVfb_ == v)
-		feedbackVfb_ = nullptr;
-	if (sceneCopyOwner_ == v)
-		sceneCopyOwner_ = nullptr;
-	pendingSceneCopies_.clear();
+	ForgetEffectFramebuffer(v);
 	if (displayFramebuf_ == v)
 		displayFramebuf_ = nullptr;
 	if (prevDisplayFramebuf_ == v)
@@ -1655,30 +1636,7 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 		}
 		return true;
 	} else if (framebuffer != currentRenderVfb_ || (flags & BINDFBCOLOR_FORCE_SELF) != 0) {
-		Draw::Framebuffer *fbo = framebuffer->fbo;
-		if (framebuffer != currentRenderVfb_) {
-			SaveSceneCopies(framebuffer);
-			fbo = RestoredSceneCopy(framebuffer);
-		}
-		if (framebuffer != currentRenderVfb_ && fbo == framebuffer->fbo) {
-			// At most one of these applies: one draws from an effect buffer at 1x, the other into one.
-			if ((flags & BINDFBCOLOR_EFFECT_SOURCE) && DrawsCelOutline(framebuffer)) {
-				if (Draw::Framebuffer *white = DrawCelOutline(framebuffer, framebuffer->fbo)) {
-					fbo = white;
-				}
-			} else if (flags & BINDFBCOLOR_EFFECT_SOURCE) {
-				fbo = SmoothEffectComposite(framebuffer);
-			}
-			if (fbo == framebuffer->fbo) {
-				fbo = FilterSourceAt1x(framebuffer);
-			}
-			if (fbo == framebuffer->fbo && IsFeedbackSource(framebuffer, currentRenderVfb_)) {
-				fbo = SoftFeedback(framebuffer);
-				gstate_c.feedbackAlpha = FeedbackAlpha();
-			} else if (fbo == framebuffer->fbo && IsRamGlowSource(framebuffer)) {
-				fbo = SoftFeedback(framebuffer);
-			}
-		}
+		Draw::Framebuffer *fbo = framebuffer != currentRenderVfb_ ? EffectTextureFor(framebuffer, flags) : framebuffer->fbo;
 		draw_->BindFramebufferAsTexture(fbo, stage, Draw::Aspect::COLOR_BIT, layer);
 		return true;
 	} else {
@@ -3388,20 +3346,9 @@ void FramebufferManagerCommon::NotifyConfigChanged() {
 }
 
 void FramebufferManagerCommon::DestroyAllFBOs() {
-	softStencilVfb_ = nullptr;
 	DiscardFramebufferCopy();
 	currentRenderVfb_ = nullptr;
-	effectBuffers_.clear();
-	effectTaps_.clear();
-	SetEffect16Bit(nullptr);
-	effectSourceVfb_ = nullptr;
-	effectSourceCopy_ = nullptr;
-	filterSourceVfb_ = nullptr;
-	filterSourceCopy_ = nullptr;
-	celSourceVfb_ = nullptr;
-	feedbackVfb_ = nullptr;
-	sceneCopyOwner_ = nullptr;
-	pendingSceneCopies_.clear();
+	ResetEffects();
 	// Or a new framebuffer at the same address would skip its depth shift.
 	depthShiftedFor_ = 0;
 	lastRenderAddress_ = 0;
@@ -4110,20 +4057,7 @@ void FramebufferManagerCommon::ReleasePipelines() {
 	DoRelease(draw2DPipelineEncodeDepth_);
 	DoRelease(draw2DPipeline565ToDepth_);
 	DoRelease(draw2DPipeline565ToDepthDeswizzle_);
-	DoRelease(draw2DPipelineGaussianH_);
-	DoRelease(draw2DPipelineGaussianV_);
-	DoRelease(draw2DPipelineCopyColorBlend_);
-	DoRelease(draw2DPipelineCopyColorMin_);
-	DoRelease(draw2DPipelineCopyScaleRGB_);
-	DoRelease(draw2DPipelineCopyScaleAlpha_);
-	DoRelease(draw2DPipelineCelEdges_);
-	DoRelease(draw2DPipelineCelMinH_);
-	DoRelease(draw2DPipelineCelMinV_);
-	DoRelease(draw2DPipelineCelMinD_);
-	DoRelease(draw2DPipelineCelOutline_);
-	DoRelease(draw2DPipelineCopyColorMultiply_);
-	DoRelease(draw2DPipelineStencilMask_);
-	DoRelease(draw2DPipelineSoftStencilRestore_);
+	ReleaseEffectPipelines();
 }
 
 void FramebufferManagerCommon::DeviceLost() {
