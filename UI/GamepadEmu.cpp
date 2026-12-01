@@ -849,6 +849,10 @@ void InitPadLayout(TouchControlConfig *config, DeviceOrientation orientation, fl
 	const float screenBottom = portrait ? (yres - yres * 0.13f) : yres;
 
 	auto initTouchPos = [=](ConfigTouchPos *touch, float x, float y, float extraScale = 1.0f) {
+		// Before the first layout the screen size can still be zero; placing a
+		// button then would store inf/NaN for good. Wait for a real size.
+		if (xres <= 0.0f || yres <= 0.0f)
+			return;
 		if (touch->x == -1.0f || touch->y == -1.0f) {
 			touch->x = x / xres;
 			touch->y = std::max(y, 20.0f * globalScale) / yres;
