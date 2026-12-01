@@ -715,7 +715,9 @@ std::vector<Path> GameBrowser::GetPinnedPaths() const {
 		if (paths[i] == currentPath) {
 			continue;
 		}
-		if (startsWith(paths[i], currentPath)) {
+		// Only if the rest starts a new path component: C:\Games2 isn't inside C:\Games.
+		const bool endsInSep = !currentPath.empty() && sepChars.find(currentPath.back()) != std::string::npos;
+		if (startsWith(paths[i], currentPath) && (endsInSep || sepChars.find(paths[i][currentPath.size()]) != std::string::npos)) {
 			std::string descendant = paths[i].substr(currentPath.size());
 			// If there's only one separator (or none), its a direct child.
 			if (descendant.find_last_of(sepChars) == descendant.find_first_of(sepChars)) {

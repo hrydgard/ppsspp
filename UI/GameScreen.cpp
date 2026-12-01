@@ -349,14 +349,14 @@ void GameScreen::CreateContentViews(UI::ViewGroup *parent) {
 		mainGameInfo = new LinearLayout(ORIENT_VERTICAL);
 		leftColumn->Add(new Spacer(8.0f));
 		if (fileTypeHasIcon && !(info_->icon.dataLoaded && info_->icon.data.empty())) {
-			leftColumn->Add(new GameImageView(gamePath_, GameInfoFlags::ICON, 2.0f, new LinearLayoutParams(144 * 2, 80 * 2, UI::Margins(0))));
+			leftColumn->Add(new GameImageView(gamePath_, GameInfoFlags::ICON, new LinearLayoutParams(144 * 2, 80 * 2, UI::Margins(0))));
 		}
 		leftColumn->Add(mainGameInfo);
 	} else {
 		mainGameInfo = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(1.0f));
 		ViewGroup *badgeHolder = new LinearLayout(ORIENT_HORIZONTAL);
 		if (fileTypeHasIcon && !(info_->icon.dataLoaded && info_->icon.data.empty())) {
-			badgeHolder->Add(new GameImageView(gamePath_, GameInfoFlags::ICON, 2.0f, new LinearLayoutParams(144 * 2, 80 * 2, UI::Margins(0))));
+			badgeHolder->Add(new GameImageView(gamePath_, GameInfoFlags::ICON, new LinearLayoutParams(144 * 2, 80 * 2, UI::Margins(0))));
 		}
 		badgeHolder->Add(mainGameInfo);
 		leftColumn->Add(badgeHolder);
@@ -588,7 +588,7 @@ void GameScreen::CreateContentViews(UI::ViewGroup *parent) {
 		}
 	}
 
-	infoLayout->Add(new GameImageView(gamePath_, GameInfoFlags::PIC0, 2.0f, new LinearLayoutParams(UI::Margins(0))));
+	infoLayout->Add(new GameImageView(gamePath_, GameInfoFlags::PIC0, new LinearLayoutParams(UI::Margins(0))));
 
 	if (GamePacker::IsBusy()) {
 		leftColumn->Add(new Spacer(PACK_BAR_HEIGHT));
