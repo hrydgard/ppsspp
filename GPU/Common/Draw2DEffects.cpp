@@ -33,6 +33,15 @@ static const SamplerDef samplers[1] = {
 	{ 0, "tex", SamplerFlags::ARRAY_ON_VULKAN },
 };
 
+// For samples in a loop whose count depends on a uniform, or under a condition: D3D11's compiler refuses the
+// implicit level of detail (gradients) there. The effect buffers have no mipmaps, so it's level 0 anyway.
+static ShaderWriter &SampleLevel0(ShaderWriter &writer, const char *texName, const char *uv) {
+	if (writer.Lang().shaderLanguage == HLSL_D3D11) {
+		return writer.F("%s.SampleLevel(%sSamp, %s, 0.0)", texName, texName, uv);
+	}
+	return writer.SampleTexture2D(texName, uv);
+}
+
 // Nine taps 0.75 sigma apart, which reach 3 sigma. The weights are exp(-x*x/2) at those offsets, normalized.
 static void GenerateDraw2DGaussianFs(ShaderWriter &writer, bool vertical) {
 	static const float weights[5] = { 0.29937f, 0.22596f, 0.09720f, 0.02383f, 0.00332f };
@@ -200,7 +209,8 @@ static void WriteCelMin(ShaderWriter &writer, const char *step) {
 	writer.C("  for (int i = 0; i < 129; i++) {\n");
 	writer.C("    float o = float(i) - r;\n");
 	writer.C("    if (o > r) { break; }\n");
-	writer.C("    vec4 c = ").SampleTexture2D("tex", "v_texcoord.xy + stepUV * o").C(";\n");
+	writer.C("    vec4 c = ");
+	SampleLevel0(writer, "tex", "v_texcoord.xy + stepUV * o").C(";\n");
 	writer.C("    fmin = min(fmin, (floor(c.r * 255.0 + 0.5) * 256.0 + floor(c.g * 255.0 + 0.5)) / 65535.0);\n");
 	writer.C("    gmin = min(gmin, c.b);\n");
 	writer.C("  }\n");
@@ -238,8 +248,8 @@ Draw2DPipelineInfo GenerateDraw2DCelOutlineFs(ShaderWriter &writer) {
 	WriteCelMin(writer, celSteps[3]);
 	writer.C("  float d = ").SampleTexture2D("tex1", "v_texcoord.xy").C(".x;\n");
 	writer.C("  if (scaleFactor > 0.0) { d = 1.0 - d; }\n");
-	writer.C("  float line = d > fmin + 0.0005 ? gmin * gmin * gmin : 1.0;\n");
-	writer.C("  vec4 outColor = vec4(line, line, line, 1.0);\n");
+	writer.C("  float outline = d > fmin + 0.0005 ? gmin * gmin * gmin : 1.0;\n");
+	writer.C("  vec4 outColor = vec4(outline, outline, outline, 1.0);\n");
 	writer.EndFSMain("outColor");
 	return Draw2DPipelineInfo{ "draw2d_cel_outline", RASTER_COLOR, RASTER_COLOR, celSamplers };
 }
@@ -292,10 +302,14 @@ Draw2DPipelineInfo GenerateDraw2DStencilMaskFs(ShaderWriter &writer) {
 	writer.C("  float bend = 0.0;\n");
 	writer.C("  for (int i = 0; i < 4; i++) {\n");
 	writer.C("    vec2 o = (i == 0 ? vec2(1.0, 0.0) : i == 1 ? vec2(-1.0, 0.0) : i == 2 ? vec2(0.0, 1.0) : vec2(0.0, -1.0)) * px;\n");
-	writer.C("    if (stencilPass(").SampleTexture2D("tex", "v_texcoord.xy + o").C(".a, param) != v) {\n");
-	writer.C("      float dq = ").SampleTexture2D("tex1", "v_texcoord.xy + o").C(".x;\n");
-	writer.C("      float dq2 = ").SampleTexture2D("tex1", "v_texcoord.xy + 2.0 * o").C(".x;\n");
-	writer.C("      float dm = ").SampleTexture2D("tex1", "v_texcoord.xy - o").C(".x;\n");
+	writer.C("    if (stencilPass(");
+	SampleLevel0(writer, "tex", "v_texcoord.xy + o").C(".a, param) != v) {\n");
+	writer.C("      float dq = ");
+	SampleLevel0(writer, "tex1", "v_texcoord.xy + o").C(".x;\n");
+	writer.C("      float dq2 = ");
+	SampleLevel0(writer, "tex1", "v_texcoord.xy + 2.0 * o").C(".x;\n");
+	writer.C("      float dm = ");
+	SampleLevel0(writer, "tex1", "v_texcoord.xy - o").C(".x;\n");
 	writer.C("      bend = max(bend, max(abs(dq + dm - 2.0 * d), abs(dq2 + d - 2.0 * dq)));\n");
 	writer.C("    }\n");
 	writer.C("  }\n");
