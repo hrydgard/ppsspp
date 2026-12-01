@@ -900,8 +900,8 @@ Draw::Framebuffer *FramebufferManagerCommon::RestoredSceneCopy(VirtualFramebuffe
 }
 
 // The previous frame, blended over this one: what's displayed, drawn in 2D with alpha blending into another
-// framebuffer of the same size. A game can do that to leave trails (motion blur) behind moving things: NPUH10024
-// draws the previous frame twice at 25-31%, a few pixels off and slightly zoomed. On
+// framebuffer of the same size. A game can do that to leave trails (motion blur) behind moving things: Armored
+// Core: Last Raven Portable draws the previous frame twice at 25-31%, a few pixels off and slightly zoomed. On
 // the PSP the copies are as soft as its pixels, so that's a smear; at a higher resolution they're sharp, so
 // everything moving left a stack of sharp edges behind.
 bool FramebufferManagerCommon::IsFeedbackSource(const VirtualFramebuffer *src, const VirtualFramebuffer *dst) const {
