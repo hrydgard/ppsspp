@@ -10,6 +10,7 @@
 #include "GPU/ge_constants.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUState.h"
+#include "GPU/Common/EffectBlendState.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Common/ShaderId.h"
 #include "GPU/Common/ShaderUniforms.h"

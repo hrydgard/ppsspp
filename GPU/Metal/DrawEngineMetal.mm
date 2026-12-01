@@ -27,6 +27,7 @@
 #include "GPU/GPUState.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/ge_constants.h"
+#include "GPU/Common/EffectBlendState.h"
 #include "GPU/Common/SoftwareTransformCommon.h"
 #include "GPU/Common/VertexDecoderCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"

@@ -26,6 +26,7 @@
 #include "Core/Compatibility.h"
 #include "Core/Config.h"
 #include "Core/System.h"
+#include "GPU/Common/EffectBlendState.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Common/ShaderId.h"
 #include "GPU/Common/ShaderUniforms.h"

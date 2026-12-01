@@ -37,6 +37,7 @@
 #include "Core/System.h"
 #include "Core/HW/Display.h"
 #include "GPU/Common/DrawEngineCommon.h"
+#include "GPU/Common/EffectBlendState.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/Common/TextureDecoder.h"

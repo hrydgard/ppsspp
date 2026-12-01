@@ -10,6 +10,7 @@
 #include "Core/Util/PPGeDraw.h"
 
 #include "GPU/GPUCommonHW.h"
+#include "GPU/Common/EffectBlendState.h"
 #include "GPU/Common/SplineCommon.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"

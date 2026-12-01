@@ -249,6 +249,9 @@
     <ClInclude Include="Common\Draw2D.h">
       <Filter>Common</Filter>
     </ClInclude>
+    <ClInclude Include="Common\EffectBlendState.h">
+      <Filter>Common</Filter>
+    </ClInclude>
     <ClInclude Include="Common\TextureShaderCommon.h">
       <Filter>Common</Filter>
     </ClInclude>
@@ -485,6 +488,9 @@
     <ClCompile Include="Common\FramebufferManagerCommon.cpp">
       <Filter>Common</Filter>
     </ClCompile>
+    <ClCompile Include="Common\FramebufferEffects.cpp">
+      <Filter>Common</Filter>
+    </ClCompile>
     <ClCompile Include="GeConstants.cpp">
       <Filter>Common</Filter>
     </ClCompile>
@@ -507,6 +513,9 @@
       <Filter>Software</Filter>
     </ClCompile>
     <ClCompile Include="Common\Draw2D.cpp">
+      <Filter>Common</Filter>
+    </ClCompile>
+    <ClCompile Include="Common\Draw2DEffects.cpp">
       <Filter>Common</Filter>
     </ClCompile>
     <ClCompile Include="Common\TextureShaderCommon.cpp">

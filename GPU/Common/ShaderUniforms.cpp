@@ -12,6 +12,7 @@
 #include "Common/VR/PPSSPPVR.h"
 #include "Core/Config.h"
 #include "GPU/GPUState.h"
+#include "GPU/Common/EffectBlendState.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "GPU/Common/TransformCommon.h"
