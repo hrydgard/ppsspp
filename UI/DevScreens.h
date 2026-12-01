@@ -151,6 +151,7 @@ private:
 
 	std::vector<std::string> files_;
 	std::shared_ptr<http::Request> listing_;
+	bool listingHandled_ = false;
 	std::shared_ptr<http::Request> dumpDownload_;
 };
 

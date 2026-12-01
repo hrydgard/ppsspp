@@ -134,7 +134,7 @@ static void BuildChatSettingsPage(SettingsPage *page) {
 			return parent->Add(new PopupTextInputChoice(host->PageRequesterToken(), &g_Config.sQuickChat[i], ApplySafeSubstitutions(T(I18NCat::NETWORKING, "Quick chat %1"), i + 1), "", 32, host->PageScreenManager()));
 		}).EnabledFunc([] {
 			return g_Config.bEnableQuickChat && g_Config.bEnableNetworkChat;
-		});
+		}).SearchLabel(ApplySafeSubstitutions(T(I18NCat::NETWORKING, "Quick chat %1"), i + 1));
 	}
 }
 
@@ -200,7 +200,7 @@ void BuildNetworkingSettings(SettingsPage *page) {
 				host->PageScreenManager()->push(new AdhocServerInfoScreen(serverEntry));
 			});
 			return status;
-		});
+		}).SearchLabel(ApplySafeSubstitutions(T(I18NCat::NETWORKING, "Server status: %1"), serverEntry.name));
 	}
 
 	page->Setting(&g_Config.iAdhocServerRelayMode).EnabledFunc([] {

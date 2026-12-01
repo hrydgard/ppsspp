@@ -43,7 +43,7 @@ public:
 		using namespace CustomKeyData;
 
 		ScrollView *scroll = new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f));
-		LinearLayout *items = new LinearLayoutList(ORIENT_VERTICAL);
+		ChoiceGroup *items = new ChoiceGroup();
 
 		for (int i = 0; i < ARRAY_SIZE(customKeyShapes); ++i) {
 			Choice *c = items->Add(new Choice(ImageID(customKeyShapes[i].l), 0.6f, customKeyShapes[i].r*PI/180, customKeyShapes[i].f));
@@ -72,7 +72,7 @@ public:
 		using namespace CustomKeyData;
 
 		ScrollView *scroll = new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f));
-		LinearLayout *items = new LinearLayoutList(ORIENT_VERTICAL);
+		ChoiceGroup *items = new ChoiceGroup();
 
 		for (int i = 0; i < ARRAY_SIZE(customKeyImages); ++i) {
 			Choice *c = items->Add(new Choice(ImageID(customKeyImages[i].i), 1.0f, customKeyImages[i].r*PI/180));

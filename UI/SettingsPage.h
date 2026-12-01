@@ -166,6 +166,8 @@ struct SettingItem {
 	bool opensScreen = false;
 	// Choice made by SettingsPage::RestoreDefaults.
 	bool restoresDefaults = false;
+	// What a search result shows, for a Custom whose text has a placeholder its view fills in.
+	std::string searchLabel;
 
 	SettingItem &Enabled(bool *ptr) { enabledPtr = ptr; return *this; }
 	SettingItem &Disabled(bool *ptr) { disabledPtr = ptr; return *this; }
@@ -179,6 +181,7 @@ struct SettingItem {
 	SettingItem &Setup(std::function<void(UI::View *)> func) { setup = std::move(func); return *this; }
 	SettingItem &Hint(SettingText text) { hint = text; return *this; }
 	SettingItem &OpensScreen() { opensScreen = true; return *this; }
+	SettingItem &SearchLabel(std::string_view label) { searchLabel = label; return *this; }
 	SettingItem &Default(int value) { defaultValue = value; hasDefault = true; return *this; }
 	SettingItem &Step(int value) { step = value; return *this; }
 	SettingItem &Format(std::string_view fmt) { format = fmt; return *this; }

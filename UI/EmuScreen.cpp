@@ -838,6 +838,8 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 			if (g_Config.bEnableNetworkChat && !g_Config.bShowImDebugger) {
 				UI::EventParams e{};
 				g_controlMapper.ForceReleaseVKey(VIRTKEY_OPENCHAT);
+				// The key press that opens the chat also arrives as a character, right after.
+				ignoreCharsUntil_ = time_now_d() + 0.2;
 				OpenChat(true);
 			}
 		}
@@ -1205,6 +1207,10 @@ bool EmuScreen::key(const KeyInput &key) {
 		}
 		return true;
 	}
+	// Don't type the chat hotkey into the chat it just opened.
+	if ((key.flags & KeyInputFlags::CHAR) && time_now_d() < ignoreCharsUntil_) {
+		return true;
+	}
 	bool retval = UIScreen::key(key);
 
 	if (!retval && (key.flags & KeyInputFlags::DOWN) != 0 && UI::IsEscapeKey(key)) {
@@ -1451,6 +1457,13 @@ void EmuScreen::OnDevTools(UI::EventParams &params) {
 }
 
 void EmuScreen::OpenChat(bool focus) {
+	if (!chatMenu_ && g_Config.bEnableNetworkChat) {
+		// Opened in update(), once the views have been recreated with one.
+		RecreateViews();
+		openChatAfterCreate_ = true;
+		openChatFocus_ = focus;
+		return;
+	}
 	if (chatButton_ != nullptr && chatButton_->GetVisibility() == UI::V_VISIBLE) {
 		chatButton_->SetVisibility(UI::V_GONE);
 	}
@@ -1516,6 +1529,12 @@ void EmuScreen::update() {
 
 	// This is where views are recreated.
 	UIScreen::update();
+
+	// Chat was asked for before its menu existed (chat enabled with the game already running).
+	if (openChatAfterCreate_ && chatMenu_) {
+		openChatAfterCreate_ = false;
+		OpenChat(openChatFocus_);
+	}
 
 	if (releaseMapperInput_) {
 		// Otherwise a stick let go inside the chat would stay pushed for the game.
