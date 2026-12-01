@@ -156,6 +156,9 @@ void GameSettingsScreen::CreateTabs() {
 			};
 		}
 		AddSettingsTab(def.tag, T(I18NCat::MAINSETTINGS, def.title), def.icon ? ImageID(def.icon) : ImageID::invalid(), def.cat, build, def.helpTag);
+		if (def.buildWithState == &BuildSystemSettings) {
+			AddSettingsTabGap();
+		}
 	}
 }
 
