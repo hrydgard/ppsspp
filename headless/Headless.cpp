@@ -65,6 +65,7 @@
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/CoreTiming.h"
 #include "Core/EmuThread.h"
+#include "Core/FrameTiming.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/__sceAudio.h"
 #include "Core/HLE/sceCtrl.h"
@@ -933,6 +934,8 @@ static bool RunAutoTest(GraphicsContext *graphicsContext, CoreParameter &corePar
 				EndDrawFrame(draw);
 				draw->BeginFrame(Draw::DebugFlags::NONE);
 			}
+			// The frame throttle's wait, which DoFrameTiming defers to after the submit, as NativeFrame does.
+			g_frameTiming.PostSubmit();
 			if (gpu) {
 				gpu->BeginHostFrame(g_Config.GetDisplayLayoutConfig(DeviceOrientation::Landscape));
 			}
