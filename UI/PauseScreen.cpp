@@ -731,8 +731,8 @@ void GamePauseScreen::CreateViews() {
 		root_->Add(buttonColumnScroll);
 	}
 
-	LinearLayout *rightColumnItems = new ChoiceGroupList();
-	rightColumnItems->SetPadding(Margins(0, 0, 12, 12));
+	ChoiceGroupList *rightColumnItems = new ChoiceGroupList();
+	rightColumnItems->SetPadding(Margins(portrait ? 12 : 0, 0, 12, 12));
 	rightColumnItems->SetSpacing(12.0f);
 
 	buttonColumn->Add(rightColumnItems);
