@@ -136,8 +136,7 @@ static const JitLookup jitLookup[] = {
 	{&VertexDecoder::Step_TcFloat, &VertexDecoderJitCache::Jit_TcFloat},
 
 	{&VertexDecoder::Step_TcU16ThroughToFloat, &VertexDecoderJitCache::Jit_TcU16ThroughToFloat},
-	// Not Jit_TcFloatThrough: it doesn't record the texture coordinate bounds (gstate_c.vertBounds) like
-	// Step_TcFloatThrough, which effect detection and the framebuffer texture copies rely on.
+	{&VertexDecoder::Step_TcFloatThrough, &VertexDecoderJitCache::Jit_TcFloatThrough},
 
 	{&VertexDecoder::Step_TcU8Prescale, &VertexDecoderJitCache::Jit_TcU8Prescale},
 	{&VertexDecoder::Step_TcU16Prescale, &VertexDecoderJitCache::Jit_TcU16Prescale},
@@ -527,11 +526,47 @@ void VertexDecoderJitCache::Jit_TcU16ThroughToFloat() {
 }
 
 void VertexDecoderJitCache::Jit_TcFloatThrough() {
-	// Just copy 64 bits.  Might be nice if we could detect misaligned load perf.
-	LW(tempReg1, srcReg, dec_->tcoff);
-	LW(tempReg2, srcReg, dec_->tcoff + 4);
-	SW(tempReg1, dstReg, dec_->decFmt.uvoff);
-	SW(tempReg2, dstReg, dec_->decFmt.uvoff + 4);
+	FL(32, fpSrc[0], srcReg, dec_->tcoff);
+	FL(32, fpSrc[1], srcReg, dec_->tcoff + 4);
+	FS(32, fpSrc[0], dstReg, dec_->decFmt.uvoff);
+	FS(32, fpSrc[1], dstReg, dec_->decFmt.uvoff + 4);
+
+	// Bounds like Step_TcFloatThrough: truncated, below 0 and NaN as 0, kept as u16.
+	auto toBound = [&](RiscVReg r, RiscVReg f) {
+		FCVT(FConv::W, FConv::S, r, f, Round::TOZERO);
+		// FCVT gives 0x7FFFFFFF for NaN, so keep r only when it's above 0 and f isn't NaN.
+		FEQ(32, scratchReg, f, f);
+		SLT(tempReg3, R_ZERO, r);
+		AND(scratchReg, scratchReg, tempReg3);
+		NEG(scratchReg, scratchReg);
+		AND(r, r, scratchReg);
+		if (cpu_info.RiscV_Zbb) {
+			ZEXT_H(r, r);
+		} else {
+			SLLIW(r, r, 16);
+			SRLIW(r, r, 16);
+		}
+	};
+	toBound(tempReg1, fpSrc[0]);
+	toBound(tempReg2, fpSrc[1]);
+
+	if (cpu_info.RiscV_Zbb) {
+		MINU(boundsMinUReg, boundsMinUReg, tempReg1);
+		MAXU(boundsMaxUReg, boundsMaxUReg, tempReg1);
+		MINU(boundsMinVReg, boundsMinVReg, tempReg2);
+		MAXU(boundsMaxVReg, boundsMaxVReg, tempReg2);
+	} else {
+		auto updateSide = [&](RiscVReg src, bool greater, RiscVReg dst) {
+			FixupBranch skip = greater ? BGEU(dst, src) : BGEU(src, dst);
+			MV(dst, src);
+			SetJumpTarget(skip);
+		};
+
+		updateSide(tempReg1, false, boundsMinUReg);
+		updateSide(tempReg1, true, boundsMaxUReg);
+		updateSide(tempReg2, false, boundsMinVReg);
+		updateSide(tempReg2, true, boundsMaxVReg);
+	}
 }
 
 void VertexDecoderJitCache::Jit_TcU8Prescale() {

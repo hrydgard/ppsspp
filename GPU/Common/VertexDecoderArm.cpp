@@ -116,8 +116,7 @@ static const JitLookup jitLookup[] = {
 	{&VertexDecoder::Step_TcU16Prescale, &VertexDecoderJitCache::Jit_TcU16Prescale},
 	{&VertexDecoder::Step_TcFloatPrescale, &VertexDecoderJitCache::Jit_TcFloatPrescale},
 
-	// Not Jit_TcFloatThrough: it doesn't record the texture coordinate bounds (gstate_c.vertBounds) like
-	// Step_TcFloatThrough, which effect detection and the framebuffer texture copies rely on.
+	{&VertexDecoder::Step_TcFloatThrough, &VertexDecoderJitCache::Jit_TcFloatThrough},
 	{&VertexDecoder::Step_TcU16ThroughToFloat, &VertexDecoderJitCache::Jit_TcU16ThroughToFloat},
 
 	{&VertexDecoder::Step_NormalS8, &VertexDecoderJitCache::Jit_NormalS8},
@@ -477,6 +476,34 @@ void VertexDecoderJitCache::Jit_TcFloatThrough() {
 	LDR(tempReg2, srcReg, dec_->tcoff + 4);
 	STR(tempReg1, dstReg, dec_->decFmt.uvoff);
 	STR(tempReg2, dstReg, dec_->decFmt.uvoff + 4);
+
+	// Bounds like Step_TcFloatThrough: truncated, below 0 (and NaN) as 0, kept as u16.
+	VMOV(fpScratchReg, tempReg1);
+	VMOV(fpScratchReg2, tempReg2);
+	VCVT(fpScratchReg, fpScratchReg, TO_INT | IS_SIGNED | ROUND_TO_ZERO);
+	VCVT(fpScratchReg2, fpScratchReg2, TO_INT | IS_SIGNED | ROUND_TO_ZERO);
+	VMOV(tempReg1, fpScratchReg);
+	VMOV(tempReg2, fpScratchReg2);
+	for (ARMReg r : { tempReg1, tempReg2 }) {
+		// Clear negatives using their sign bit, then wrap to 16 bits like the (u16) cast.
+		BIC(r, r, Operand2(r, ST_ASR, 31));
+		UBFX(r, r, 0, 16);
+	}
+
+	MOVP2R(scratchReg, &gstate_c.vertBounds.minU);
+
+	auto updateSide = [&](ARMReg r, CCFlags cc, u32 off) {
+		LDRH(tempReg3, scratchReg, off);
+		CMP(r, tempReg3);
+		SetCC(cc);
+		STRH(r, scratchReg, off);
+		SetCC(CC_AL);
+	};
+
+	updateSide(tempReg1, CC_LT, offsetof(KnownVertexBounds, minU));
+	updateSide(tempReg1, CC_GT, offsetof(KnownVertexBounds, maxU));
+	updateSide(tempReg2, CC_LT, offsetof(KnownVertexBounds, minV));
+	updateSide(tempReg2, CC_GT, offsetof(KnownVertexBounds, maxV));
 }
 
 void VertexDecoderJitCache::Jit_TcU8Prescale() {
