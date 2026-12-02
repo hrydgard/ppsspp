@@ -1089,6 +1089,51 @@ bool FramebufferManagerCommon::EffectCompositeShadows() {
 		gstate.getFixA() == 0 && gstate.getBlendFuncB() == GE_DSTBLEND_INVSRCCOLOR;
 }
 
+Draw::Framebuffer *FramebufferManagerCommon::TightenEffect(Draw::Framebuffer *from, int w, int h, float spread) {
+	Draw2DPipeline *maxPipeline = Get2DPipeline(DRAW2D_EFFECT_MAX_DOWN4);
+	Draw2DPipeline *maxMinPipeline = Get2DPipeline(DRAW2D_EFFECT_MAX_MIN_3X3);
+	Draw2DPipeline *tightenPipeline = Get2DPipeline(DRAW2D_EFFECT_TIGHTEN);
+	if (!maxPipeline || !maxMinPipeline || !tightenPipeline) {
+		return nullptr;
+	}
+	// The brightest in 4x4 blocks, twice: 16x16 texels.
+	Draw::Framebuffer *m = from;
+	int mw = w, mh = h;
+	for (int pass = 0; pass < 2; pass++) {
+		const int nw = std::max((mw + 3) / 4, 1), nh = std::max((mh + 3) / 4, 1);
+		Draw::Framebuffer *next = GetTempFBO(pass ? TempFBO::EFFECT_SPREAD_MAX_2 : TempFBO::EFFECT_SPREAD_MAX, nw, nh);
+		if (!next) {
+			return nullptr;
+		}
+		BlitUsingRaster(m, 0.0f, 0.0f, (float)mw, (float)mh, next, 0.0f, 0.0f, (float)nw, (float)nh, false, 1, maxPipeline, "TightenEffect_Max");
+		m = next;
+		mw = nw;
+		mh = nh;
+	}
+	Draw::Framebuffer *grown = GetTempFBO(TempFBO::EFFECT_SPREAD_MAX_GROWN, mw, mh);
+	Draw::Framebuffer *a = GetTempFBO(TempFBO::EFFECT_SPREAD_CLOSE, w, h);
+	Draw::Framebuffer *b = GetTempFBO(TempFBO::EFFECT_SPREAD_CLOSE_2, w, h);
+	Draw::Framebuffer *result = GetTempFBO(TempFBO::EFFECT_SPREAD_RESULT, w, h);
+	if (!grown || !a || !b || !result) {
+		return nullptr;
+	}
+	CelPass(maxMinPipeline, grown, m, Draw::Aspect::COLOR_BIT, nullptr, Draw::Aspect::COLOR_BIT, nullptr, Draw::Aspect::COLOR_BIT, 0);
+	Draw::Framebuffer *closed = from;
+	for (int i = 0; i < 6; i++) {
+		Draw::Framebuffer *next = (i & 1) ? b : a;
+		CelPass(maxMinPipeline, next, closed, Draw::Aspect::COLOR_BIT, nullptr, Draw::Aspect::COLOR_BIT, nullptr, Draw::Aspect::COLOR_BIT, i < 3 ? 0 : 1);
+		closed = next;
+	}
+	Draw::Framebuffer *maxFull = ResampleEffectSource(grown, mw, mh, w, h);
+	if (!maxFull) {
+		return nullptr;
+	}
+	const float p = 1.0f / std::max(spread * spread, 0.02f);
+	const int alphaMode = GetEffectOpacityMode() == EffectOpacityMode::ALPHA ? 1 : 0;
+	CelPass(tightenPipeline, result, from, Draw::Aspect::COLOR_BIT, maxFull, Draw::Aspect::COLOR_BIT, closed, Draw::Aspect::COLOR_BIT, alphaMode * 100000 + (int)(p * 100.0f + 0.5f));
+	return result;
+}
+
 Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuffer *from, int w, int h, bool masked, float blurScale, bool applyOpacity) {
 	const VirtualFramebuffer *dst = currentRenderVfb_;
 	if (!dst) {
@@ -1120,6 +1165,19 @@ Draw::Framebuffer *FramebufferManagerCommon::SmoothEffectTexture(Draw::Framebuff
 	// characters), is the same: the wider layers spread it into a faint smudge without its shape. It only gets
 	// the first layer, with the usual blur.
 	// mix is 0 up to 100%, 0.34 at 150%, 0.68 at 200%, 0.85 from 225%.
+	// Under 100%, the effect fades by how far it is below the brightest around it (within about 16 PSP pixels): as
+	// a fraction of that, raised to 1 / spread^2 - 1. A glow's falloff gets that much steeper, so it reaches about
+	// spread as far, while its middle keeps its brightness. How far below is judged on the effect with its dark
+	// lines and gaps filled in (the brightest within 3 texels, then the darkest of that within 3), so the halo a
+	// veil has around a dark line (God of War's title screen) fades like what's around it instead of deepening
+	// into a shadow. The block maxima grow by a block before they're scaled up, so their edges don't show. Not for
+	// an effect that darkens, or one that's masked.
+	if (spread < 1.0f && !masked && !EffectCompositeDarkens()) {
+		Draw::Framebuffer *tightened = TightenEffect(from, w, h, spread);
+		if (tightened) {
+			from = tightened;
+		}
+	}
 	const float mix = std::min(std::max(spread - 1.0f, 0.0f) * 0.68f, 0.85f);
 	const int alpha = (int)(mix * 256.0f + 0.5f);
 	Draw2DPipeline *blendPipeline = Get2DPipeline(DRAW2D_COPY_COLOR_BLEND);

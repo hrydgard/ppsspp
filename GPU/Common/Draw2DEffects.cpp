@@ -23,6 +23,7 @@
 #include "Common/GPU/Shader.h"
 #include "Common/GPU/ShaderWriter.h"
 #include "Common/GPU/thin3d.h"
+#include "Common/StringUtils.h"
 #include "GPU/Common/Draw2D.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 
@@ -378,6 +379,65 @@ Draw2DPipelineInfo GenerateDraw2DCopyFadeWhiteFs(ShaderWriter &writer) {
 	return Draw2DPipelineInfo{ "draw2d_copy_fade_white", RASTER_COLOR, RASTER_COLOR };
 }
 
+// Effects spread under 100%: the brightest of the 4x4 input texels each output texel covers, per channel.
+Draw2DPipelineInfo GenerateDraw2DEffectMaxDown4Fs(ShaderWriter &writer) {
+	writer.HighPrecisionFloat();
+	writer.DeclareSamplers(samplers);
+	writer.BeginFSMain(g_draw2Duniforms, varyings);
+	writer.C("  vec2 px = 1.0 / texSize;\n");
+	writer.C("  vec4 m = vec4(0.0, 0.0, 0.0, 0.0);\n");
+	for (int y = 0; y < 4; y++) {
+		for (int x = 0; x < 4; x++) {
+			writer.C("  m = max(m, ").SampleTexture2D("tex", StringFromFormat("v_texcoord.xy + vec2(%0.1f, %0.1f) * px", x - 1.5f, y - 1.5f).c_str()).C(");\n");
+		}
+	}
+	writer.EndFSMain("m");
+	return Draw2DPipelineInfo{ "draw2d_effect_max_down4", RASTER_COLOR, RASTER_COLOR };
+}
+
+// The brightest (scale factor 0) or darkest (1) of the 3x3 texels around, per channel.
+Draw2DPipelineInfo GenerateDraw2DEffectMaxMin3x3Fs(ShaderWriter &writer) {
+	writer.HighPrecisionFloat();
+	writer.DeclareSamplers(samplers);
+	writer.BeginFSMain(g_draw2Duniforms, varyings);
+	writer.C("  vec2 px = 1.0 / texSize;\n");
+	writer.C("  vec4 c = ").SampleTexture2D("tex", "v_texcoord.xy").C(";\n");
+	writer.C("  vec4 hi = c;\n");
+	writer.C("  vec4 lo = c;\n");
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			if (x == 0 && y == 0)
+				continue;
+			writer.C("  { vec4 s = ").SampleTexture2D("tex", StringFromFormat("v_texcoord.xy + vec2(%d.0, %d.0) * px", x, y).c_str()).C("; hi = max(hi, s); lo = min(lo, s); }\n");
+		}
+	}
+	writer.C("  vec4 outColor = scaleFactor > 0.5 ? lo : hi;\n");
+	writer.EndFSMain("outColor");
+	return Draw2DPipelineInfo{ "draw2d_effect_max_min_3x3", RASTER_COLOR, RASTER_COLOR };
+}
+
+// The effect (tex) times the fraction of the brightest around it (tex1) that tex2 has, to the power minus one.
+// tex2 is the effect with its dark lines and gaps filled in, so a dip like the halo a veil has around a dark line
+// fades like what's around it instead of deepening into a shadow. By the brightest channel, so the color doesn't
+// shift. The scale factor is the power times 100, plus 100000 to do the alpha instead of the color.
+Draw2DPipelineInfo GenerateDraw2DEffectTightenFs(ShaderWriter &writer) {
+	writer.HighPrecisionFloat();
+	writer.DeclareSamplers(celSamplers);
+	writer.BeginFSMain(g_draw2Duniforms, varyings);
+	writer.C("  vec4 g = ").SampleTexture2D("tex", "v_texcoord.xy").C(";\n");
+	writer.C("  vec4 gc = max(").SampleTexture2D("tex2", "v_texcoord.xy").C(", g);\n");
+	writer.C("  vec4 m = max(").SampleTexture2D("tex1", "v_texcoord.xy").C(", gc);\n");
+	writer.C("  float alphaMode = floor(scaleFactor / 100000.0);\n");
+	writer.C("  float p = (scaleFactor - alphaMode * 100000.0) / 100.0;\n");
+	writer.C("  float lg = max(gc.r, max(gc.g, gc.b));\n");
+	writer.C("  float lm = max(max(m.r, max(m.g, m.b)), 0.0001);\n");
+	writer.C("  vec3 rgb = g.rgb * pow(lg / lm, p - 1.0);\n");
+	writer.C("  float a = g.a * pow(gc.a / max(m.a, 0.0001), p - 1.0);\n");
+	writer.C("  vec4 outColor = alphaMode > 0.5 ? vec4(g.rgb, a) : vec4(rgb, g.a);\n");
+	writer.EndFSMain("outColor");
+	return Draw2DPipelineInfo{ "draw2d_effect_tighten", RASTER_COLOR, RASTER_COLOR, celSamplers };
+}
+
 Draw2DPipeline *FramebufferManagerCommon::GetEffect2DPipeline(Draw2DShader shader) {
 	Draw2DPipeline *pipeline = nullptr;
 
@@ -451,6 +511,24 @@ Draw2DPipeline *FramebufferManagerCommon::GetEffect2DPipeline(Draw2DShader shade
 		}
 		pipeline = draw2DPipelineStencilMask_;
 		break;
+	case DRAW2D_EFFECT_MAX_DOWN4:
+		if (!draw2DPipelineEffectMaxDown4_) {
+			draw2DPipelineEffectMaxDown4_ = draw2D_.Create2DPipeline(&GenerateDraw2DEffectMaxDown4Fs);
+		}
+		pipeline = draw2DPipelineEffectMaxDown4_;
+		break;
+	case DRAW2D_EFFECT_MAX_MIN_3X3:
+		if (!draw2DPipelineEffectMaxMin3x3_) {
+			draw2DPipelineEffectMaxMin3x3_ = draw2D_.Create2DPipeline(&GenerateDraw2DEffectMaxMin3x3Fs);
+		}
+		pipeline = draw2DPipelineEffectMaxMin3x3_;
+		break;
+	case DRAW2D_EFFECT_TIGHTEN:
+		if (!draw2DPipelineEffectTighten_) {
+			draw2DPipelineEffectTighten_ = draw2D_.Create2DPipeline(&GenerateDraw2DEffectTightenFs);
+		}
+		pipeline = draw2DPipelineEffectTighten_;
+		break;
 	case DRAW2D_COPY_FADE_WHITE:
 		if (!draw2DPipelineCopyFadeWhite_) {
 			draw2DPipelineCopyFadeWhite_ = draw2D_.Create2DPipeline(&GenerateDraw2DCopyFadeWhiteFs);
@@ -499,6 +577,9 @@ void FramebufferManagerCommon::ReleaseEffectPipelines() {
 		&draw2DPipelineStencilMask_,
 		&draw2DPipelineSoftStencilRestore_,
 		&draw2DPipelineCopyFadeWhite_,
+		&draw2DPipelineEffectMaxDown4_,
+		&draw2DPipelineEffectMaxMin3x3_,
+		&draw2DPipelineEffectTighten_,
 	};
 	for (Draw2DPipeline **pipeline : pipelines) {
 		if (*pipeline) {

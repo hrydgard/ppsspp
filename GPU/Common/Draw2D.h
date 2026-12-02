@@ -38,6 +38,10 @@ enum Draw2DShader {
 	DRAW2D_STENCIL_MASK,  // Red where the source's alpha passes the stencil test in the scale factor, green near edges in the depth (tex1).
 	DRAW2D_SOFT_STENCIL_RESTORE,  // The source over the destination, where tex1 (the blurred mask) is low. Leaves the alpha.
 	DRAW2D_COPY_FADE_WHITE,  // Copies with the color faded toward white, to the scale factor (%) of the way from white.
+	// Effects spread under 100% (see FramebufferManagerCommon::SmoothEffectTexture).
+	DRAW2D_EFFECT_MAX_DOWN4,  // Each texel: the brightest of the 4x4 source texels it covers, per channel.
+	DRAW2D_EFFECT_MAX_MIN_3X3,  // The brightest (scale factor 0) or darkest (1) of the 3x3 texels around, per channel.
+	DRAW2D_EFFECT_TIGHTEN,  // The effect faded by how far it is below the brightest around it (tex1), from tex2, to a power.
 };
 
 inline RasterChannel Draw2DSourceChannel(Draw2DShader shader) {

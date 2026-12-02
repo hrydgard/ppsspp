@@ -429,6 +429,9 @@ Draw2DPipeline *FramebufferManagerCommon::Get2DPipeline(Draw2DShader shader) {
 	case DRAW2D_STENCIL_MASK:
 	case DRAW2D_SOFT_STENCIL_RESTORE:
 	case DRAW2D_COPY_FADE_WHITE:
+	case DRAW2D_EFFECT_MAX_DOWN4:
+	case DRAW2D_EFFECT_MAX_MIN_3X3:
+	case DRAW2D_EFFECT_TIGHTEN:
 		pipeline = GetEffect2DPipeline(shader);
 		break;
 	case DRAW2D_COPY_DEPTH:

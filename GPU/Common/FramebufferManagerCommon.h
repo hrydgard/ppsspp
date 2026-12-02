@@ -294,6 +294,14 @@ enum class TempFBO {
 	// The scene before draws through a soft stencil, and the mask's two forms (see BeginSoftStencil).
 	SOFT_STENCIL_SCENE,
 	SOFT_STENCIL_MASK,
+	// Effects spread under 100%: the brightest around the effect in blocks (two, for the passes down), those grown
+	// by a block, the effect with its dark lines filled in (two passes), and the result (see SmoothEffectTexture).
+	EFFECT_SPREAD_MAX,
+	EFFECT_SPREAD_MAX_2,
+	EFFECT_SPREAD_MAX_GROWN,
+	EFFECT_SPREAD_CLOSE,
+	EFFECT_SPREAD_CLOSE_2,
+	EFFECT_SPREAD_RESULT,
 };
 
 inline Draw::DataFormat GEFormatToThin3D(GEBufferFormat geFormat) {
@@ -901,6 +909,7 @@ protected:
 	std::vector<EffectTap> effectTaps_;
 	bool CanBeEffectTarget(const VirtualFramebuffer *dst) const;
 
+	Draw::Framebuffer *TightenEffect(Draw::Framebuffer *from, int w, int h, float spread);
 	Draw::Framebuffer *ResampleEffectSource(Draw::Framebuffer *from, int fromW, int fromH, int w, int h, TempFBO reason = TempFBO::EFFECT_SOURCE);
 	Draw::Framebuffer *BlurEffectSource(Draw::Framebuffer *from, int w, int h, float sigma);
 	Draw::Framebuffer *SmoothEffectComposite(VirtualFramebuffer *src);
@@ -1016,6 +1025,9 @@ protected:
 	Draw2DPipeline *draw2DPipelineStencilMask_ = nullptr;
 	Draw2DPipeline *draw2DPipelineSoftStencilRestore_ = nullptr;
 	Draw2DPipeline *draw2DPipelineCopyFadeWhite_ = nullptr;
+	Draw2DPipeline *draw2DPipelineEffectMaxDown4_ = nullptr;
+	Draw2DPipeline *draw2DPipelineEffectMaxMin3x3_ = nullptr;
+	Draw2DPipeline *draw2DPipelineEffectTighten_ = nullptr;
 
 	// See BeginSoftStencil.
 	VirtualFramebuffer *softStencilVfb_ = nullptr;
