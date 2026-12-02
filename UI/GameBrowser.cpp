@@ -535,7 +535,7 @@ void GameBrowser::Refresh() {
 		gameList_ = gameGrid_;
 	} else {
 		UI::LinearLayout *gl = new UI::LinearLayoutList(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT));
-		gl->SetSpacing(4.0f);
+		gl->SetSpacing(6.0f);
 		gameList_ = gl;
 	}
 	Add(gameList_);

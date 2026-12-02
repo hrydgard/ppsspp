@@ -1228,7 +1228,7 @@ void SetGame(const Path &path, IdentifiedFileType fileType, FileLoader *fileLoad
 	}
 
 	if (!g_rcClient || !IsLoggedIn()) {
-		if (g_Config.bAchievementsEnable && HasToken()) {
+		if (g_Config.bAchievementsEnable && !g_Config.sAchievementsUserName.empty() && HasToken()) {
 			ShowNotLoggedInMessage();
 		}
 		// Nothing to do.

@@ -54,6 +54,12 @@ void SettingsPagesDialogScreen::AddSettingsTab(const char *tag, std::string_view
 	});
 }
 
+void SettingsPagesDialogScreen::AddSettingsTabGap() {
+	if (!settingsTabs_.empty()) {
+		settingsTabs_.back().gapAfter = true;
+	}
+}
+
 void SettingsPagesDialogScreen::OpenPage(const char *tabTag, const char *linkKey) {
 	openTabTag_ = tabTag;
 	openLinkKey_ = linkKey;
@@ -91,10 +97,11 @@ void SettingsPagesDialogScreen::CreateSettingsTabContents(int settingsTab, UI::L
 	std::unique_ptr<SettingsPage> page = BuildPage(tab, &path, &titles, &helpTag);
 	if (settingsTab == stackRootTab_ && !path.empty()) {
 		// What tabs show when rotating to them.
+		const int shownTab = TabForStackRootItem(path[0]);
 		if (currentTabSetting_) {
-			*currentTabSetting_ = path[0];
+			*currentTabSetting_ = shownTab;
 		}
-		pagePaths_[settingsTabs_[path[0]].tag].assign(path.begin() + 1, path.end());
+		pagePaths_[settingsTabs_[shownTab].tag].assign(path.begin() + 1, path.end());
 	}
 
 	if (!searchText_.empty()) {
@@ -263,7 +270,7 @@ void SettingsPagesDialogScreen::SetSearchText(std::string_view text) {
 void SettingsPagesDialogScreen::ShowPage(int settingsTab, const std::vector<int> &path, int itemIndex) {
 	if (stacked_ && settingsTab != stackRootTab_) {
 		std::vector<int> rootPath = path;
-		rootPath.insert(rootPath.begin(), settingsTab);
+		rootPath.insert(rootPath.begin(), StackRootItemForTab(settingsTab));
 		ShowPage(stackRootTab_, rootPath, itemIndex);
 		return;
 	}
@@ -302,7 +309,31 @@ void SettingsPagesDialogScreen::BuildStackRootPage(SettingsPage *page) {
 		if (!tab.helpTag.empty()) {
 			link.helpTag = tab.helpTag.c_str();
 		}
+		// A header without a title starts a new group.
+		if (tab.gapAfter && t + 1 < stackRootTab_) {
+			page->Header();
+		}
 	}
+}
+
+// The gaps are items too.
+int SettingsPagesDialogScreen::StackRootItemForTab(int settingsTab) const {
+	int item = settingsTab;
+	for (int t = 0; t < settingsTab; t++) {
+		if (settingsTabs_[t].gapAfter) {
+			item++;
+		}
+	}
+	return item;
+}
+
+int SettingsPagesDialogScreen::TabForStackRootItem(int item) const {
+	for (int t = 0; t < stackRootTab_; t++) {
+		if (StackRootItemForTab(t) == item) {
+			return t;
+		}
+	}
+	return -1;
 }
 
 // A page asked for with OpenPage.
@@ -580,7 +611,7 @@ void SettingsPagesDialogScreen::CreateViews() {
 		}
 		if (showTab >= 0) {
 			std::vector<int> rootPath = pagePaths_[settingsTabs_[showTab].tag];
-			rootPath.insert(rootPath.begin(), showTab);
+			rootPath.insert(rootPath.begin(), StackRootItemForTab(showTab));
 			pagePaths_[rootTab.tag] = rootPath;
 		}
 

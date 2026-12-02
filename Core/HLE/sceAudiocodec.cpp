@@ -508,7 +508,7 @@ static int EstimateDecodeUs(int codec, int channels, int frameBytes, const SceAu
 }
 
 int AudioCodecDecodeUs(int codec, int channels, int frameBytes) {
-	_dbg_assert_(codec == PSP_CODEC_AT3PLUS || codec == PSP_CODEC_AT3);
+	_dbg_assert_(codec == 0 || codec == PSP_CODEC_AT3PLUS || codec == PSP_CODEC_AT3);
 	return EstimateDecodeUs(codec, channels, frameBytes, nullptr);
 }
 
