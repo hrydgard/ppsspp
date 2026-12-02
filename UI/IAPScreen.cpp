@@ -1,4 +1,5 @@
-// NOTE: This currently only used on iOS, to present the availablility of getting PPSSPP Gold through IAP.
+// The Buy PPSSPP Gold screen. On iOS with IAP it sells Gold in the app, elsewhere it sends the user to where
+// Gold is sold for their platform (the Play Store, or the website).
 
 #include "Common/System/System.h"
 #include "Common/System/Request.h"
@@ -52,11 +53,15 @@ void IAPScreen::CreateSettingsViews(UI::ViewGroup *rightColumnItems, bool inPopu
 	const bool bought = System_GetPropertyBool(SYSPROP_APP_GOLD);
 	if (!bought) {
 		ImageID image;
+		if (useIAP_) {
+			image = ImageID("I_LOGO_APP_STORE");
+		} else {
 #if PPSSPP_PLATFORM(ANDROID)
-		image = ImageID("I_LOGO_PLAY_STORE");
-#elif PPSSPP_PLATFORM(IOS)
-		image = ImageID("I_LOGO_APP_STORE");
+			image = ImageID("I_LOGO_PLAY_STORE");
+#else
+			image = ImageID("I_LINK_OUT");
 #endif
+		}
 		Choice *buyButton = groupList->Add(new ChoiceGroup())->Add(new Choice(mm->T("Buy PPSSPP Gold"), image));
 		buyButton->SetIconRight(ImageID("I_ICON_GOLD"), 0.5f);
 		buyButton->SetShine(true);
@@ -78,11 +83,25 @@ void IAPScreen::CreateSettingsViews(UI::ViewGroup *rightColumnItems, bool inPopu
 		});
 	}
 
+	// Without IAP or the Play Store, the buy button already opens the website.
+#if PPSSPP_PLATFORM(ANDROID)
+	const bool showMoreInfo = true;
+#else
+	const bool showMoreInfo = useIAP_;
+#endif
+	if (!showMoreInfo) {
+		return;
+	}
+
 	ChoiceGroup *moreInfoGroup = groupList->Add(new ChoiceGroup());
 
 	Choice *moreInfo = moreInfoGroup->Add(new Choice(di->T("More info"), ImageID("I_LINK_OUT")));
 	moreInfo->OnClick.Add([](UI::EventParams &) {
+#if PPSSPP_PLATFORM(IOS)
 		System_LaunchUrl(LaunchUrlType::BROWSER_URL, "https://www.ppsspp.org/buygold_ios");
+#else
+		System_LaunchUrl(LaunchUrlType::BROWSER_URL, "https://www.ppsspp.org/buygold");
+#endif
 	});
 
 	if (useIAP_) {
@@ -105,8 +124,13 @@ void IAPScreen::CreateSettingsViews(UI::ViewGroup *rightColumnItems, bool inPopu
 
 void LaunchPlayStoreOrWebsiteGold() {
 #if PPSSPP_PLATFORM(ANDROID)
-	System_LaunchUrl(LaunchUrlType::BROWSER_URL, "market://details?id=org.ppsspp.ppssppgold");
-#else
-	System_LaunchUrl(LaunchUrlType::BROWSER_URL, "https://www.ppsspp.org/buygold");
+	if (System_GetPropertyBool(SYSPROP_USE_APP_STORE)) {
+		System_LaunchUrl(LaunchUrlType::BROWSER_URL, "market://details?id=org.ppsspp.ppssppgold");
+		return;
+	}
+#elif PPSSPP_PLATFORM(IOS_APP_STORE)
+	System_LaunchUrl(LaunchUrlType::BROWSER_URL, "https://www.ppsspp.org/buygold_ios");
+	return;
 #endif
+	System_LaunchUrl(LaunchUrlType::BROWSER_URL, "https://www.ppsspp.org/buygold");
 }
