@@ -113,6 +113,9 @@ static int lagSyncEvent = -1;
 static double lagSyncRealBase = 0.0;
 static u64 lagSyncEmuBase = 0;
 static float lagSyncScale = 1.0f;
+// Take the base at the next sync. Set where host time passes before emulation runs again (the rest
+// of a boot or of a state load), which isn't emulation falling behind and mustn't be caught up.
+static bool lagSyncRebase = false;
 static bool lagSyncScheduled = false;
 static const int LAG_SYNC_INTERVAL_US = 1000;
 // Further behind than this (a pause, or loading), start over from now instead of catching up. Like the
@@ -285,7 +288,7 @@ static void ScheduleLagSync() {
 	ResetLagSyncWindow(time_now_d());
 	lagSyncIdleWindows = 0;
 	if (lagSyncScheduled) {
-		ResetLagSyncBase();
+		lagSyncRebase = true;
 		CoreTiming::ScheduleEvent(usToCycles(LAG_SYNC_INTERVAL_US), lagSyncEvent, 0);
 	}
 }
@@ -418,7 +421,7 @@ void __DisplayDoState(PointerWrap &p) {
 			if (lagSyncScheduled != WantLagSyncPacing()) {
 				ScheduleLagSync();
 			} else {
-				ResetLagSyncBase();
+				lagSyncRebase = true;
 			}
 		}
 	} else {
@@ -733,6 +736,10 @@ void __DisplayGetLagSyncStats(LagSyncStats *stats) {
 	stats->bursting = lagSyncBursting;
 }
 
+void __DisplayRestartLagSyncClock() {
+	lagSyncRebase = true;
+}
+
 double __DisplayGetLagSyncBehindPeak() {
 	return lagSyncBehindPeakUs.load(std::memory_order_relaxed) / 1000000.0;
 }
@@ -1030,8 +1037,9 @@ void hleLagSync(u64 userdata, int cyclesLate) {
 		scale = (float)framerate / fpsLimit;
 	}
 
-	if (scale != lagSyncScale) {
+	if (scale != lagSyncScale || lagSyncRebase) {
 		lagSyncScale = scale;
+		lagSyncRebase = false;
 		ResetLagSyncBase();
 	}
 
