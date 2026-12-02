@@ -48,6 +48,9 @@ DEVICES = [
 
 ORIENTATIONS = ('portrait', 'landscape')
 
+# Not taken: the open Android foldable is nearly square, so its two orientations look alike.
+SKIPPED = {('fold-open', 'portrait')}
+
 # name, extra arguments for the app.
 SCREENS = [
 	('main', []),
@@ -153,6 +156,8 @@ def main():
 			continue
 		for orientation in ORIENTATIONS:
 			if args.orientation and orientation != args.orientation:
+				continue
+			if (name, orientation) in SKIPPED:
 				continue
 			w, h = (width, height) if orientation == 'portrait' else (height, width)
 			for screen, screen_args in SCREENS:
