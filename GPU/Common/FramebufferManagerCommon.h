@@ -283,6 +283,8 @@ enum class TempFBO {
 	EFFECT_SOURCE_3,
 	// A framebuffer at 1x for a filter effect to read (see FilterSourceAt1x).
 	EFFECT_FILTER_SOURCE,
+	// The scene scaled down by averaging, for a draw into an effect buffer (see AveragedSourceForEffect).
+	EFFECT_AVERAGED_SOURCE,
 	// A 1x effect buffer's pieces of the scene, at full resolution (see SaveSceneCopies).
 	SCENE_COPY,
 	// The passes of DrawCelOutline, and the white texture the game's own draws get instead.
@@ -899,9 +901,10 @@ protected:
 	std::vector<EffectTap> effectTaps_;
 	bool CanBeEffectTarget(const VirtualFramebuffer *dst) const;
 
-	Draw::Framebuffer *ResampleEffectSource(Draw::Framebuffer *from, int fromW, int fromH, int w, int h);
+	Draw::Framebuffer *ResampleEffectSource(Draw::Framebuffer *from, int fromW, int fromH, int w, int h, TempFBO reason = TempFBO::EFFECT_SOURCE);
 	Draw::Framebuffer *BlurEffectSource(Draw::Framebuffer *from, int w, int h, float sigma);
 	Draw::Framebuffer *SmoothEffectComposite(VirtualFramebuffer *src);
+	Draw::Framebuffer *AveragedSourceForEffect(VirtualFramebuffer *src);
 	Draw::Framebuffer *FilterSourceAt1x(VirtualFramebuffer *src);
 	bool IsFeedbackSource(const VirtualFramebuffer *src, const VirtualFramebuffer *dst) const;
 	bool IsRamGlowSource(const VirtualFramebuffer *src) const;
@@ -936,6 +939,11 @@ protected:
 	Draw::Framebuffer *filterSourceCopy_ = nullptr;
 	int filterSourceBindSeq_ = -1;
 	int filterSourceFrame_ = -1;
+	const VirtualFramebuffer *averagedSourceVfb_ = nullptr;
+	Draw::Framebuffer *averagedSourceCopy_ = nullptr;
+	int averagedSourceBindSeq_ = -1;
+	int averagedSourceFrame_ = -1;
+	int averagedSourceScale_ = 0;
 	enum class EffectOpacityMode {
 		COLOR,
 		ALPHA,

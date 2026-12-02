@@ -94,6 +94,8 @@ void FramebufferManagerCommon::ForgetEffectFramebuffer(const VirtualFramebuffer 
 		effectSourceVfb_ = nullptr;
 	if (filterSourceVfb_ == v)
 		filterSourceVfb_ = nullptr;
+	if (averagedSourceVfb_ == v)
+		averagedSourceVfb_ = nullptr;
 	if (celSourceVfb_ == v)
 		celSourceVfb_ = nullptr;
 	if (feedbackVfb_ == v)
@@ -112,6 +114,8 @@ void FramebufferManagerCommon::ResetEffects() {
 	effectSourceCopy_ = nullptr;
 	filterSourceVfb_ = nullptr;
 	filterSourceCopy_ = nullptr;
+	averagedSourceVfb_ = nullptr;
+	averagedSourceCopy_ = nullptr;
 	celSourceVfb_ = nullptr;
 	feedbackVfb_ = nullptr;
 	sceneCopyOwner_ = nullptr;
@@ -150,6 +154,8 @@ Draw::Framebuffer *FramebufferManagerCommon::EffectTextureFor(VirtualFramebuffer
 		gstate_c.effectVertexAlpha = FeedbackAlpha();
 	} else if (fbo == framebuffer->fbo && IsRamGlowSource(framebuffer)) {
 		fbo = SoftFeedback(framebuffer);
+	} else if (fbo == framebuffer->fbo) {
+		fbo = AveragedSourceForEffect(framebuffer);
 	}
 	return fbo;
 }
@@ -605,7 +611,7 @@ void FramebufferManagerCommon::NotifyThroughDrawOffset(VirtualFramebuffer *src, 
 // Scales in steps of at most 2x with bilinear filtering: going down, each step averages 2x2 blocks; going up,
 // each step stays smooth where a single big bilinear stretch would show creases. Draws keep their texture
 // coordinates, which are relative to the whole buffer, so the size can be anything.
-Draw::Framebuffer *FramebufferManagerCommon::ResampleEffectSource(Draw::Framebuffer *from, int fromW, int fromH, int w, int h) {
+Draw::Framebuffer *FramebufferManagerCommon::ResampleEffectSource(Draw::Framebuffer *from, int fromW, int fromH, int w, int h, TempFBO reason) {
 	Draw2DPipeline *pipeline = Get2DPipeline(DRAW2D_COPY_COLOR);
 	auto step = [](int from, int to) {
 		if (from > to) {
@@ -616,7 +622,7 @@ Draw::Framebuffer *FramebufferManagerCommon::ResampleEffectSource(Draw::Framebuf
 	while (from && (fromW != w || fromH != h)) {
 		const int nextW = step(fromW, w);
 		const int nextH = step(fromH, h);
-		Draw::Framebuffer *to = GetTempFBO(TempFBO::EFFECT_SOURCE, nextW, nextH);
+		Draw::Framebuffer *to = GetTempFBO(reason, nextW, nextH);
 		if (!to) {
 			return nullptr;
 		}
@@ -626,6 +632,35 @@ Draw::Framebuffer *FramebufferManagerCommon::ResampleEffectSource(Draw::Framebuf
 		fromH = nextH;
 	}
 	return from;
+}
+
+// A draw into an effect buffer at 1x from the scene at a higher scale samples one bilinear spot in each PSP pixel's
+// worth of it, a ninth of it at 3x. Which spot that is changes as the geometry moves by a fraction of a pixel, so
+// the effect's edges flickered brighter and darker in steps (God of War: Ghost of Sparta's ship on the waves). It
+// reads a copy scaled down to the effect buffer's scale by averaging instead, so each texel covers the whole of
+// its PSP pixel like on the PSP.
+Draw::Framebuffer *FramebufferManagerCommon::AveragedSourceForEffect(VirtualFramebuffer *src) {
+	const VirtualFramebuffer *dst = currentRenderVfb_;
+	if (!dst || !src->fbo || !BloomHackRendersEffectsAt1x(bloomHack_) || dst->renderScaleFactor >= src->renderScaleFactor || !IsEffectBuffer(dst)) {
+		return src->fbo;
+	}
+	const int scale = std::max((int)dst->renderScaleFactor, 1);
+	const int w = src->bufferWidth * scale;
+	const int h = src->bufferHeight * scale;
+	if (averagedSourceVfb_ == src && averagedSourceBindSeq_ == src->colorBindSeq && averagedSourceFrame_ == gpuStats.totals.numFlips && averagedSourceScale_ == scale) {
+		return averagedSourceCopy_;
+	}
+	Draw::Framebuffer *copy = ResampleEffectSource(src->fbo, src->renderWidth, src->renderHeight, w, h, TempFBO::EFFECT_AVERAGED_SOURCE);
+	RebindFramebuffer("After AveragedSourceForEffect");
+	if (!copy) {
+		return src->fbo;
+	}
+	averagedSourceVfb_ = src;
+	averagedSourceCopy_ = copy;
+	averagedSourceBindSeq_ = src->colorBindSeq;
+	averagedSourceFrame_ = gpuStats.totals.numFlips;
+	averagedSourceScale_ = scale;
+	return copy;
 }
 
 // A filter (EFFECT_SIGNAL_FILTERED) compares or mixes texels a pixel or less apart, with the game's bilinear
