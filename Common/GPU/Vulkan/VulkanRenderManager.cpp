@@ -323,14 +323,15 @@ VulkanRenderManager::VulkanRenderManager(VulkanContext *vulkan, bool useThread, 
 	useRenderThread_(useThread),
 	frameTimeHistory_(frameTimeHistory)
 {
-	inflightFramesAtStart_ = vulkan_->GetInflightFrames();
-
 	// For present timing experiments. Disabled for now.
 	measurePresentTime_ = false;
 
 	frameDataShared_.Init(vulkan, useThread, measurePresentTime_);
 
-	for (int i = 0; i < inflightFramesAtStart_; i++) {
+	// All of them, not just the current inflight frame count: that can go up later (on the next
+	// CreateBackbuffers after SetInflightFrames), and the VulkanContext keeps its count across render
+	// managers.
+	for (int i = 0; i < VulkanContext::MAX_INFLIGHT_FRAMES; i++) {
 		frameData_[i].Init(vulkan, i);
 	}
 
@@ -793,7 +794,7 @@ VulkanRenderManager::~VulkanRenderManager() {
 
 	VkDevice device = vulkan_->GetDevice();
 	frameDataShared_.Destroy(vulkan_);
-	for (int i = 0; i < inflightFramesAtStart_; i++) {
+	for (int i = 0; i < VulkanContext::MAX_INFLIGHT_FRAMES; i++) {
 		frameData_[i].Destroy(vulkan_);
 	}
 	queueRunner_.DestroyDeviceObjects();
