@@ -704,9 +704,9 @@ bool FramebufferManagerCommon::IsFilterBuffer(const VirtualFramebuffer *vfb) con
 	return (it->second.signals & EFFECT_SIGNAL_FILTERED) != 0;
 }
 
-// Multisampled depth isn't read as a texture here.
+// With MSAA, the depth read is its first sample (the backends only multisample with that resolve).
 bool FramebufferManagerCommon::CanDrawCelOutlines() const {
-	return bloomHack_ == BLOOMHACK_AUTO_SMOOTH && draw_->GetDeviceCaps().textureDepthSupported && g_Config.iMultiSampleLevel == 0;
+	return bloomHack_ == BLOOMHACK_AUTO_SMOOTH && draw_->GetDeviceCaps().textureDepthSupported;
 }
 
 // Stays at full resolution for DrawCelOutline. Until it's seen multiplied over the scene, it's at 1x and smoothed
@@ -734,7 +734,7 @@ bool FramebufferManagerCommon::DrawsCelOutline(const VirtualFramebuffer *src) co
 	if (!CanDrawCelOutlines() || g_Config.iEffectsOpacity <= 0 || !dst || dst == src || !src->fbo || !dst->fbo) {
 		return false;
 	}
-	if (dst->fbo->MultiSampleLevel() > 0 || src->renderWidth != dst->renderWidth || src->renderHeight != dst->renderHeight) {
+	if (src->renderWidth != dst->renderWidth || src->renderHeight != dst->renderHeight) {
 		return false;
 	}
 	return IsCelOutlineBuffer(src) && !MayBeEffectBuffer(dst) && EffectCompositeDarkens();
@@ -808,7 +808,14 @@ Draw::Framebuffer *FramebufferManagerCommon::DrawCelOutline(const VirtualFramebu
 	// At least 1, which keeps the depth's sign in the last pass's scale factor.
 	const int diagonal = std::max((int)(width * 0.293f + 0.5f), 1);
 	const Draw::Aspect color = Draw::Aspect::COLOR_BIT;
-	CelPass(edgesPipeline, edges, factor, color, dst->fbo, color, dst->fbo, Draw::Aspect::DEPTH_BIT, scale * nearSign);
+	// With MSAA, which model a pixel is on (its alpha) comes from the same sample as the depth, not their average.
+	Draw::Framebuffer *ids = dst->fbo;
+	if (dst->fbo->MultiSampleLevel() != 0) {
+		if (Draw::Framebuffer *sample0 = CopyColorSample0(dst)) {
+			ids = sample0;
+		}
+	}
+	CelPass(edgesPipeline, edges, factor, color, ids, color, dst->fbo, Draw::Aspect::DEPTH_BIT, scale * nearSign);
 	CelPass(rowsPipeline, rows, edges, color, nullptr, color, nullptr, color, square);
 	CelPass(columnsPipeline, edges, rows, color, nullptr, color, nullptr, color, square);
 	CelPass(diagonalPipeline, rows, edges, color, nullptr, color, nullptr, color, diagonal);
