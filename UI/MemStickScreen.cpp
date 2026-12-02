@@ -845,18 +845,17 @@ void ConfirmMemstickMoveScreen::FinishFolderMove() {
 	// If the chosen folder already had a config, reload it! Otherwise keep the current settings, and
 	// write them there.
 	if (File::Exists(g_Config.IniFilename())) {
-		g_Config.Load();
+		ReloadConfigInPlace();
 	} else {
 		INFO_LOG(Log::System, "No config at '%s', keeping the current settings", g_Config.IniFilename().c_str());
 		g_Config.Save("MemstickPathChanged");
+		PostLoadConfig();
 	}
 
 	// If the current browser directory is the old memstick folder, drop it.
 	if (g_Config.currentDirectory == oldMemstickFolder) {
 		g_Config.currentDirectory = g_Config.defaultCurrentDirectory;
 	}
-
-	PostLoadConfig();
 
 	if (!initialSetup_) {
 		// We restart the app to get the new settings, once the user has seen that it worked.

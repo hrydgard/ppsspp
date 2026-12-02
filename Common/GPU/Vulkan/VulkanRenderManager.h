@@ -591,7 +591,6 @@ private:
 
 	FrameData frameData_[VulkanContext::MAX_INFLIGHT_FRAMES];
 	int newInflightFrames_ = -1;
-	int inflightFramesAtStart_ = 0;
 
 	int outOfDateFrames_ = 0;
 

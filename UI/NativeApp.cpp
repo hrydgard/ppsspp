@@ -538,6 +538,23 @@ void PostLoadConfig() {
 #endif
 }
 
+void ReloadConfigInPlace() {
+	// The graphics context was created for the backend that's running, and switching needs a restart. Keep
+	// g_Config pointing at it, or anything checking the config (like screenshots' flip) gets it wrong.
+	const int gpuBackend = g_Config.iGPUBackend;
+	// The folders aren't in the ini. Keep them as they are, even if the command line set others at startup:
+	// this can be a switch to a memory stick the user just picked.
+	const Path memStickDirectory = g_Config.memStickDirectory;
+	const Path nandRootDirectory = g_Config.nandRootDirectory;
+	g_Config.Load(g_cmdLineOptions.configFilename.c_str(), g_cmdLineOptions.controlsConfigFilename.c_str());
+	PostLoadConfig();
+	// The load reset what the command line set.
+	g_cmdLineOptions.ApplyToConfig();
+	g_Config.iGPUBackend = gpuBackend;
+	g_Config.memStickDirectory = memStickDirectory;
+	g_Config.nandRootDirectory = nandRootDirectory;
+}
+
 static void CheckFailedGPUBackends() {
 #ifdef _DEBUG
 	// If you're in debug mode, you probably don't want a fallback. If you're in release mode, use IGNORE below.
@@ -1631,16 +1648,8 @@ bool HandleGlobalMessage(UIMessage message, const std::string &value) {
 		CreateSysDirectories();
 		// We must have failed to load the config before, so load it now to avoid overwriting the old config
 		// with a freshly generated one.
-		// NOTE: If graphics backend isn't what's in the config (due to error fallback, or not matching the default
-		// and then getting permission), it will get out of sync. So we save and restore g_Config.iGPUBackend.
-		// Ideally we should simply reinitialize graphics to the mode from the config, but there are potential issues.
-		int gpuBackend = g_Config.iGPUBackend;
 		INFO_LOG(Log::IO, "Reloading config after storage permission grant.");
-		g_Config.Reload();
-		PostLoadConfig();
-		// The reload reset what the command line set.
-		g_cmdLineOptions.ApplyToConfig();
-		g_Config.iGPUBackend = gpuBackend;
+		ReloadConfigInPlace();
 		return true;
 	} else if (message == UIMessage::APP_RESUMED || message == UIMessage::GOT_FOCUS) {
 		// Assume that the user may have modified things.

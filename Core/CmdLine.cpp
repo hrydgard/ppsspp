@@ -600,6 +600,55 @@ CommandLineParseResult CommandLineOptions::Parse(int argc, const char *argv[], C
 	return CommandLineParseResult::Continue;
 }
 
+// Quotes an argument the way CommandLineToArgvW splits it: backslashes are only special
+// before a quote, where each needs doubling.
+static void AppendQuotedArg(std::string &out, std::string_view option, std::string_view value) {
+	std::string arg = std::string(option) + std::string(value);
+	if (!out.empty()) {
+		out += ' ';
+	}
+	out += '"';
+	size_t backslashes = 0;
+	for (char c : arg) {
+		if (c == '\\') {
+			backslashes++;
+			continue;
+		}
+		if (c == '"') {
+			out.append(backslashes * 2 + 1, '\\');
+		} else {
+			out.append(backslashes, '\\');
+		}
+		backslashes = 0;
+		out += c;
+	}
+	out.append(backslashes * 2, '\\');
+	out += '"';
+}
+
+std::string CommandLineOptions::FolderArgsForRestart() const {
+	std::string args;
+	if (memStick.has_value()) {
+		AppendQuotedArg(args, "--memstick=", memStick.value());
+	}
+	if (nand.has_value()) {
+		AppendQuotedArg(args, "--nand=", nand.value());
+	}
+	if (root.has_value()) {
+		AppendQuotedArg(args, "--root=", root.value());
+	}
+	if (appendConfig.has_value()) {
+		AppendQuotedArg(args, "--appendconfig=", appendConfig.value());
+	}
+	if (!configFilename.empty()) {
+		AppendQuotedArg(args, "--config=", configFilename);
+	}
+	if (!controlsConfigFilename.empty()) {
+		AppendQuotedArg(args, "--controlconfig=", controlsConfigFilename);
+	}
+	return args;
+}
+
 void CommandLineOptions::ApplyToConfig() const {
 	if (profileLog.has_value() || profileHitchMs.has_value()) {
 #ifdef USE_PROFILER
