@@ -220,7 +220,12 @@ Draw2DPipelineInfo GenerateDraw2DCelEdgesFs(ShaderWriter &writer) {
 }
 
 // The nearest edge and darkest line within the scale factor's steps along a direction. Along x and y, then the two
-// diagonals, that's an octagon around each pixel.
+// diagonals, that's an octagon around each pixel. Each edge only reaches as far as its own width: the full one up
+// close, and thinner further away, by the square of its depth (DBZ Tenkaichi Tag Team's characters are about 0.1
+// of the depth range away when they fill a good part of the screen, and under a tenth of that when they're a few
+// PSP pixels tall: the full width from 0.06), down to one pixel, and fainter below that (see the outline pass). A
+// distant character's line then stays as thin as it looks, where it pops out of sight when the game stops
+// outlining it.
 static void WriteCelMin(ShaderWriter &writer, const char *step) {
 	writer.C("  float r = min(abs(scaleFactor), 64.0);\n");
 	writer.F("  vec2 stepUV = %s / texSize;\n", step);
@@ -231,8 +236,13 @@ static void WriteCelMin(ShaderWriter &writer, const char *step) {
 	writer.C("    if (o > r) { break; }\n");
 	writer.C("    vec4 c = ");
 	SampleLevel0(writer, "tex", "v_texcoord.xy + stepUV * o").C(";\n");
-	writer.C("    fmin = min(fmin, (floor(c.r * 255.0 + 0.5) * 256.0 + floor(c.g * 255.0 + 0.5)) / 65535.0);\n");
-	writer.C("    gmin = min(gmin, c.b);\n");
+	writer.C("    float f = (floor(c.r * 255.0 + 0.5) * 256.0 + floor(c.g * 255.0 + 0.5)) / 65535.0;\n");
+	writer.C("    float near = clamp((1.0 - f) / 0.06, 0.0, 1.0);\n");
+	writer.C("    float reach = max(r * near * near, 1.0);\n");
+	writer.C("    if (abs(o) <= reach + 0.001) {\n");
+	writer.C("      fmin = min(fmin, f);\n");
+	writer.C("      gmin = min(gmin, c.b);\n");
+	writer.C("    }\n");
 	writer.C("  }\n");
 }
 
@@ -268,7 +278,10 @@ Draw2DPipelineInfo GenerateDraw2DCelOutlineFs(ShaderWriter &writer) {
 	WriteCelMin(writer, celSteps[3]);
 	writer.C("  float d = ").SampleTexture2D("tex1", "v_texcoord.xy").C(".x;\n");
 	writer.C("  if (scaleFactor > 0.0) { d = 1.0 - d; }\n");
-	writer.C("  float outline = d > fmin + 0.0005 ? gmin * gmin * gmin : 1.0;\n");
+	// Under a pixel's width (the diagonal's reach is 0.293 of it), the line fades by how much of the pixel it covers.
+	writer.C("  float near = clamp((1.0 - fmin) / 0.06, 0.0, 1.0);\n");
+	writer.C("  float cover = clamp(abs(scaleFactor) / 0.293 * near * near, 0.0, 1.0);\n");
+	writer.C("  float outline = d > fmin + 0.0005 ? mix(1.0, gmin * gmin * gmin, cover) : 1.0;\n");
 	writer.C("  vec4 outColor = vec4(outline, outline, outline, 1.0);\n");
 	writer.EndFSMain("outColor");
 	return Draw2DPipelineInfo{ "draw2d_cel_outline", RASTER_COLOR, RASTER_COLOR, celSamplers };
