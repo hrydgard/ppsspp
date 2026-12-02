@@ -173,6 +173,7 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 	private NativeSurfaceManager surfaceManager = null;
 	private static LocationHelper mLocationHelper;
 	private static InfraredHelper mInfraredHelper;
+	private static boolean mInfraredHelperFailed = false;
 	private static CameraHelper mCameraHelper;
 
 	private static final String[] permissionsForStorage = {
@@ -546,14 +547,6 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		// the context they came from. So don't give them the activity.
 		if (mLocationHelper == null) {
 			mLocationHelper = new LocationHelper(getApplicationContext());
-		}
-		try {
-			if (mInfraredHelper == null) {
-				mInfraredHelper = new InfraredHelper(getApplicationContext());
-			}
-		} catch (Exception e) {
-			mInfraredHelper = null;
-			Log.i(TAG, "InfraredHelper exception: " + e);
 		}
 		if (mCameraHelper == null) {
 			mCameraHelper = new CameraHelper(getApplicationContext());
@@ -2126,6 +2119,16 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			}
 			return true;
 		} else if (command.equals("infrared_command")) {
+			// Created on first use: asking the IR service about the emitter can hang, and only the
+			// games that use the IR port need it.
+			if (mInfraredHelper == null && !mInfraredHelperFailed) {
+				try {
+					mInfraredHelper = new InfraredHelper(getApplicationContext());
+				} catch (Exception e) {
+					mInfraredHelperFailed = true;
+					Log.i(TAG, "InfraredHelper exception: " + e);
+				}
+			}
 			if (mInfraredHelper == null) {
 				return false;
 			}
