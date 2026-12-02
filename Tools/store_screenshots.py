@@ -30,20 +30,29 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # for phones, so the Android sizes here are typical devices rather than requirements. The open
 # foldable goes in the phone or tablet slot.
 #
-# The insets are the safe insets in portrait, top and bottom in pixels: the camera cutout on
-# Android, the Dynamic Island and home indicator on iOS (62 and 34 points on the 6.9" iPhone,
-# 20 points of home indicator on an iPad). The ones for the iPhone Duo and the Android devices
-# are estimates. Landscape shots are taken without insets.
+# The insets are the safe insets the app ends up with, as (left, top, right, bottom) in pixels,
+# for portrait and for landscape. On iOS that is what updateSafeInsets in ios/ViewController.mm
+# makes of the system's: only the larger of the side pair and the top/bottom pair is kept, and
+# screens bigger than an iPhone's get 38 points on each side in landscape for the rounded corners.
+#   6.9" iPhone: 62 points of Dynamic Island and 34 of home indicator, at 3 pixels per point.
+#   iPhone Duo folded: the sensor bar is an 84 point inset down the right edge in portrait, which
+#     is larger than the 34 points of home indicator, so that is the only one kept.
+#   iPhone Duo open: 82 points at the top and 34 at the bottom in portrait.
+#   iPad: 20 points of home indicator, at 2 pixels per point.
+# The iPhone Duo's are what developers have reported from devices, not from Apple, and its
+# landscape ones beyond the corners are not known. The Android ones are estimates of a camera
+# cutout.
+NO_INSETS = (0, 0, 0, 0)
 DEVICES = [
-	# name, store, width, height, density, top inset, bottom inset
-	('phone', 'android', 1080, 1920, 420, 110, 0),
-	('fold-open', 'android', 2076, 2152, 390, 100, 0),
-	('tablet-7', 'android', 1080, 1920, 320, 0, 0),
-	('tablet-10', 'android', 1440, 2560, 320, 0, 0),
-	('iphone-6.9', 'ios', 1320, 2868, 450, 186, 102),
-	('iphone-duo-folded', 'ios', 1398, 2034, 450, 150, 102),
-	('iphone-duo-open', 'ios', 2007, 2853, 450, 72, 60),
-	('ipad-13', 'ios', 2064, 2752, 400, 0, 40),
+	# name, store, width, height, density, portrait insets, landscape insets
+	('phone', 'android', 1080, 1920, 420, (0, 110, 0, 0), NO_INSETS),
+	('fold-open', 'android', 2076, 2152, 390, (0, 100, 0, 0), NO_INSETS),
+	('tablet-7', 'android', 1080, 1920, 320, NO_INSETS, NO_INSETS),
+	('tablet-10', 'android', 1440, 2560, 320, NO_INSETS, NO_INSETS),
+	('iphone-6.9', 'ios', 1320, 2868, 450, (0, 186, 0, 102), (186, 0, 186, 0)),
+	('iphone-duo-folded', 'ios', 1398, 2034, 450, (0, 0, 252, 0), NO_INSETS),
+	('iphone-duo-open', 'ios', 2007, 2853, 450, (0, 246, 0, 102), (114, 0, 114, 0)),
+	('ipad-13', 'ios', 2064, 2752, 400, (0, 0, 0, 40), (76, 0, 76, 40)),
 ]
 
 ORIENTATIONS = ('portrait', 'landscape')
@@ -88,8 +97,8 @@ def take(args, store, device, orientation, width, height, density, insets, scree
 		'--screenshot-save=%s' % out_path,
 		'--screenshot-delay=%s' % args.delay,
 	]
-	if orientation == 'portrait' and not args.no_insets:
-		cmd.append('--safe-insets=0,%d,0,%d' % insets)
+	if insets != NO_INSETS and not args.no_insets:
+		cmd.append('--safe-insets=%d,%d,%d,%d' % insets)
 	if store == 'ios':
 		# The App Store build has no Exit button.
 		cmd.append('--no-exit-button')
@@ -124,17 +133,17 @@ def main():
 	parser.add_argument('--store', choices=('android', 'ios'), help='only this store\'s devices')
 	parser.add_argument('--orientation', choices=ORIENTATIONS, help='only this orientation')
 	parser.add_argument('--density', type=float, help='use this density (Android terms, higher makes the UI larger) instead of each device\'s own, to try one out')
-	parser.add_argument('--no-insets', action='store_true', help='don\'t apply the safe insets in portrait')
+	parser.add_argument('--no-insets', action='store_true', help='don\'t apply the devices\' safe insets')
 	parser.add_argument('--delay', type=float, default=3.0, help='seconds to let the UI load before the screenshot (default: %(default)s)')
 	parser.add_argument('--timeout', type=float, default=60.0, help='seconds to wait for the app beyond the delay (default: %(default)s)')
 	parser.add_argument('--list', action='store_true', help='list the devices and exit')
 	args = parser.parse_args()
 
 	if args.list:
-		for name, store, width, height, density, top, bottom in DEVICES:
+		for name, store, width, height, density, portrait_insets, landscape_insets in DEVICES:
 			scale = 240.0 / (args.density or density)
-			print('%-8s %-18s %dx%d px, density %d, %dx%d dp, insets %d/%d px' % (
-				store, name, width, height, args.density or density, round(width * scale), round(height * scale), top, bottom))
+			print('%-8s %-18s %dx%d px, density %d, %dx%d dp, insets in px (left, top, right, bottom): portrait %s, landscape %s' % (
+				store, name, width, height, args.density or density, round(width * scale), round(height * scale), portrait_insets, landscape_insets))
 		return 0
 
 	names = [device[0] for device in DEVICES]
@@ -149,7 +158,7 @@ def main():
 
 	failures = []
 	# One at a time: each run is a full instance of the app on the same memory stick.
-	for name, store, width, height, density, top, bottom in DEVICES:
+	for name, store, width, height, density, portrait_insets, landscape_insets in DEVICES:
 		if args.device and name not in args.device:
 			continue
 		if args.store and store != args.store:
@@ -160,8 +169,9 @@ def main():
 			if (name, orientation) in SKIPPED:
 				continue
 			w, h = (width, height) if orientation == 'portrait' else (height, width)
+			insets = portrait_insets if orientation == 'portrait' else landscape_insets
 			for screen, screen_args in SCREENS:
-				error = take(args, store, name, orientation, w, h, args.density or density, (top, bottom), screen, screen_args)
+				error = take(args, store, name, orientation, w, h, args.density or density, insets, screen, screen_args)
 				if error:
 					failures.append('%s %s %s: %s' % (name, orientation, screen, error))
 					print('FAILED %s' % failures[-1], file=sys.stderr)

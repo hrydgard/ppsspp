@@ -460,6 +460,9 @@ float System_GetPropertyFloat(SystemProperty prop) {
 
 bool System_GetPropertyBool(SystemProperty prop) {
 	switch (prop) {
+	case SYSPROP_DISPLAY_HAS_CAMERA_CUTOUT:
+		// Like the phones --safe-insets stands in for, so that the side insets are kept.
+		return g_safeInsets[0] != 0.0f || g_safeInsets[1] != 0.0f || g_safeInsets[2] != 0.0f || g_safeInsets[3] != 0.0f;
 	case SYSPROP_HAS_TEXT_CLIPBOARD:
 	case SYSPROP_HAS_DEBUGGER:
 	case SYSPROP_HAS_FILE_BROWSER:
