@@ -438,6 +438,9 @@ NoticeView::NoticeView(NoticeLevel level, std::string_view text, std::string_vie
 		layoutParams_->width = UI::FILL_PARENT;
 		layoutParams_->height = UI::WRAP_CONTENT;
 	}
+	// A notice has its own background color, so it's rounded even where the parent layout never
+	// sets corners. A layout that does (like a ChoiceGroup) still overrides this.
+	roundCorners_ = RoundCorners::All;
 }
 
 void NoticeView::GetContentDimensionsBySpec(const UIContext &dc, UI::MeasureSpec horiz, UI::MeasureSpec vert, float &w, float &h) const {
