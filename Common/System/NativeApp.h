@@ -94,6 +94,9 @@ void NativeShutdownGraphics(GraphicsContext *graphicsContext);
 void NativeShutdown();
 
 void PostLoadConfig();
+// Loads the config again, after the memory stick folder changed or became readable. Keeps the
+// graphics backend that's running, and applies the command line again.
+void ReloadConfigInPlace();
 
 // Returns false on failure. Shouldn't really happen, though.
 bool NativeSaveSecret(std::string_view nameOfSecret, std::string_view data);
