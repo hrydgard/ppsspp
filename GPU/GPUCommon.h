@@ -444,6 +444,8 @@ protected:
 	bool displayResized_ = false;
 	bool renderResized_ = false;
 	bool configChanged_ = false;
+	// Smooth 16-bit color rounding turned off, since the game reads a framebuffer's color as another format.
+	bool noSmooth16BitColor_ = false;
 	DrawType lastDraw_ = DRAW_UNKNOWN;
 	GEPrimitiveType lastPrim_ = GE_PRIM_INVALID;
 

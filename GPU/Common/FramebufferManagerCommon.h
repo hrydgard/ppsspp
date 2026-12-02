@@ -500,6 +500,10 @@ public:
 	bool SoftStencilMatches() const { return softStencilVfb_ && softStencilVfb_ == currentRenderVfb_ && softStencilParam_ == SoftStencilParam(); }
 	// The parameters of the current stencil test, as DRAW2D_STENCIL_MASK takes them.
 	static int SoftStencilParam();
+	// A framebuffer's color was read as another format (see GPUCommon::BeginHostFrame).
+	bool ReinterpretsColor() const {
+		return reinterpretsColor_;
+	}
 	bool SmoothsEffects() const {
 		return bloomHack_ == BLOOMHACK_AUTO_SMOOTH;
 	}
@@ -948,6 +952,7 @@ protected:
 	Draw::Framebuffer *filterSourceCopy_ = nullptr;
 	int filterSourceBindSeq_ = -1;
 	int filterSourceFrame_ = -1;
+	bool reinterpretsColor_ = false;
 	const VirtualFramebuffer *averagedSourceVfb_ = nullptr;
 	Draw::Framebuffer *averagedSourceCopy_ = nullptr;
 	int averagedSourceBindSeq_ = -1;
