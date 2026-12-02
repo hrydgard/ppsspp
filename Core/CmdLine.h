@@ -26,6 +26,9 @@ struct CommandLineOptions {
 	// If returns CommandLineParseResult::Exit or ::Error, the program should exit immediately (with an error return code if Error).
 	CommandLineParseResult Parse(int argc, const char *argv[], CmdLineMode mode = CmdLineMode::Application);
 	void ApplyToConfig() const;
+	// The options that pick which folders and config files to use (--memstick, --config and so on),
+	// quoted as a Windows command line. A restart with new arguments needs to pass these on.
+	std::string FolderArgsForRestart() const;
 	int PrintUsage(const char *progname, const char *situationText) const;
 
 	CmdLineMode mode;

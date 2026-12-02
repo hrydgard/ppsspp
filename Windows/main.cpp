@@ -127,6 +127,8 @@ static std::string g_gpuDriverVersion;
 static std::string g_computerName;
 
 static std::string g_restartArgs;
+// Passed on when restarting with new arguments, so the new instance uses the same folders.
+static std::string g_folderArgs;
 
 int g_activeWindow = 0;
 int g_lastNumInstances = 0;
@@ -676,6 +678,9 @@ bool System_MakeRequest(SystemRequestType type, int requestId, const std::string
 	{
 		g_restartArgs = param1;
 		if (!g_restartArgs.empty()) {
+			if (!g_folderArgs.empty()) {
+				g_restartArgs = g_folderArgs + " " + g_restartArgs;
+			}
 			AddDebugRestartArgs();
 		}
 		g_Config.bRestartRequired = true;
@@ -1213,6 +1218,7 @@ int WINAPI WinMain(HINSTANCE _hInstance, HINSTANCE hPrevInstance, LPSTR szCmdLin
 		// Continue with launch.
 		break;
 	}
+	g_folderArgs = cmdLineOptions.FolderArgsForRestart();
 
 	if (iCmdShow == SW_MAXIMIZE) {
 		// Consider this to mean --fullscreen. I guess frontends might use it?
