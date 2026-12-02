@@ -77,6 +77,7 @@ RatingChoice::RatingChoice(std::string_view captionKey, int *value, UI::LayoutPa
 
 	group_->SetSpacing(0.0f);
 	RatingChoice::SetupChoices();
+	group_->SetRoundCorners();
 }
 
 void RatingChoice::Update() {
@@ -156,6 +157,7 @@ void CompatRatingChoice::SetupChoices() {
 	AddChoice(2, rp->T("In-game"));
 	AddChoice(3, rp->T("Menu/Intro"));
 	AddChoice(4, rp->T("Nothing"));
+	group_->SetRoundCorners();
 }
 
 ReportScreen::ReportScreen(const Path &gamePath)
@@ -258,6 +260,8 @@ void ReportScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 
 	ChoiceGroupList *list = parent->Add(new ChoiceGroupList());
 
+	list->SetSpacing(12);
+
 	submit_ = list->Add(new ChoiceGroup())->Add(new Choice(rp->T("Submit Feedback"), ImageID("I_CHECKMARK")));
 	submit_->OnClick.Handle(this, &ReportScreen::HandleSubmit);
 	submit_->SetEnabled(false); // Waiting for CRC
@@ -278,10 +282,10 @@ void ReportScreen::CreateContentViews(UI::ViewGroup *parent) {
 
 	bool portrait = GetDeviceOrientation() == DeviceOrientation::Portrait;
 
-	leftColumnItems->Add(new TextView(rp->T("FeedbackDesc", "How's the emulation? Let us and the community know!"), FLAG_WRAP_TEXT, false, new LinearLayoutParams(Margins(12, 5, 0, 5))))->SetShadow(true);
+	leftColumnItems->Add(new TextView(rp->T("FeedbackDesc", "How's the emulation? Let us and the community know!"), FLAG_WRAP_TEXT, false))->SetShadow(true);
 	if (!Reporting::IsEnabled()) {
 		auto sy = GetI18NCategory(I18NCat::SYSTEM);
-		reportingNotice_ = leftColumnItems->Add(new TextView(rp->T("FeedbackDisabled", "Compatibility server reports must be enabled."), FLAG_WRAP_TEXT, false, new LinearLayoutParams(Margins(12, 5, 0, 5))));
+		reportingNotice_ = leftColumnItems->Add(new TextView(rp->T("FeedbackDisabled", "Compatibility server reports must be enabled."), FLAG_WRAP_TEXT, false));
 		reportingNotice_->SetShadow(true);
 		reportingNotice_->SetTextColor(0xFF3030FF);
 		CheckBox *reporting = leftColumnItems->Add(new CheckBox(&enableReporting_, sy->T("Enable Compatibility Server Reports")));
@@ -293,20 +297,20 @@ void ReportScreen::CreateContentViews(UI::ViewGroup *parent) {
 
 #ifdef MOBILE_DEVICE
 	if (!Core_GetPowerSaving() && !Reporting::HasCRC(gamePath_)) {
-		auto crcWarning = new TextView(rp->T("FeedbackIncludeCRC", "Note: Battery will be used to send a disc CRC"), FLAG_WRAP_TEXT, false, new LinearLayoutParams(Margins(12, 5, 0, 5)));
+		auto crcWarning = new TextView(rp->T("FeedbackIncludeCRC", "Note: Battery will be used to send a disc CRC"), FLAG_WRAP_TEXT, false);
 		crcWarning->SetShadow(true);
 		crcWarning->SetEnabledPtr(&enableReporting_);
 		leftColumnItems->Add(crcWarning);
 	}
 #endif
 
-	crcInfo_ = leftColumnItems->Add(new TextView("", FLAG_WRAP_TEXT, false, new LinearLayoutParams(Margins(12, 5, 0, 5))));
+	crcInfo_ = leftColumnItems->Add(new TextView("", FLAG_WRAP_TEXT, false));
 	crcInfo_->SetShadow(true);
 	crcInfo_->SetVisibility(V_GONE);
 
 	if (tookScreenshot_ && !screenshotFilename_.empty()) {
-		leftColumnItems->Add(new CheckBox(&includeScreenshot_, rp->T("FeedbackIncludeScreen", "Include a screenshot")))->SetEnabledPtr(&enableReporting_);
-		screenshot_ = leftColumnItems->Add(new AsyncImageFileView(screenshotFilename_, IS_KEEP_ASPECT, new LinearLayoutParams(300, WRAP_CONTENT, Margins(12, 0))));
+		leftColumnItems->Add(new ChoiceGroup())->Add(new CheckBox(&includeScreenshot_, rp->T("FeedbackIncludeScreen", "Include a screenshot")))->SetEnabledPtr(&enableReporting_);
+		screenshot_ = leftColumnItems->Add(new AsyncImageFileView(screenshotFilename_, IS_KEEP_ASPECT, new LinearLayoutParams(300, WRAP_CONTENT)));
 	} else {
 		if (tookScreenshot_) {
 			includeScreenshot_ = false;
@@ -315,7 +319,7 @@ void ReportScreen::CreateContentViews(UI::ViewGroup *parent) {
 	}
 
 	leftColumnItems->Add(new CompatRatingChoice("Overall", (int *)&overall_))->SetEnabledPtrs(&enableReporting_)->OnChoice.Handle(this, &ReportScreen::HandleChoice);
-	overallDescription_ = leftColumnItems->Add(new TextView("", FLAG_WRAP_TEXT, false, new LinearLayoutParams(Margins(10, 0))));
+	overallDescription_ = leftColumnItems->Add(new TextView("", FLAG_WRAP_TEXT, false));
 	overallDescription_->SetShadow(true);
 
 	LinearLayout *ratingsHolder = new LinearLayoutList(ORIENT_VERTICAL, new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT));

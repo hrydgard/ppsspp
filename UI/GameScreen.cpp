@@ -442,8 +442,7 @@ void GameScreen::CreateContentViews(UI::ViewGroup *parent) {
 	// Most game discs carry a firmware updater, which holds files we'd like to have, like the fonts.
 	if ((knownFlags_ & GameInfoFlags::BUNDLED_UPDATE_INFO) && info_->bundledUpdate.present) {
 		char temp[256];
-		snprintf(temp, sizeof(temp), "%s: %s, %s", ga->T_cstr("Firmware update on disc"),
-			info_->bundledUpdate.Describe().c_str(), NiceSizeFormat(info_->bundledUpdate.archiveSize).c_str());
+		snprintf(temp, sizeof(temp), "%s: %s", ga->T_cstr("Firmware update on disc"), info_->bundledUpdate.Describe().c_str());
 		TextView *tvUpdate = mainGameInfo->Add(new TextView(temp, ALIGN_LEFT, true, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 		tvUpdate->SetShadow(true);
 	}
@@ -462,7 +461,19 @@ void GameScreen::CreateContentViews(UI::ViewGroup *parent) {
 		}
 	}
 
-	infoLayout->Add(new TextView(GetFriendlyPath(gamePath_), ALIGN_LEFT | FLAG_WRAP_TEXT, true, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)))->SetShadow(true);
+	ClickableTextView *path = infoLayout->Add(new ClickableTextView(GetFriendlyPath(gamePath_), ALIGN_LEFT | FLAG_WRAP_TEXT, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+	path->SetShadow(true);
+	path->SetTextSize(UI::TextSize::Small);
+#ifdef _DEBUG
+	path->OnClick.Add([](UI::EventParams &e) {
+		TextView *view = dynamic_cast<TextView *>(e.v);
+		if (view) {
+			System_CopyStringToClipboard(view->GetText());
+		}
+		auto di = GetI18NCategory(I18NCat::DIALOG);
+		g_OSD.Show(OSDType::MESSAGE_INFO, ApplySafeSubstitutions(di->T("Copied to clipboard: %1"), view->GetText()), 0.0f, "copyToClip");
+	});
+#endif
 
 	std::string timeStr;
 	if (g_Config.TimeTracker().GetPlayedTimeString(info_->id, &timeStr)) {

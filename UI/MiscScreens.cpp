@@ -616,6 +616,7 @@ void CreditsScreen::CreateDialogViews(UI::ViewGroup *parent) {
 		gold->SetIconRight(ImageID("I_ICON_GOLD"), 0.5f);
 		gold->SetImageScale(0.6f);  // for the left-icon in case of vertical.
 		gold->SetShine(true);
+		gold->SetHighlighted(true);
 
 		left->Add(new ChoiceGroup())->Add(gold)->OnClick.Add([sm](UI::EventParams) {
 			LaunchBuyGold(sm);

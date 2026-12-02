@@ -108,8 +108,9 @@ public:
 
 	void Recurse(std::function<void(View *)> func) override;
 
-
 protected:
+	void AutoRoundChildren(RoundCorners outerCorners, Orientation orientation, float spacing);
+
 	std::string DescribeListUnordered(std::string_view heading) const;
 	std::string DescribeListOrdered(std::string_view heading) const;
 
@@ -308,6 +309,10 @@ public:
 		padding_ = padding;
 	}
 	std::string DescribeLog() const override { return "FlowLayout: " + View::DescribeLog(); }
+
+	// Override, applies rounding to the corners of the child views, based on their position in the layout and the orientation. Masked by the outerCorners.
+	// Note that if the view's spacing is not 0.0f, all views will get the rounded corners since they will appear separate.
+	void SetRoundCorners(RoundCorners outerCorners = RoundCorners::All) override;
 
 private:
 	struct Row {
