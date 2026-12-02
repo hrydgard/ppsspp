@@ -192,6 +192,8 @@ public:
 
 	// Use dev-store.ppsspp.org for the Homebrew Store (--dev-store). Not saved.
 	bool bDevStore = false;
+	// Shown on the main screen instead of PPSSPP_GIT_VERSION (--version-override). Not saved.
+	std::string sVersionOverride;
 
 	// Debugger
 	bool bAutoRun;  // start immediately

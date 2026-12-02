@@ -336,7 +336,14 @@ static float ScreenDPI() {
 	return 96.0f;  // TODO UWP
 }
 #else
+// --dpi and --mobile-ui.
+static float g_forcedDPIScale = 0.0f;
+static bool g_mobileUI = false;
+
 static float ScreenDPI() {
+	if (g_forcedDPIScale > 0.0f) {
+		return 96.0f * g_forcedDPIScale;
+	}
 	HDC screenDC = GetDC(nullptr);
 	int dotsPerInch = GetDeviceCaps(screenDC, LOGPIXELSY);
 	ReleaseDC(nullptr, screenDC);
@@ -381,7 +388,7 @@ int64_t System_GetPropertyInt(SystemProperty prop) {
 	case SYSPROP_AUDIO_FRAMES_PER_BUFFER:
 		return g_audioBackend ? g_audioBackend->PeriodFrames() : -1;
 	case SYSPROP_DEVICE_TYPE:
-		return DEVICE_TYPE_DESKTOP;
+		return g_mobileUI ? DEVICE_TYPE_MOBILE : DEVICE_TYPE_DESKTOP;
 	case SYSPROP_DISPLAY_COUNT:
 		return GetSystemMetrics(SM_CMONITORS);
 	case SYSPROP_KEYBOARD_LAYOUT:
@@ -1225,6 +1232,9 @@ int WINAPI WinMain(HINSTANCE _hInstance, HINSTANCE hPrevInstance, LPSTR szCmdLin
 		cmdLineOptions.fullscreen = true;
 	}
 
+	g_mobileUI = cmdLineOptions.mobileUI.value_or(false);
+	g_forcedDPIScale = (float)cmdLineOptions.dpi.value_or(0.0);
+
 	SetCurrentThreadName("Main");
 
 	TimeInit();
@@ -1287,6 +1297,15 @@ int WINAPI WinMain(HINSTANCE _hInstance, HINSTANCE hPrevInstance, LPSTR szCmdLin
 		ERROR_LOG(Log::System, "Failed to load Media Foundation functions");
 		// Let's unregister again.
 		UnRegisterCMPTMFApis();
+	}
+
+	if (cmdLineOptions.dpi.has_value()) {
+		// The scale asked for is the one to get, without the UI size setting on top.
+		g_Config.iUIScaleFactor = 0;
+		g_Config.DoNotSaveSetting(&g_Config.iUIScaleFactor);
+	}
+	if (cmdLineOptions.xres.has_value() && cmdLineOptions.yres.has_value()) {
+		MainWindow::ForceClientSize(cmdLineOptions.xres.value(), cmdLineOptions.yres.value());
 	}
 
 	ContextMenuInit(_hInstance);
