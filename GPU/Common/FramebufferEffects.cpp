@@ -128,6 +128,9 @@ void FramebufferManagerCommon::UpdateEffectRenderTarget(VirtualFramebuffer *vfb)
 	if (useBufferedRendering_ && BloomHackRendersEffectsAt1x(bloomHack_) && (vfb->renderScaleFactor != 1 || vfb->effectAt1x) && vfb->effectAt1x != IsEffectBuffer(vfb)) {
 		ResizeFramebufFBO(vfb, vfb->bufferWidth, vfb->bufferHeight, true);
 		gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_FRAMEBUFFER_DIM);
+	} else if (useBufferedRendering_ && vfb->renderScaleFactor != 1 && !vfb->reinterpretedAt1x && ReinterpretedAt1x(vfb)) {
+		ResizeFramebufFBO(vfb, vfb->bufferWidth, vfb->bufferHeight, true);
+		gstate_c.Dirty(DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_FRAMEBUFFER_DIM);
 	}
 	SetEffect16Bit(vfb);
 }

@@ -81,8 +81,19 @@ void FramebufferManagerCommon::Init(int msaaLevel) {
 	NotifyRenderResized(displayLayoutConfigCopy_, msaaLevel);
 }
 
+// With compat.ini's ForceLowerResolutionForEffectsOn and the Auto levels: a framebuffer whose color the game reads
+// as another format, which takes exact 1x pixels. Outrun 2006 and DiRT 2 build their water in small buffers that
+// way, not used like an effect, which Auto alone left at full resolution: the water turned to noise. Aggressive's
+// size rule caught those, but also DiRT 2's car shadow buffer, which came out blocky.
+bool FramebufferManagerCommon::ReinterpretedAt1x(const VirtualFramebuffer *vfb) const {
+	if (bloomHack_ < BLOOMHACK_AUTO || !PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn || !vfb->reinterpreted) {
+		return false;
+	}
+	return (vfb->usageFlags & (FB_USAGE_COLOR_MIXED_DEPTH | FB_USAGE_DISPLAYED_FRAMEBUFFER)) == 0;
+}
+
 int FramebufferManagerCommon::EffectiveBloomHack() {
-	if (PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn) {
+	if (PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn && g_Config.iBloomHack < BLOOMHACK_AUTO) {
 		return 3;
 	} else if (PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOff) {
 		// That's for the levels that go by size alone: the Auto ones only take buffers used like an effect.
@@ -1001,6 +1012,8 @@ void FramebufferManagerCommon::CopyToColorFromOverlappingFramebuffers(VirtualFra
 				}
 
 				// Reinterpret!
+				src->reinterpreted = true;
+				dst->reinterpreted = true;
 				reinterpretsColor_ = true;
 				WARN_LOG_N_TIMES(reint, 5, Log::FrameBuf, "Reinterpret detected from %08x_%s to %08x_%s",
 					src->fb_address, GeBufferFormatToString(src->fb_format),
@@ -2180,6 +2193,13 @@ void FramebufferManagerCommon::ResizeFramebufFBO(VirtualFramebuffer *vfb, int w,
 		// Outlines stay at full resolution, as sharp as the models (see DrawCelOutline).
 		force1x = IsEffectBuffer(vfb) && !IsCelOutlineBuffer(vfb);
 		break;
+	}
+	// compat.ini's ForceLowerResolutionForEffectsOn: effects that break at higher resolutions. The other levels are
+	// Aggressive then (see EffectiveBloomHack). The Auto ones stay, and also take what the game reads as another
+	// format (see ReinterpretedAt1x).
+	vfb->reinterpretedAt1x = !force1x && ReinterpretedAt1x(vfb);
+	if (vfb->reinterpretedAt1x) {
+		force1x = true;
 	}
 
 	if ((vfb->usageFlags & FB_USAGE_COLOR_MIXED_DEPTH) && !PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn) {

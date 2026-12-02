@@ -156,6 +156,9 @@ struct VirtualFramebuffer {
 
 	// Rendered at 1x as an effect buffer (see FramebufferManagerCommon::IsEffectBuffer).
 	bool effectAt1x = false;
+	// Its color was read as another format, or it was read from another (see ReinterpretedAt1x), and at 1x for that.
+	bool reinterpreted = false;
+	bool reinterpretedAt1x = false;
 
 	// These are mainly used for garbage collection purposes and similar.
 	// Cannot be used to determine new-ness against a similar other buffer, since they are
@@ -856,6 +859,7 @@ protected:
 	int pixelHeight_ = 0;
 	int bloomHack_ = 0;
 	bool updatePostShaders_ = false;
+	bool ReinterpretedAt1x(const VirtualFramebuffer *vfb) const;
 	static int EffectiveBloomHack();
 	void ForgetEffectFramebuffer(const VirtualFramebuffer *v);
 	void ResetEffects();
