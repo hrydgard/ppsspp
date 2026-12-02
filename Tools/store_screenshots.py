@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Takes the app store screenshots of PPSSPP's UI, using the Windows build.
+
+Each screenshot is a separate run of the app, in a window whose contents have the pixel size and
+density of the device, showing the phone and tablet UI:
+
+    python Tools/store_screenshots.py --memstick D:/DemoMemstick --version v1.21 --out screenshots
+
+The memstick directory is the one holding PSP/GAME and PSP/SYSTEM, so its ppsspp.ini decides the
+settings and the recent games shown. Window size and scale from this script are not saved to it.
+
+Use --list to see the devices, and --device / --orientation to take only some of them.
+"""
+
+import argparse
+import os
+import platform
+import struct
+import subprocess
+import sys
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Sizes are portrait, in pixels. density is in Android terms (160 = 1 dp per pixel), and PPSSPP
+# lays its UI out at 240 / density dp per pixel on both Android and iOS. For iOS that makes density
+# 150 times the screen's scale on a phone and 200 times it on an iPad (see ios/ViewController.mm).
+#
+# App Store sizes are fixed per display, from Apple's "Screenshot specifications" page.
+# Google Play takes anything from 1080 to 7680 pixels at 16:9 or 9:16 for tablets, and up to 2:1
+# for phones, so the Android sizes here are typical devices rather than requirements. The open
+# foldable goes in the phone or tablet slot.
+DEVICES = [
+	# name, store, width, height, density
+	('phone', 'android', 1080, 1920, 420),
+	('fold-open', 'android', 2076, 2152, 390),
+	('tablet-7', 'android', 1080, 1920, 320),
+	('tablet-10', 'android', 1440, 2560, 320),
+	('iphone-6.9', 'ios', 1320, 2868, 450),
+	('iphone-duo-folded', 'ios', 1398, 2034, 450),
+	('iphone-duo-open', 'ios', 2007, 2853, 450),
+	('ipad-13', 'ios', 2064, 2752, 400),
+]
+
+ORIENTATIONS = ('portrait', 'landscape')
+
+# name, extra arguments for the app.
+SCREENS = [
+	('main', []),
+]
+
+
+def default_exe():
+	arch = 'ARM64' if platform.machine().upper() in ('ARM64', 'AARCH64') else '64'
+	return os.path.join(REPO_ROOT, 'PPSSPPWindows%s.exe' % arch)
+
+
+def png_size(path):
+	with open(path, 'rb') as f:
+		header = f.read(24)
+	if len(header) < 24 or header[:8] != b'\x89PNG\r\n\x1a\n':
+		return None
+	return struct.unpack('>II', header[16:24])
+
+
+def take(args, store, device, orientation, width, height, density, screen, screen_args):
+	out_dir = os.path.join(os.path.abspath(args.out), store)
+	os.makedirs(out_dir, exist_ok=True)
+	out_path = os.path.join(out_dir, '%s-%s-%s.png' % (device, orientation, screen))
+	if os.path.exists(out_path):
+		os.remove(out_path)
+
+	cmd = [
+		args.exe,
+		'--windowed',
+		'--mobile-ui',
+		'--skip-logo',
+		'--xres=%d' % width,
+		'--yres=%d' % height,
+		'--dpi=%s' % (density / 240.0),
+		'--screenshot-save=%s' % out_path,
+		'--screenshot-delay=%s' % args.delay,
+	]
+	if args.memstick:
+		cmd.append('--memstick=%s' % os.path.abspath(args.memstick))
+	if args.version:
+		cmd.append('--version-override=%s' % args.version)
+	cmd += screen_args
+
+	try:
+		subprocess.run(cmd, timeout=args.delay + args.timeout)
+	except subprocess.TimeoutExpired:
+		# subprocess.run has killed it.
+		return 'timed out'
+
+	if not os.path.exists(out_path):
+		return 'no screenshot was written'
+	size = png_size(out_path)
+	if size != (width, height):
+		return 'the screenshot is %s, not %dx%d' % ('%dx%d' % size if size else 'not a PNG', width, height)
+	print('%s  %dx%d' % (out_path, width, height))
+	return None
+
+
+def main():
+	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	parser.add_argument('--exe', default=default_exe(), help='the PPSSPP Windows executable (default: %(default)s)')
+	parser.add_argument('--memstick', help='memory stick directory to run with (default: the app\'s own)')
+	parser.add_argument('--version', help='version to show on the main screen instead of the build\'s own, like v1.21')
+	parser.add_argument('--out', default='store_screenshots', help='output directory (default: %(default)s)')
+	parser.add_argument('--device', action='append', help='only this device (may be repeated)')
+	parser.add_argument('--store', choices=('android', 'ios'), help='only this store\'s devices')
+	parser.add_argument('--orientation', choices=ORIENTATIONS, help='only this orientation')
+	parser.add_argument('--delay', type=float, default=3.0, help='seconds to let the UI load before the screenshot (default: %(default)s)')
+	parser.add_argument('--timeout', type=float, default=60.0, help='seconds to wait for the app beyond the delay (default: %(default)s)')
+	parser.add_argument('--list', action='store_true', help='list the devices and exit')
+	args = parser.parse_args()
+
+	if args.list:
+		for name, store, width, height, density in DEVICES:
+			scale = 240.0 / density
+			print('%-8s %-18s %dx%d px, %dx%d dp' % (store, name, width, height, round(width * scale), round(height * scale)))
+		return 0
+
+	names = [device[0] for device in DEVICES]
+	for name in args.device or []:
+		if name not in names:
+			parser.error('unknown device %s (--list shows them)' % name)
+	args.exe = os.path.abspath(args.exe)
+	if not os.path.isfile(args.exe):
+		parser.error('%s does not exist, build it or pass --exe' % args.exe)
+	if args.memstick and not os.path.isdir(args.memstick):
+		parser.error('%s is not a directory' % args.memstick)
+
+	failures = []
+	# One at a time: each run is a full instance of the app on the same memory stick.
+	for name, store, width, height, density in DEVICES:
+		if args.device and name not in args.device:
+			continue
+		if args.store and store != args.store:
+			continue
+		for orientation in ORIENTATIONS:
+			if args.orientation and orientation != args.orientation:
+				continue
+			w, h = (width, height) if orientation == 'portrait' else (height, width)
+			for screen, screen_args in SCREENS:
+				error = take(args, store, name, orientation, w, h, density, screen, screen_args)
+				if error:
+					failures.append('%s %s %s: %s' % (name, orientation, screen, error))
+					print('FAILED %s' % failures[-1], file=sys.stderr)
+
+	if failures:
+		print('%d screenshots failed' % len(failures), file=sys.stderr)
+		return 1
+	return 0
+
+
+if __name__ == '__main__':
+	sys.exit(main())
