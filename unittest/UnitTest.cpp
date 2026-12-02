@@ -5367,6 +5367,86 @@ static bool TestStereoResamplerExcessDrop() {
 	return true;
 }
 
+// A block dropped because the buffer is full, and the buffer running dry, both used to leave a step
+// in the waveform. Now the next block is eased in from the last queued sample, and running dry fades
+// to silence and eases back in.
+static bool TestStereoResamplerDeclick() {
+	struct Restore {
+		bool fastForward = PSP_CoreParameter().fastForward;
+		bool extraBuffering = g_Config.bExtraAudioBuffering;
+		~Restore() {
+			PSP_CoreParameter().fastForward = fastForward;
+			g_Config.bExtraAudioBuffering = extraBuffering;
+		}
+	} restore;
+	PSP_CoreParameter().fastForward = false;
+	g_Config.bExtraAudioBuffering = false;
+
+	StereoResampler resampler;
+	const int rate = 44100;
+	const double step = 2.0 * 3.14159265358979 * 440.0 / rate;
+	int64_t phase = 0;
+	// Blocks of 50 frames, about half a period: skipping one lands on the other side of the wave.
+	const int block = 50;
+	auto push = [&]() {
+		std::vector<s32> data(block * 2);
+		for (int i = 0; i < block; i++) {
+			const s32 v = (s32)(10000.0 * sin(step * (double)phase++));
+			data[i * 2] = v;
+			data[i * 2 + 1] = v;
+		}
+		resampler.PushSamples(data.data(), block, 1.0f);
+	};
+
+	std::vector<s16> out;
+	const int pull = 441;
+	auto mix = [&]() {
+		std::vector<s16> chunk(pull * 2);
+		const int mixed = resampler.Mix(chunk.data(), pull, false, rate);
+		out.insert(out.end(), chunk.begin(), chunk.end());
+		return mixed;
+	};
+
+	// Fill until a block is dropped.
+	int dropped = 0;
+	for (int i = 0; i < 200 && !dropped; i++) {
+		const int before = resampler.BufferedSamples();
+		push();
+		if (resampler.BufferedSamples() == before) {
+			dropped++;
+		}
+	}
+	EXPECT_EQ_INT(dropped, 1);
+	mix();
+	push();
+	// Drain until it runs dry, then resume, as after an emulator stall.
+	int underruns = 0;
+	for (int i = 0; i < 20 && !underruns; i++) {
+		if (mix() < pull) {
+			underruns++;
+		}
+	}
+	EXPECT_EQ_INT(underruns, 1);
+	// The padding faded to silence.
+	EXPECT_EQ_INT(out[out.size() - 2], 0);
+	EXPECT_EQ_INT(out[out.size() - 1], 0);
+	for (int i = 0; i < 10; i++) {
+		push();
+	}
+	mix();
+
+	// A 440 Hz sine at this level moves at most about 630 per sample, a ramp adds up to about 320.
+	int worst = 0;
+	for (size_t i = 2; i < out.size(); i += 2) {
+		worst = std::max(worst, abs(out[i] - out[i - 2]));
+	}
+	if (worst > 1200) {
+		printf("Worst step %d, a discontinuity\n", worst);
+		return false;
+	}
+	return true;
+}
+
 TestItem availableTests[] = {
 #if PPSSPP_ARCH(ARM64) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
 	TEST_ITEM(Arm64Emitter),
@@ -5493,6 +5573,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(SaveStateMounts),
 	TEST_ITEM(SaveStatePeek),
 	TEST_ITEM(StereoResamplerExcessDrop),
+	TEST_ITEM(StereoResamplerDeclick),
 	TEST_ITEM(IconCacheLoad),
 };
 

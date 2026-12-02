@@ -85,6 +85,29 @@ private:
 	u32 windowSamples_ = 0;
 	int droppedExcess_ = 0;
 
+	// De-clicking. A ramp adds an offset that shrinks to zero over DECLICK_RAMP frames (about 1.5 ms),
+	// continuing across calls, so that the new data starts where the old left off.
+	static constexpr int DECLICK_RAMP = 64;
+	struct DeclickRamp {
+		int off[2]{};
+		int left = 0;
+		void Start(int offL, int offR) {
+			off[0] = offL;
+			off[1] = offR;
+			left = DECLICK_RAMP;
+		}
+		void Apply(int16_t &l, int16_t &r);
+	};
+	// Output side (audio thread): the last sample sent, and easing the real data back in after
+	// running dry.
+	int16_t lastOut_[2]{};
+	bool rampInPending_ = false;
+	DeclickRamp rampIn_;
+	// Input side (emulator thread): the last sample written, and easing in the block after a dropped one.
+	int16_t lastWritten_[2]{};
+	bool rampWritePending_ = false;
+	DeclickRamp rampWrite_;
+
 	int64_t inputSampleCount_ = 0;
 	int64_t outputSampleCount_ = 0;
 

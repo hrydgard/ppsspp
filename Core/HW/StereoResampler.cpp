@@ -182,6 +182,12 @@ inline int16_t MixSingleSample(int16_t s1, int16_t s2, uint16_t frac) {
 		return (int16_t)value;
 }
 
+void StereoResampler::DeclickRamp::Apply(int16_t &l, int16_t &r) {
+	l = clamp_s16(l + off[0] * left / DECLICK_RAMP);
+	r = clamp_s16(r + off[1] * left / DECLICK_RAMP);
+	left--;
+}
+
 // Executed from sound stream thread, pulling sound out of the buffer.
 int StereoResampler::Mix(s16 *samples, unsigned int numSamples, bool consider_framelimit, int sample_rate) {
 	if (!samples)
@@ -292,14 +298,30 @@ int StereoResampler::Mix(s16 *samples, unsigned int numSamples, bool consider_fr
 	const int mixed = currentSample / 2;
 	outputSampleCount_ += mixed;
 
-	// Padding with the last value to reduce clicking
-	short s[2];
-	// The last frame consumed starts at indexR - 2, left first.
-	s[0] = buffer_[(indexR - 2) & INDEX_MASK];
-	s[1] = buffer_[(indexR - 1) & INDEX_MASK];
-	for (; currentSample < numSamples * 2; currentSample += 2) {
-		samples[currentSample] = s[0];
-		samples[currentSample + 1] = s[1];
+	// After running dry, ease from the last sample sent into the new data instead of jumping to it.
+	if (rampInPending_ && mixed > 0) {
+		rampIn_.Start(lastOut_[0] - samples[0], lastOut_[1] - samples[1]);
+		rampInPending_ = false;
+	}
+	for (int i = 0; i < mixed && rampIn_.left > 0; i++) {
+		rampIn_.Apply(samples[i * 2], samples[i * 2 + 1]);
+	}
+
+	// Running dry: fade the last sample to silence. Holding it and then jumping back to the new data clicks.
+	if (currentSample < numSamples * 2) {
+		const int startL = mixed > 0 ? samples[(mixed - 1) * 2] : lastOut_[0];
+		const int startR = mixed > 0 ? samples[(mixed - 1) * 2 + 1] : lastOut_[1];
+		for (int i = 0; currentSample < numSamples * 2; currentSample += 2, i++) {
+			const int w = std::max(0, DECLICK_RAMP - i);
+			samples[currentSample] = (s16)(startL * w / DECLICK_RAMP);
+			samples[currentSample + 1] = (s16)(startR * w / DECLICK_RAMP);
+		}
+		rampIn_.left = 0;
+		rampInPending_ = true;
+	}
+	if (numSamples > 0) {
+		lastOut_[0] = samples[(numSamples - 1) * 2];
+		lastOut_[1] = samples[(numSamples - 1) * 2 + 1];
 	}
 
 	// Flush cached variable
@@ -335,6 +357,8 @@ void StereoResampler::PushSamples(const s32 *samples, unsigned int numSamples, f
 			overrunCount_++;
 		}
 		// TODO: "Timestretch" by doing a windowed overlap with existing buffer content?
+		// The next block written must not jump from what is already queued.
+		rampWritePending_ = true;
 		return;
 	}
 
@@ -348,6 +372,19 @@ void StereoResampler::PushSamples(const s32 *samples, unsigned int numSamples, f
 		ClampBufferToS16WithVolume(&buffer_[0], samples + indexW_left_samples, numSamples * 2 - indexW_left_samples, volume);
 	} else {
 		ClampBufferToS16WithVolume(&buffer_[indexW & INDEX_MASK], samples, numSamples * 2, volume);
+	}
+
+	// A block was dropped: ease the new block in from the last queued sample, so the gap isn't a click.
+	if (rampWritePending_ && numSamples > 0) {
+		rampWrite_.Start(lastWritten_[0] - buffer_[indexW & INDEX_MASK], lastWritten_[1] - buffer_[(indexW + 1) & INDEX_MASK]);
+		rampWritePending_ = false;
+	}
+	for (unsigned int i = 0; i < numSamples && rampWrite_.left > 0; i++) {
+		rampWrite_.Apply(buffer_[(indexW + i * 2) & INDEX_MASK], buffer_[(indexW + i * 2 + 1) & INDEX_MASK]);
+	}
+	if (numSamples > 0) {
+		lastWritten_[0] = buffer_[(indexW + (numSamples - 1) * 2) & INDEX_MASK];
+		lastWritten_[1] = buffer_[(indexW + (numSamples - 1) * 2 + 1) & INDEX_MASK];
 	}
 
 	indexW_ += numSamples * 2;
