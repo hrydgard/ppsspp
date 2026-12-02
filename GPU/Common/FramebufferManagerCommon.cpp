@@ -2988,7 +2988,11 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
 
 	// A small copy to RAM is likely read by the CPU, which can't see a buffer we create for it.
 	const bool readbackSmall = PSP_CoreParameter().compat.flags().BlockTransferReadbackSmall && !Memory::IsVRAMAddress(dstBasePtr) && width * height <= 64;
-	if (srcBuffer && !dstBuffer && !readbackSmall) {
+	// A copy to RAM the size of a save icon (ICON0.PNG) is for the CPU too: Silent Hill: Origins shrinks
+	// the screen to it at 04170000 and compresses it to PNG, once when its save menu opens. The copy is
+	// on the heap, so only the source address is checked.
+	const bool saveIcon = !Memory::IsVRAMAddress(dstBasePtr) && (srcBasePtr & 0x041FFFFF) == 0x04170000 && bpp == 4 && width == 144 && height == 80;
+	if (srcBuffer && !dstBuffer && !readbackSmall && !saveIcon) {
 		// In here, we can't read from dstRect.
 		if (PSP_CoreParameter().compat.flags().BlockTransferAllowCreateFB ||
 			GetSkipGPUReadbackMode() == SkipGPUReadbackMode::COPY_TO_TEXTURE ||
