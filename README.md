@@ -27,8 +27,8 @@ To download fresh development builds for Android, Windows and Mac, [go to the /d
 
 For game compatibility, see [community compatibility feedback](https://report.ppsspp.org/games).
 
-What's new in 1.21
-------------------
+What's new in 2.0
+-----------------
 
 - Newly fully playable games
   - NFL Street 3: no longer hangs at the first autosave screen ([#22339])
@@ -48,6 +48,7 @@ What's new in 1.21
   - Frontier Gate Boost+: no longer crashes after loading a save ([#23053])
   - Spider-Man 3: no longer crashes on some Android devices ([#23161]), and walls no longer turn red ([#23149])
   - Amagoushi no Yakata and its sequels: clicking in investigation mode works at higher rendering resolutions ([#22610], [#22883])
+  - NHL 07: infrastructure mode no longer takes a minute to start, and no longer crashes on Android ([#23189])
 
 - PSP firmware support
   - PSP firmware can now be installed from update files shipped on game discs, or from an updater EBOOT.PBP. This happens automatically on game launch if enabled ([#22124], [#22138], [#22278])
@@ -56,9 +57,10 @@ What's new in 1.21
   - Game fonts are now taken from the firmware when available, and sceFont and a number of other libraries now run as the real firmware code, improving font rendering ([#22230], [#22282])
   - Game updates in PKG format (like the ones for God Eater 2) can now be installed by simply opening them, no more need to patch ISOs ([#22258])
   - PS1 games can be played through the firmware's own PS1 emulator (POPS), both as PSN EBOOTs and straight from disc images (cue/bin, CHD and others), running on a new emulation of the PSP's Media Engine ([#22690], [#22705], [#22707], [#22710], [#22747])
-  - In the XMB: UMD Video discs play (also directly from the game list), and the Saved Data Utility, Camera, and music and video from the memory stick work ([#22714], [#22715], [#22740], [#22768], [#22903], [#23090], [#23126]). The XMB can be launched from Recents and from an Android home screen shortcut ([#22774], [#23104])
-  - The ARK-5 custom firmware's XMB menus and ISO loader work, by LunaMoo ([#22787])
-  - With firmware installed, the HOME screen and UI sounds can come from the firmware, by LunaMoo ([#22789], [#22807])
+  - In the XMB: UMD Video discs play (also directly from the game list), and the Saved Data Utility, Camera, and music and video from the memory stick work ([#22714], [#22715], [#22740], [#22768], [#22903], [#23090], [#23126], [#23226]). The XMB can be launched from Recents and from an Android home screen shortcut ([#22774], [#23104])
+  - Redump-style ISOs with several partitions load, including UMD Video discs, by Deterous ([#23234])
+  - The ARK-5 custom firmware's XMB menus and ISO loader work, by LunaMoo and AndrewGDX ([#22787], [#23168], [#23169])
+  - With firmware installed, the HOME screen and UI sounds can come from the firmware, by LunaMoo ([#22789], [#22807]). The firmware's message dialog and on-screen keyboard can optionally be used too (experimental) ([#23046])
   - Firmware installs are much faster ([#22665], [#22974]), and you get a warning if the installed firmware is for a different PSP model ([#22913])
 
 - Video and audio
@@ -67,16 +69,17 @@ What's new in 1.21
   - sceAudio now models the real hardware buffering, fixing crackling in FMVs in Dirt 2 and F1 2009, and popping in several other games ([#22279], [#22498])
   - MP3 streaming has been reworked, fixing Beats custom soundtracks ([#22245]), and Crazy Taxi: Fare Wars custom music now works ([#22248])
   - Fixed the music in LocoRoco 2's MuiMui house ([#22391]), reverb tuning ([#22270]), Atrac3 and audio codec fixes ([#22371], [#22348], [#23015], [#23135])
+  - New, less annoying PPSSPP UI sounds ([#23174]). Fixes for crackling with the smooth audio mixer ([#23167], [#23247], [#23253])
   - Games whose game list preview has its sound inside ICON1.PMF now play it, in sync with the video ([#23111])
   - "Force real clock sync" has been reworked and renamed "Low-latency CPU timing". It no longer spins a CPU core, and lowers audio and network latency ([#22838], [#23026])
 
 - Multiplayer (ad hoc and infrastructure)
-  - Ad hoc emulation has been reworked against new tests on pairs of real PSPs. Matching, discovery, game mode and timing now behave like the hardware, fixing NBA 2K13, Shaun White Snowboarding, Bomberman, Pangya: Fantasy Golf and others ([#22835], [#22843], [#22844], [#22845], [#22846], [#22847], [#22848], [#22851], [#22891], [#22894], [#22994])
+  - Ad hoc emulation has been reworked against new tests on pairs of real PSPs. Matching, discovery, game mode and timing now behave like the hardware, fixing NBA 2K13, Shaun White Snowboarding, Bomberman, Pangya: Fantasy Golf, Lumines, Kurohyou 2 and others ([#22835], [#22843], [#22844], [#22845], [#22846], [#22847], [#22848], [#22851], [#22891], [#22894], [#22994], [#23187], [#23195], [#23206])
   - New UDP (ENet) mode for the relay, for players with TCP connection problems, by Kethen ([#22549]). The built-in ad hoc server now includes a relay server ([#22831]), and the relay has lower latency ([#22864], [#22897]). New server: SWAENET ([#22755])
   - Infrastructure networking (sockets, DNS, access points) now behaves like the PSP's network stack ([#22823], [#22825], [#22826], [#22827], [#22828], [#22829], [#22892]). Recruiting by access point scan works in Metal Gear Solid: Portable Ops and Peace Walker ([#22961])
 
 - CPU and kernel emulation
-  - VFPU dot products and special functions (sin, cos, exp etc) are now bit-exact with the PSP, on all CPU backends. Reverse engineering work started by fp64 ([#21798], [#21815], [#22343], [#22345], [#22568])
+  - VFPU dot products and special functions (sin, cos, exp etc) are now bit-exact with the PSP, on all CPU backends. Reverse engineering work started by fp64 ([#21798], [#21815], [#22343], [#22345], [#22568]), and the exact dot products have been made fast on ARM64 and x86-64 ([#23163], [#23165], [#23192], [#23194], [#23196])
   - Fixed the vrnds instruction, which fixes smoke and explosions in Resistance: Retribution and the Syphon Filter games ([#22571])
   - All JITs are now IR-based. The old x86-64, ARM64 and ARM32 JITs have been removed ([#22563], [#22564]), and the IR JITs and interpreter have been optimized a lot ([#22357], [#22351], [#22579], [#22587]). The JIT also compiles faster, reducing stutter on slower devices ([#23035], [#23049])
   - Loading and unloading modules is much faster, which speeds up loading in many games ([#23036])
@@ -99,6 +102,7 @@ What's new in 1.21
   - SOCOM: Fireteam Bravo 3 no longer gets very dark in mission 4, and its sky is smooth ([#23102], [#23145]). The lens flare in Split/Second no longer shows through buildings ([#23119])
   - MSAA no longer changes how blur and glow effects look ([#22638]). New "Limit framerate to 30 fps" setting, for games that misbehave at 60 ([#23012], [#23160])
   - Workarounds for GPU driver bugs on Adreno, Mali and PowerVR ([#22912], [#22919], [#23047], [#23146], [#23150], [#23152])
+  - Fixed stuck bloom in Kenka Banchou Bros ([#23177]), and lines along the terrain seams in MX vs ATV Reflex ([#23220])
   - Jackass: The Game is much faster on Vulkan ([#22547])
   - Less CPU spent on texture hashing ([#21808], [#22338]), and software depth rasterization (for lens flares in Wipeout, Syphon Filter etc) moved to a worker thread ([#22602])
   - The software renderer is now almost bit-exact with the PSP's GPU ([#22414], [#22435]), and is also much faster, close to twice as fast in heavy games on ARM ([#22433], [#22464], [#22486])
@@ -141,7 +145,7 @@ What's new in 1.21
     - Custom Vulkan drivers can be used on Mali too, and new Turnip driver options ([#22810], [#22869])
     - Many crash and ANR fixes from Google Play reports ([#22654], [#22782], [#22817], [#22839])
   - Linux
-    - Moved to SDL3 ([#21838]), Wayland is preferred when available ([#22238]), HTTPS support ([#22193]), microphone support ([#22459], [#22611])
+    - Moved to SDL3 ([#21838]), Wayland is preferred when available ([#22238]), HTTPS support ([#22193]), microphone support ([#22459], [#22611]). Can be built for Wayland-only systems without X11, by hsyysy ([#23198])
     - Mixed-direction text (Arabic, Hebrew) is now rendered correctly ([#22608]). Games can be launched by dropping them on the window ([#22532])
     - The Qt frontend has been removed ([#22053])
     - The AppImage now includes PPSSPPHeadless ([#22733], [#22975]). HTTPS support on FreeBSD ([#22595])
@@ -166,8 +170,7 @@ What's new in 1.21
 
 What's new in 1.20.4
 --------------------
-1.20.4 is an unusually big followup release, but given the new multiplayer developments, we need something to cover the longer gap to 1.21.
-During this cycle, I've mostly focused on UX improvements.
+1.20.4 is an unusually big followup release, but given the new multiplayer developments, we need something to cover the longer gap to the future 1.21 (now 2.0). During this cycle, I've mostly focused on UX improvements.
 
 - Ad-hoc
   - Support for "data.json" live status from adhoc relay servers ([#21496], [#21526])
@@ -773,3 +776,24 @@ See [history.md](history.md).
 [#23157]: https://github.com/hrydgard/ppsspp/issues/23157 "Log RetroAchievements Rich Presence and display it in Discord"
 [#23160]: https://github.com/hrydgard/ppsspp/issues/23160 "Fix uneven 30fps when a game flips between halves of one buffer"
 [#23161]: https://github.com/hrydgard/ppsspp/issues/23161 "Fix a Spider-Man 3 crash on Android, and make runs agree across hosts and sessions"
+[#23046]: https://github.com/hrydgard/ppsspp/issues/23046 "LLE: Optionally run the firmware's sceUtility MsgDialog and OSK"
+[#23163]: https://github.com/hrydgard/ppsspp/issues/23163 "ARM64: Faster exact VFPU dot products on in-order cores"
+[#23165]: https://github.com/hrydgard/ppsspp/issues/23165 "ARM64: Faster exact VFPU dot products in the IR interpreter"
+[#23167]: https://github.com/hrydgard/ppsspp/issues/23167 "Audio: Fix a buzz from latching a refilled buffer's start too early"
+[#23168]: https://github.com/hrydgard/ppsspp/issues/23168 "VSH: Fix browsing and launching ARK-5 disc images"
+[#23169]: https://github.com/hrydgard/ppsspp/issues/23169 "VSH: Avoid false equalizer popups on game list transitions"
+[#23174]: https://github.com/hrydgard/ppsspp/issues/23174 "Replace the 'PPSSPP' sound theme with some new, less annoying sounds."
+[#23177]: https://github.com/hrydgard/ppsspp/issues/23177 "Kenka Banchou Bros: Read back the bloom source before the CPU bright pass"
+[#23187]: https://github.com/hrydgard/ppsspp/issues/23187 "Adhoc: No data from a peer before it's in the peer list (Kurohyou 2 room joins)"
+[#23189]: https://github.com/hrydgard/ppsspp/issues/23189 "NHL 07: Fix the long wait and the slow fade before infrastructure mode, and an Android crash"
+[#23192]: https://github.com/hrydgard/ppsspp/issues/23192 "IR: Keep vmmul, vtfm4, vcmp and vcrsp as vectors around the exact dot products"
+[#23194]: https://github.com/hrydgard/ppsspp/issues/23194 "x86-64 IR JIT: Vector vcmp, multi-dots and the cross product, like ARM64"
+[#23195]: https://github.com/hrydgard/ppsspp/issues/23195 "Lumines: Keep the VS lobby waiting for ESTABLISHED after accepting a challenge"
+[#23196]: https://github.com/hrydgard/ppsspp/issues/23196 "IR: Optimize the backends without multi-dots moves in vmmul and with 1-lane prefixes"
+[#23198]: https://github.com/hrydgard/ppsspp/issues/23198 "SDL: allow building the EGL context without X11"
+[#23206]: https://github.com/hrydgard/ppsspp/issues/23206 "Adhoc: Hold back PDP data from a peer not yet listed instead of dropping it"
+[#23220]: https://github.com/hrydgard/ppsspp/issues/23220 "Compat: Centered lines for MX vs ATV Reflex"
+[#23226]: https://github.com/hrydgard/ppsspp/issues/23226 "UMD Video: Fix pause on progressive discs, faster colour conversion and uploads"
+[#23234]: https://github.com/hrydgard/ppsspp/issues/23234 "Loader: Support multi-partition ISOs"
+[#23247]: https://github.com/hrydgard/ppsspp/issues/23247 "Lag sync: Start the clock when the boot is done"
+[#23253]: https://github.com/hrydgard/ppsspp/issues/23253 "Granular mixer: Fix overruns and underruns without lag sync, at boot and when the cap drops"
