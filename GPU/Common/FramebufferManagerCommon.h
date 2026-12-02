@@ -154,6 +154,12 @@ struct VirtualFramebuffer {
 	int colorBindSeq;
 	int depthBindSeq;
 
+	// Rendered at 1x as an effect buffer (see FramebufferManagerCommon::IsEffectBuffer).
+	bool effectAt1x = false;
+	// Its color was read as another format, or it was read from another (see ReinterpretedAt1x), and at 1x for that.
+	bool reinterpreted = false;
+	bool reinterpretedAt1x = false;
+
 	// These are mainly used for garbage collection purposes and similar.
 	// Cannot be used to determine new-ness against a similar other buffer, since they are
 	// only at frame granularity. Although, can be used to check for -1 to see if they have ever
@@ -224,6 +230,8 @@ enum BindFramebufferColorFlags {
 	BINDFBCOLOR_UNCACHED = 16,
 	// The draw reads only the bits its write mask keeps. See maskCopy_.
 	BINDFBCOLOR_MASK_READ = 32,
+	// A plain color read, which may be smoothed when it draws an effect buffer over the scene (SmoothEffectComposite).
+	BINDFBCOLOR_EFFECT_SOURCE = 64,
 };
 
 enum DrawTextureFlags {
@@ -238,11 +246,27 @@ inline DrawTextureFlags operator | (DrawTextureFlags lhs, DrawTextureFlags rhs) 
 	return DrawTextureFlags((u32)lhs | (u32)rhs);
 }
 
+// g_Config.iBloomHack: 0 is off, 1-3 force 1x by framebuffer size. From BLOOMHACK_AUTO up, effect buffers
+// are found by how they're used instead.
+enum {
+	BLOOMHACK_AUTO = 4,  // Effect buffers are rendered at 1x.
+	BLOOMHACK_AUTO_SMOOTH = 5,  // Like BLOOMHACK_AUTO, and smoothly scaled up where an effect is drawn over the scene.
+	// Outlines found as filters are drawn sharp instead (see DrawCelOutline).
+};
+
+// Effect buffers render at 1x.
+inline bool BloomHackRendersEffectsAt1x(int bloomHack) {
+	return bloomHack == BLOOMHACK_AUTO || bloomHack == BLOOMHACK_AUTO_SMOOTH;
+}
+
 enum class TempFBO {
 	DEPAL,
 	BLIT,
 	// For copies of framebuffers (e.g. shader blending.)
 	COPY,
+	// The same, for a draw reading what it blends over (BINDFBCOLOR_UNCACHED): those are copied for every draw,
+	// and in COPY they'd overwrite the copy a draw textures from, which stays as it was (see SelfTextureFitsCache()).
+	COPY_UNCACHED,
 	// Used for copies when setting color to depth.
 	Z_COPY,
 	// Used to copy stencil data, means we need a stencil backing.
@@ -255,6 +279,32 @@ enum class TempFBO {
 	MASK_COPY,
 	// The depth that draws with gstate_c.shaderDepthEqual test against.
 	DEPTH_COPY,
+	// Effect buffers being scaled up smoothly (see SmoothEffectComposite).
+	EFFECT_SOURCE,
+	// The two passes of its blur.
+	EFFECT_SOURCE_2,
+	EFFECT_SOURCE_3,
+	// A framebuffer at 1x for a filter effect to read (see FilterSourceAt1x).
+	EFFECT_FILTER_SOURCE,
+	// The scene scaled down by averaging, for a draw into an effect buffer (see AveragedSourceForEffect).
+	EFFECT_AVERAGED_SOURCE,
+	// A 1x effect buffer's pieces of the scene, at full resolution (see SaveSceneCopies).
+	SCENE_COPY,
+	// The passes of DrawCelOutline, and the white texture the game's own draws get instead.
+	CEL,
+	CEL_2,
+	CEL_WHITE,
+	// The scene before draws through a soft stencil, and the mask's two forms (see BeginSoftStencil).
+	SOFT_STENCIL_SCENE,
+	SOFT_STENCIL_MASK,
+	// Effects spread under 100%: the brightest around the effect in blocks (two, for the passes down), those grown
+	// by a block, the effect with its dark lines filled in (two passes), and the result (see SmoothEffectTexture).
+	EFFECT_SPREAD_MAX,
+	EFFECT_SPREAD_MAX_2,
+	EFFECT_SPREAD_MAX_GROWN,
+	EFFECT_SPREAD_CLOSE,
+	EFFECT_SPREAD_CLOSE_2,
+	EFFECT_SPREAD_RESULT,
 };
 
 inline Draw::DataFormat GEFormatToThin3D(GEBufferFormat geFormat) {
@@ -307,6 +357,7 @@ struct DrawPixelsEntry {
 };
 
 struct GPUDebugBuffer;
+class VertexDecoder;
 class DrawEngineCommon;
 class PresentationCommon;
 struct OutputParams;
@@ -402,6 +453,67 @@ public:
 	void NotifyBlockTransferAfter(u32 dstBasePtr, int dstStride, int dstX, int dstY, u32 srcBasePtr, int srcStride, int srcX, int srcY, int w, int h, int bpp, u32 skipDrawReason);
 
 	bool BindFramebufferAsColorTexture(int stage, VirtualFramebuffer *framebuffer, int flags, int layer);
+	// A draw into the current render target samples the color of src. Feeds the effect buffer detection.
+	// Effect buffers (FramebufferEffects.cpp): the calls from the rest of the GPU code.
+	void NotifyEffectTextureBound(VirtualFramebuffer *framebuffer);
+	Draw::Framebuffer *EffectDepalTexture(const VirtualFramebuffer *framebuffer, Draw::Framebuffer *depalFBO, int depalWidth, bool celOutline);
+	// Returns whether the draw goes through the soft stencil.
+	bool NotifyEffectThroughDraw(VirtualFramebuffer *vfb, const void *verts, const void *inds, int count, const VertexDecoder *decoder, u32 vertexType, const DrawnBounds &drawnBounds);
+	bool SoftStencilChanges(bool softStencil) const;
+	void SetSoftStencil(bool softStencil);
+	void NotifyFramebufferSampled(VirtualFramebuffer *src);
+	// The framebuffer a through mode draw into dst reads, if its texture is one (the newest at that address).
+	VirtualFramebuffer *GetThroughDrawSource(u32 texAddr, const VirtualFramebuffer *dst) const;
+	// A through mode draw into dst reads src with its texture coordinates offset by (dx, dy) from its positions,
+	// and nearby if some of its vertices have them a pixel or two off that. Feeds the effect buffer detection:
+	// see EFFECT_SIGNAL_FILTERED.
+	void NotifyThroughDrawOffset(VirtualFramebuffer *src, VirtualFramebuffer *dst, float dx, float dy, bool nearby, const ThroughDrawBounds &bounds);
+	// "Lower resolution for effects" changed since the framebuffers were made, which needs them remade.
+	bool BloomHackChanged() const {
+		return bloomHack_ != EffectiveBloomHack();
+	}
+	// The current draw puts an effect buffer over a framebuffer that isn't one, with Effects opacity Off.
+	bool SkipsEffectDraw(const VirtualFramebuffer *target) const;
+	// Drawing src, an effect buffer, over the current render target, with Auto (smooth).
+	bool DrawsEffectOverScene(const VirtualFramebuffer *src) const;
+	// Drawing src, an effect buffer, over a 16-bit scene with an Auto level: its Effect16BitMode, else 0.
+	u8 Effect16BitForComposite(const VirtualFramebuffer *src) const;
+	// Auto (smooth) scales src up smoothly where it's drawn over the current render target (SmoothEffectComposite).
+	bool SmoothsEffectComposite(const VirtualFramebuffer *src) const;
+	// The same for a texture made from it, like a depal pass's output. w x h at 1x. masked is
+	// EffectCompositeIsMasked(). Returns nullptr on failure, and leaves another render target bound.
+	Draw::Framebuffer *SmoothEffectTexture(Draw::Framebuffer *from, int w, int h, bool masked, float blurScale = 1.0f, bool applyOpacity = true);
+	// The current draw is limited to part of the scene by a stencil test (see SmoothEffectTexture).
+	static bool EffectCompositeIsMasked();
+	// The current draw multiplies the scene by the effect, so it's dark lines or shading (see SmoothEffectTexture).
+	static bool EffectCompositeDarkens();
+	// The current draw darkens the scene where the effect is bright: a shadow (see SmoothEffectTexture).
+	static bool EffectCompositeShadows();
+	// Auto (smooth): the current draw multiplies the scene by an outline found as a filter (see DrawCelOutline).
+	bool DrawsCelOutline(const VirtualFramebuffer *src) const;
+	// Draws the outline over the scene once a frame, and returns a white texture for the game's own draws.
+	Draw::Framebuffer *DrawCelOutline(const VirtualFramebuffer *src, Draw::Framebuffer *factor);
+	// Auto (smooth): a draw from effect buffer src over the current target, limited by the stencil test. The game's
+	// stencil there is usually the squares of its sprites, sharp at any resolution, so the draws' edges are faded.
+	bool DrawsThroughSoftStencil(const VirtualFramebuffer *src) const;
+	// Call with the draws before flushed. Saves the scene, which the draws then fade into at their stencil's edges
+	// when EndSoftStencil is called (with them flushed too). Does nothing if already begun with the same test.
+	void BeginSoftStencil();
+	void EndSoftStencil();
+	bool InSoftStencil() const { return softStencilVfb_ != nullptr; }
+	bool SoftStencilMatches() const { return softStencilVfb_ && softStencilVfb_ == currentRenderVfb_ && softStencilParam_ == SoftStencilParam(); }
+	// The parameters of the current stencil test, as DRAW2D_STENCIL_MASK takes them.
+	static int SoftStencilParam();
+	// A framebuffer's color was read as another format (see GPUCommon::BeginHostFrame).
+	bool ReinterpretsColor() const {
+		return reinterpretsColor_;
+	}
+	bool SmoothsEffects() const {
+		return bloomHack_ == BLOOMHACK_AUTO_SMOOTH;
+	}
+	bool TracksEffectBuffers() const {
+		return bloomHack_ >= BLOOMHACK_AUTO && renderScaleFactor_ != 1 && useBufferedRendering_;
+	}
 	void ReadFramebufferToMemory(VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, Draw::ReadbackMode mode);
 	// Reads the rows covering size bytes from the start of the framebuffer at addr. Returns false if there is none.
 	bool ReadbackFramebufferRows(u32 addr, int size, Draw::ReadbackMode mode);
@@ -533,6 +645,7 @@ public:
 	VirtualFramebuffer *ResolveFramebufferColorToFormat(VirtualFramebuffer *vfb, GEBufferFormat newFormat);
 
 	Draw2DPipeline *Get2DPipeline(Draw2DShader shader);
+	Draw2DPipeline *GetEffect2DPipeline(Draw2DShader shader);  // The effect passes' shaders, in Draw2DEffects.cpp.
 
 	// If from==to, returns a copy pipeline.
 	Draw2DPipeline *GetReinterpretPipeline(GEBufferFormat from, GEBufferFormat to, float *scaleFactorX);
@@ -624,7 +737,7 @@ protected:
 	// Used by ReadFramebufferToMemory and later framebuffer block copies
 	void BlitFramebuffer(VirtualFramebuffer *dst, int dstX, int dstY, VirtualFramebuffer *src, int srcX, int srcY, int w, int h, int bpp, RasterChannel channel, const char *tag);
 
-	void CopyFramebufferForColorTexture(VirtualFramebuffer *dst, VirtualFramebuffer *src, int flags, int layer, bool *partial);
+	void CopyFramebufferForColorTexture(VirtualFramebuffer *dst, VirtualFramebuffer *src, int flags, int layer, bool *partial, DrawnBounds *copied = nullptr);
 
 	void EstimateDrawingSize(u32 fb_address, int fb_stride, GEBufferFormat fb_format, int viewport_width, int viewport_height, int region_width, int region_height, int scissor_width, int scissor_height, int &drawing_width, int &drawing_height);
 
@@ -706,6 +819,11 @@ protected:
 	VirtualFramebuffer *currentRenderVfb_ = nullptr;
 
 	Draw::Framebuffer *currentFramebufferCopy_ = nullptr;
+	// A copy of only the part a draw read is kept when the texture fits in the PSP's texture cache (see
+	// BindFramebufferAsColorTexture), for draws of the same texture that read inside that part.
+	bool currentFramebufferCopyPartial_ = false;
+	DrawnBounds currentFramebufferCopyRect_{};
+	u32 currentFramebufferCopyTexKey_[2]{};
 	// What's been drawn over the render target since currentFramebufferCopy_ was taken, in its pixels.
 	DrawnBounds drawnSinceSelfTextureCopy_{};
 	// A draw with a write mask only reads the bits the mask keeps, and doesn't change them. So while the same
@@ -744,6 +862,122 @@ protected:
 	int pixelHeight_ = 0;
 	int bloomHack_ = 0;
 	bool updatePostShaders_ = false;
+	bool ReinterpretedAt1x(const VirtualFramebuffer *vfb) const;
+	static int EffectiveBloomHack();
+	void ForgetEffectFramebuffer(const VirtualFramebuffer *v);
+	void ResetEffects();
+	void UpdateEffectRenderTarget(VirtualFramebuffer *vfb);
+	Draw::Framebuffer *EffectTextureFor(VirtualFramebuffer *framebuffer, int flags);
+	void ReleaseEffectPipelines();
+
+	// Effect buffers (bloom, glow, blur) found by how they're drawn and sampled, for the Auto levels of
+	// "Lower resolution for effects". Keyed by EffectKey(), the address: games keep framebuffers of several
+	// sizes over the same memory, which are parts of one effect (God of War has 864, 736 and 480 wide ones at
+	// one address), and they need to be at the same scale, or the copies between them show 1x texels.
+	// Each buffer collects signals over its use, and is an effect buffer once their weights (EffectSignalWeight)
+	// add up to EFFECT_SCORE_THRESHOLD. A single signal is never enough.
+	enum EffectSignal : u16 {
+		EFFECT_SIGNAL_DOWNSAMPLED = 1,  // Drawn from a framebuffer at least twice its size.
+		EFFECT_SIGNAL_CHAINED = 2,      // Drawn from a candidate (see below) without being enlarged: blur passes.
+		EFFECT_SIGNAL_FEEDS_CHAIN = 4,  // A candidate drawn into another one (the next blur pass).
+		EFFECT_SIGNAL_UPSAMPLED = 8,    // Drawn into a framebuffer at least twice its size.
+		EFFECT_SIGNAL_BLENDED = 16,     // That, blended over what's there: how glows, blurs and the like are put over the scene.
+		EFFECT_SIGNAL_SMALL = 32,       // Small enough for the Balanced size preset.
+		EFFECT_SIGNAL_FILTERED = 64,    // Copied from another framebuffer, then drawn from it again a pixel or less off (a filter).
+		EFFECT_SIGNAL_FILTERS = 128,    // Filtered, and drawn into another framebuffer that way too.
+		EFFECT_SIGNAL_BLURS_ITSELF = 256,  // Drawn over itself, blended, a pixel or two off at least twice: a soft shadow.
+		// A candidate is a buffer that may be part of an effect chain, which takes one of these.
+		EFFECT_SIGNALS_CANDIDATE = EFFECT_SIGNAL_DOWNSAMPLED | EFFECT_SIGNAL_CHAINED,
+	};
+	enum {
+		EFFECT_SCORE_THRESHOLD = 8,
+	};
+	struct EffectBufferInfo {
+		u16 signals = 0;
+		bool confirmed = false;
+		// A filter multiplied over the scene: an outline (see DrawCelOutline).
+		bool multiplied = false;
+	};
+	static int EffectSignalWeight(EffectSignal signal);
+	static bool GetQueuedDrawScale(bool *shrinks, bool *grows);
+	void AddEffectSignals(const VirtualFramebuffer *vfb, u16 signals);
+	void NotifyEffectBufferDisplayed(const VirtualFramebuffer *vfb);
+	void SetEffect16Bit(const VirtualFramebuffer *vfb);
+	static u64 EffectKey(const VirtualFramebuffer *vfb);
+	bool IsEffectBuffer(const VirtualFramebuffer *vfb) const;
+	bool MayBeEffectBuffer(const VirtualFramebuffer *vfb) const;
+	std::unordered_map<u64, EffectBufferInfo> effectBuffers_;
+	// The first offset seen this frame for each texture address and render target pair, for NotifyThroughDrawOffset.
+	struct EffectTap {
+		const VirtualFramebuffer *src;
+		const VirtualFramebuffer *dst;
+		int frame;
+		float dx;
+		float dy;
+		bool copied;
+		bool filtered;
+	};
+	std::vector<EffectTap> effectTaps_;
+	bool CanBeEffectTarget(const VirtualFramebuffer *dst) const;
+
+	Draw::Framebuffer *TightenEffect(Draw::Framebuffer *from, int w, int h, float spread);
+	Draw::Framebuffer *ResampleEffectSource(Draw::Framebuffer *from, int fromW, int fromH, int w, int h, TempFBO reason = TempFBO::EFFECT_SOURCE);
+	Draw::Framebuffer *BlurEffectSource(Draw::Framebuffer *from, int w, int h, float sigma);
+	Draw::Framebuffer *SmoothEffectComposite(VirtualFramebuffer *src);
+	Draw::Framebuffer *AveragedSourceForEffect(VirtualFramebuffer *src);
+	Draw::Framebuffer *FilterSourceAt1x(VirtualFramebuffer *src);
+	bool IsFeedbackSource(const VirtualFramebuffer *src, const VirtualFramebuffer *dst) const;
+	bool IsRamGlowSource(const VirtualFramebuffer *src) const;
+	void SaveSceneCopies(VirtualFramebuffer *src);
+	Draw::Framebuffer *RestoredSceneCopy(VirtualFramebuffer *src);
+	// Copies of the scene into a 1x effect buffer this frame, 1:1 without blending, to repeat at full resolution.
+	struct SceneCopy {
+		const VirtualFramebuffer *src;
+		const VirtualFramebuffer *dst;
+		float u1, v1, u2, v2;  // In the scene, in PSP pixels.
+		float dx, dy;  // Texture coordinates minus positions.
+	};
+	std::vector<SceneCopy> pendingSceneCopies_;
+	const VirtualFramebuffer *sceneCopyOwner_ = nullptr;
+	Draw::Framebuffer *sceneCopyFbo_ = nullptr;
+	int sceneCopyFrame_ = -1;
+	Draw::Framebuffer *SoftFeedback(VirtualFramebuffer *src);
+	float FeedbackAlpha() const;
+	const VirtualFramebuffer *feedbackVfb_ = nullptr;
+	Draw::Framebuffer *feedbackCopy_ = nullptr;
+	int feedbackBindSeq_ = -1;
+	int feedbackFrame_ = -1;
+	int feedbackParam_ = -1;
+	bool IsFilterBuffer(const VirtualFramebuffer *vfb) const;
+	bool CanDrawCelOutlines() const;
+	bool IsCelOutlineBuffer(const VirtualFramebuffer *vfb) const;
+	void CelPass(Draw2DPipeline *pipeline, Draw::Framebuffer *dest, Draw::Framebuffer *tex0, Draw::Aspect aspect0, Draw::Framebuffer *tex1, Draw::Aspect aspect1, Draw::Framebuffer *tex2, Draw::Aspect aspect2, int param);
+	const VirtualFramebuffer *celSourceVfb_ = nullptr;
+	int celSourceBindSeq_ = -1;
+	int celSourceFrame_ = -1;
+	const VirtualFramebuffer *filterSourceVfb_ = nullptr;
+	Draw::Framebuffer *filterSourceCopy_ = nullptr;
+	int filterSourceBindSeq_ = -1;
+	int filterSourceFrame_ = -1;
+	bool reinterpretsColor_ = false;
+	const VirtualFramebuffer *averagedSourceVfb_ = nullptr;
+	Draw::Framebuffer *averagedSourceCopy_ = nullptr;
+	int averagedSourceBindSeq_ = -1;
+	int averagedSourceFrame_ = -1;
+	int averagedSourceScale_ = 0;
+	enum class EffectOpacityMode {
+		COLOR,
+		ALPHA,
+		FIXED_COLORS,
+	};
+	static EffectOpacityMode GetEffectOpacityMode();
+	static bool FadesEffectInVertices();
+	// The last filtered source, reused until the source is drawn to again.
+	const VirtualFramebuffer *effectSourceVfb_ = nullptr;
+	Draw::Framebuffer *effectSourceCopy_ = nullptr;
+	int effectSourceBindSeq_ = -1;
+	int effectSourceFrame_ = -1;
+	int effectSourceParam_ = 0;
 
 	struct TempFBOInfo {
 		Draw::Framebuffer *fbo;
@@ -788,6 +1022,28 @@ protected:
 	Draw2DPipeline *draw2DPipelineEncodeDepth_ = nullptr;
 	Draw2DPipeline *draw2DPipeline565ToDepth_ = nullptr;
 	Draw2DPipeline *draw2DPipeline565ToDepthDeswizzle_ = nullptr;
+	Draw2DPipeline *draw2DPipelineGaussianH_ = nullptr;
+	Draw2DPipeline *draw2DPipelineGaussianV_ = nullptr;
+	Draw2DPipeline *draw2DPipelineCopyColorBlend_ = nullptr;
+	Draw2DPipeline *draw2DPipelineCopyColorMin_ = nullptr;
+	Draw2DPipeline *draw2DPipelineCopyScaleRGB_ = nullptr;
+	Draw2DPipeline *draw2DPipelineCopyScaleAlpha_ = nullptr;
+	Draw2DPipeline *draw2DPipelineCelEdges_ = nullptr;
+	Draw2DPipeline *draw2DPipelineCelMinH_ = nullptr;
+	Draw2DPipeline *draw2DPipelineCelMinV_ = nullptr;
+	Draw2DPipeline *draw2DPipelineCelMinD_ = nullptr;
+	Draw2DPipeline *draw2DPipelineCelOutline_ = nullptr;
+	Draw2DPipeline *draw2DPipelineCopyColorMultiply_ = nullptr;
+	Draw2DPipeline *draw2DPipelineStencilMask_ = nullptr;
+	Draw2DPipeline *draw2DPipelineSoftStencilRestore_ = nullptr;
+	Draw2DPipeline *draw2DPipelineCopyFadeWhite_ = nullptr;
+	Draw2DPipeline *draw2DPipelineEffectMaxDown4_ = nullptr;
+	Draw2DPipeline *draw2DPipelineEffectMaxMin3x3_ = nullptr;
+	Draw2DPipeline *draw2DPipelineEffectTighten_ = nullptr;
+
+	// See BeginSoftStencil.
+	VirtualFramebuffer *softStencilVfb_ = nullptr;
+	int softStencilParam_ = 0;
 
 	Draw2D draw2D_;
 	// The fragment shaders are "owned" by the pipelines since they're 1:1.

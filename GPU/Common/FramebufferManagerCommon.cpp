@@ -35,6 +35,7 @@
 #include "Core/Debugger/MemBlockInfo.h"
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
+#include "GPU/Common/TextureDecoder.h"
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/Common/ReinterpretFramebuffer.h"
@@ -80,16 +81,36 @@ void FramebufferManagerCommon::Init(int msaaLevel) {
 	NotifyRenderResized(displayLayoutConfigCopy_, msaaLevel);
 }
 
+// With compat.ini's ForceLowerResolutionForEffectsOn and the Auto levels: a framebuffer whose color the game reads
+// as another format, which takes exact 1x pixels. Outrun 2006 and DiRT 2 build their water in small buffers that
+// way, not used like an effect, which Auto alone left at full resolution: the water turned to noise. Aggressive's
+// size rule caught those, but also DiRT 2's car shadow buffer, which came out blocky.
+bool FramebufferManagerCommon::ReinterpretedAt1x(const VirtualFramebuffer *vfb) const {
+	if (bloomHack_ < BLOOMHACK_AUTO || !PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn || !vfb->reinterpreted) {
+		return false;
+	}
+	return (vfb->usageFlags & (FB_USAGE_COLOR_MIXED_DEPTH | FB_USAGE_DISPLAYED_FRAMEBUFFER)) == 0;
+}
+
+int FramebufferManagerCommon::EffectiveBloomHack() {
+	if (PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn && g_Config.iBloomHack < BLOOMHACK_AUTO) {
+		return 3;
+	} else if (PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOff) {
+		// That's for the levels that go by size alone: the Auto ones only take buffers used like an effect.
+		// Ratchet & Clank, which the size based levels make look terrible, has a bloom they find.
+		if (g_Config.iBloomHack < BLOOMHACK_AUTO) {
+			return 0;
+		}
+	}
+	// Not past the last level, which an edited or newer config could have.
+	return std::min(g_Config.iBloomHack, (int)BLOOMHACK_AUTO_SMOOTH);
+}
+
 // Returns true if we need to stop the render thread
 bool FramebufferManagerCommon::UpdateRenderSize(int msaaLevel) {
 	const bool newRender = renderWidth_ != (float)PSP_CoreParameter().renderWidth || renderHeight_ != (float)PSP_CoreParameter().renderHeight || msaaLevel_ != msaaLevel;
 
-	int effectiveBloomHack = g_Config.iBloomHack;
-	if (PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn) {
-		effectiveBloomHack = 3;
-	} else if (PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOff) {
-		effectiveBloomHack = 0;
-	}
+	const int effectiveBloomHack = EffectiveBloomHack();
 
 	bool newBuffered = !g_Config.bSkipBufferEffects;
 	const bool newSettings = bloomHack_ != effectiveBloomHack || useBufferedRendering_ != newBuffered;
@@ -686,6 +707,8 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 		NotifyRenderFramebufferUpdated(vfb);
 	}
 
+	UpdateEffectRenderTarget(vfb);
+
 	vfb->colorBindSeq = GetBindSeqCount();
 
 	// The whole buffer, not the guessed drawing size: that sizes the viewport, and the GE draws anywhere the
@@ -989,6 +1012,9 @@ void FramebufferManagerCommon::CopyToColorFromOverlappingFramebuffers(VirtualFra
 				}
 
 				// Reinterpret!
+				src->reinterpreted = true;
+				dst->reinterpreted = true;
+				reinterpretsColor_ = true;
 				WARN_LOG_N_TIMES(reint, 5, Log::FrameBuf, "Reinterpret detected from %08x_%s to %08x_%s",
 					src->fb_address, GeBufferFormatToString(src->fb_format),
 					dst->fb_address, GeBufferFormatToString(dst->fb_format));
@@ -1090,6 +1116,7 @@ void FramebufferManagerCommon::DestroyFramebuf(VirtualFramebuffer *v) {
 	DiscardFramebufferCopy();
 	if (currentRenderVfb_ == v)
 		currentRenderVfb_ = nullptr;
+	ForgetEffectFramebuffer(v);
 	if (displayFramebuf_ == v)
 		displayFramebuf_ = nullptr;
 	if (prevDisplayFramebuf_ == v)
@@ -1256,6 +1283,7 @@ bool FramebufferManagerCommon::ShouldDownloadFramebufferDepth(const VirtualFrame
 }
 
 void FramebufferManagerCommon::NotifyRenderFramebufferSwitched(VirtualFramebuffer *prevVfb, VirtualFramebuffer *vfb, bool isClearingDepth) {
+	EndSoftStencil();
 	if (prevVfb) {
 		if (ShouldDownloadFramebufferColor(prevVfb) && !prevVfb->memoryUpdated) {
 			// NOTE: This path is ONLY for the Dangan Ronpa hack, see ShouldDownloadFramebufferColor
@@ -1487,6 +1515,16 @@ void FramebufferManagerCommon::DrawPixels(VirtualFramebuffer *vfb, int dstX, int
 	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
 }
 
+// The PSP samples through an 8 KB texture cache, which drawing doesn't update: a texture that fits in it stays as
+// it was first read until TEXFLUSH, even while the draws texture from the buffer they draw over (the software
+// renderer's SelfTextureSnapshot). Jak and Daxter: The Lost Frontier blurs its glow with eight passes adding a
+// shifted half of the buffer to itself: each reads the buffer as before the first, so the glow grows by a few
+// pixels. Reading each pass's result instead, it doubled each time, into a haze over half the screen.
+static bool SelfTextureFitsCache() {
+	const int bits = textureBitsPerPixel[gstate.getTextureFormat()];
+	return gstate.getTextureWidth(0) * gstate.getTextureHeight(0) * bits / 8 <= 8192;
+}
+
 // The part of src a self-texturing draw reads. Returns false for the whole drawn area, when the UVs aren't known.
 static bool SelfTextureReadRect(const VirtualFramebuffer *src, int flags, int *x, int *y, int *w, int *h) {
 	*x = 0;
@@ -1535,7 +1573,18 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 		// Self-texturing, need a copy currently (some backends can potentially support it though).
 		WARN_LOG_ONCE(selfTextureCopy, Log::G3D, "Attempting to texture from current render target (src=%08x / target=%08x / flags=%d), making a copy", framebuffer->fb_address, currentRenderVfb_->fb_address, flags);
 		// TODO: Maybe merge with bvfbs_?  Not sure if those could be packing, and they're created at a different size.
-		if (currentFramebufferCopy_ && (flags & BINDFBCOLOR_UNCACHED) == 0) {
+		if (currentFramebufferCopy_ && (flags & BINDFBCOLOR_UNCACHED) == 0 && currentFramebufferCopyPartial_) {
+			// Only part was copied, for the same texture still in the cache: good if this reads inside it.
+			int x, y, w, h;
+			const bool knownRead = SelfTextureReadRect(framebuffer, flags, &x, &y, &w, &h);
+			const DrawnBounds &c = currentFramebufferCopyRect_;
+			const bool inside = knownRead && x >= c.x1 && y >= c.y1 && x + w <= c.x2 && y + h <= c.y2;
+			const bool sameTexture = currentFramebufferCopyTexKey_[0] == gstate.getTextureAddress(0) && currentFramebufferCopyTexKey_[1] == (gstate.texsize[0] & 0xFFFF) && SelfTextureFitsCache();
+			if (inside && sameTexture) {
+				draw_->BindFramebufferAsTexture(currentFramebufferCopy_, stage, Draw::Aspect::COLOR_BIT, layer);
+				return true;
+			}
+		} else if (currentFramebufferCopy_ && (flags & BINDFBCOLOR_UNCACHED) == 0) {
 			// The copy stays good until a TEXFLUSH. With SelfTextureCopyTracksDraws, not where it's been drawn over
 			// since: the PSP's texture cache only holds a few KB, so a draw reads what was drawn there. Silent Hill:
 			// Origins halves its light into one part of the buffer and right away scales that back up over another,
@@ -1574,20 +1623,26 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 			return true;
 		}
 
-		Draw::Framebuffer *renderCopy = GetTempFBO(maskRead ? TempFBO::MASK_COPY : TempFBO::COPY, framebuffer->renderWidth, framebuffer->renderHeight);
+		const TempFBO copyReason = maskRead ? TempFBO::MASK_COPY : (flags & BINDFBCOLOR_UNCACHED) ? TempFBO::COPY_UNCACHED : TempFBO::COPY;
+		Draw::Framebuffer *renderCopy = GetTempFBO(copyReason, framebuffer->renderWidth, framebuffer->renderHeight);
 		if (renderCopy) {
 			VirtualFramebuffer copyInfo = *framebuffer;
 			copyInfo.fbo = renderCopy;
 
 			bool partial = false;
-			CopyFramebufferForColorTexture(&copyInfo, framebuffer, flags, layer, &partial);
+			DrawnBounds copied{};
+			CopyFramebufferForColorTexture(&copyInfo, framebuffer, flags, layer, &partial, &copied);
 			RebindFramebuffer("After BindFramebufferAsColorTexture");
 			draw_->BindFramebufferAsTexture(renderCopy, stage, Draw::Aspect::COLOR_BIT, layer);
 
-			// Only cache the copy if it wasn't a partial copy.
-			// TODO: Improve on this.
-			if (!partial && (flags & BINDFBCOLOR_UNCACHED) == 0) {
+			// A partial copy only if the texture stays in the PSP's texture cache (SelfTextureFitsCache()), and
+			// only for draws reading inside it.
+			if ((!partial || (SelfTextureFitsCache() && !maskRead)) && (flags & BINDFBCOLOR_UNCACHED) == 0) {
 				currentFramebufferCopy_ = renderCopy;
+				currentFramebufferCopyPartial_ = partial;
+				currentFramebufferCopyRect_ = copied;
+				currentFramebufferCopyTexKey_[0] = gstate.getTextureAddress(0);
+				currentFramebufferCopyTexKey_[1] = gstate.texsize[0] & 0xFFFF;
 				// The draws being flushed go on after the copy.
 				drawnSinceSelfTextureCopy_ = gstate_c.queuedSelfTextureDraws;
 			}
@@ -1603,7 +1658,8 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 		}
 		return true;
 	} else if (framebuffer != currentRenderVfb_ || (flags & BINDFBCOLOR_FORCE_SELF) != 0) {
-		draw_->BindFramebufferAsTexture(framebuffer->fbo, stage, Draw::Aspect::COLOR_BIT, layer);
+		Draw::Framebuffer *fbo = framebuffer != currentRenderVfb_ ? EffectTextureFor(framebuffer, flags) : framebuffer->fbo;
+		draw_->BindFramebufferAsTexture(fbo, stage, Draw::Aspect::COLOR_BIT, layer);
 		return true;
 	} else {
 		// Here it's an error because for some reason skipCopy is true. That shouldn't really happen.
@@ -1618,12 +1674,15 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 	}
 }
 
-void FramebufferManagerCommon::CopyFramebufferForColorTexture(VirtualFramebuffer *dst, VirtualFramebuffer *src, int flags, int layer, bool *partial) {
+void FramebufferManagerCommon::CopyFramebufferForColorTexture(VirtualFramebuffer *dst, VirtualFramebuffer *src, int flags, int layer, bool *partial, DrawnBounds *copied) {
 	int x, y, w, h;
 	*partial = false;
 	if (SelfTextureReadRect(src, flags, &x, &y, &w, &h)) {
 		// We'll have to reapply these next time since we cropped to UV.
 		gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+	}
+	if (copied) {
+		*copied = DrawnBounds{ x, y, x + w, y + h };
 	}
 
 	if (x < src->drawnWidth && y < src->drawnHeight && w > 0 && h > 0) {
@@ -1874,6 +1933,7 @@ void FramebufferManagerCommon::SetViewport2D(int x, int y, int w, int h) {
 }
 
 void FramebufferManagerCommon::CopyDisplayToOutput(const DisplayLayoutConfig &config) {
+	EndSoftStencil();
 	// PresentationCommon sets all kinds of state, we can't rely on anything.
 	gstate_c.Dirty(DIRTY_ALL);
 	DiscardFramebufferCopy();
@@ -1981,6 +2041,7 @@ void FramebufferManagerCommon::PrepareCopyDisplayToOutput(const DisplayLayoutCon
 	}
 
 	vfb->usageFlags |= FB_USAGE_DISPLAYED_FRAMEBUFFER;
+	NotifyEffectBufferDisplayed(vfb);
 	vfb->last_frame_displayed = gpuStats.totals.numFlips;
 	vfb->dirtyAfterDisplay = false;
 	vfb->reallyDirtyAfterDisplay = false;
@@ -2139,6 +2200,20 @@ void FramebufferManagerCommon::ResizeFramebufFBO(VirtualFramebuffer *vfb, int w,
 	case 3:
 		force1x = vfb->bufferWidth < 480 || vfb->bufferWidth > 800 || vfb->bufferHeight < 272; // GOW uses 864x272
 		break;
+	case BLOOMHACK_AUTO:
+		force1x = IsEffectBuffer(vfb);
+		break;
+	case BLOOMHACK_AUTO_SMOOTH:
+		// Outlines stay at full resolution, as sharp as the models (see DrawCelOutline).
+		force1x = IsEffectBuffer(vfb) && !IsCelOutlineBuffer(vfb);
+		break;
+	}
+	// compat.ini's ForceLowerResolutionForEffectsOn: effects that break at higher resolutions. The other levels are
+	// Aggressive then (see EffectiveBloomHack). The Auto ones stay, and also take what the game reads as another
+	// format (see ReinterpretedAt1x).
+	vfb->reinterpretedAt1x = !force1x && ReinterpretedAt1x(vfb);
+	if (vfb->reinterpretedAt1x) {
+		force1x = true;
 	}
 
 	if ((vfb->usageFlags & FB_USAGE_COLOR_MIXED_DEPTH) && !PSP_CoreParameter().compat.flags().ForceLowerResolutionForEffectsOn) {
@@ -2153,6 +2228,7 @@ void FramebufferManagerCommon::ResizeFramebufFBO(VirtualFramebuffer *vfb, int w,
 		force1x = true;
 	}
 
+	vfb->effectAt1x = force1x && BloomHackRendersEffectsAt1x(bloomHack_) && IsEffectBuffer(vfb);
 	if (force1x && g_Config.iInternalResolution != 1) {
 		vfb->renderScaleFactor = 1;
 		vfb->renderWidth = vfb->bufferWidth;
@@ -2300,6 +2376,7 @@ static int ClampCopyRows(u32 srcAddr, int strideInBytes, int height, const char 
 }
 
 bool FramebufferManagerCommon::NotifyFramebufferCopy(u32 src, u32 dst, int size, GPUCopyFlag flags, u32 skipDrawReason) {
+	EndSoftStencil();
 	if (size == 0) {
 		return false;
 	}
@@ -2948,6 +3025,7 @@ void FramebufferManagerCommon::ApplyClearToMemory(int x1, int y1, int x2, int y2
 }
 
 bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dstStride, int dstX, int dstY, u32 srcBasePtr, int srcStride, int srcX, int srcY, int width, int height, int bpp, u32 skipDrawReason) {
+	EndSoftStencil();
 	if (!useBufferedRendering_) {
 		return false;
 	}
@@ -3314,6 +3392,7 @@ void FramebufferManagerCommon::NotifyConfigChanged() {
 void FramebufferManagerCommon::DestroyAllFBOs() {
 	DiscardFramebufferCopy();
 	currentRenderVfb_ = nullptr;
+	ResetEffects();
 	// Or a new framebuffer at the same address would skip its depth shift.
 	depthShiftedFor_ = 0;
 	lastRenderAddress_ = 0;
@@ -3381,11 +3460,15 @@ static const char *TempFBOReasonToString(TempFBO reason) {
 	case TempFBO::DEPAL: return "depal";
 	case TempFBO::BLIT: return "blit";
 	case TempFBO::COPY: return "copy";
+	case TempFBO::COPY_UNCACHED: return "copy_uncached";
 	case TempFBO::STENCIL: return "stencil";
 	case TempFBO::DEPTH_SHIFT: return "depth_shift";
 	case TempFBO::SAMPLE0: return "sample0";
 	case TempFBO::MASK_COPY: return "mask_copy";
 	case TempFBO::DEPTH_COPY: return "depth_copy";
+	case TempFBO::EFFECT_SOURCE: return "effect_source";
+	case TempFBO::EFFECT_SOURCE_2: return "effect_source_2";
+	case TempFBO::EFFECT_SOURCE_3: return "effect_source_3";
 	default: break;
 	}
 	return "";
@@ -3836,6 +3919,7 @@ bool FramebufferManagerCommon::ReadbackFramebufferRows(u32 addr, int size, Draw:
 }
 
 void FramebufferManagerCommon::ReadFramebufferToMemory(VirtualFramebuffer *vfb, int x, int y, int w, int h, RasterChannel channel, Draw::ReadbackMode mode) {
+	EndSoftStencil();
 	if (!vfb || !vfb->fbo) {
 		return;
 	}
@@ -4017,6 +4101,7 @@ void FramebufferManagerCommon::ReleasePipelines() {
 	DoRelease(draw2DPipelineEncodeDepth_);
 	DoRelease(draw2DPipeline565ToDepth_);
 	DoRelease(draw2DPipeline565ToDepthDeswizzle_);
+	ReleaseEffectPipelines();
 }
 
 void FramebufferManagerCommon::DeviceLost() {
@@ -4241,7 +4326,7 @@ void FramebufferManagerCommon::BlitUsingRaster(
 		draw_->BindFramebufferAsTexture(src, 0, pipeline->info.readChannel == RASTER_COLOR ? Draw::Aspect::COLOR_BIT : Draw::Aspect::DEPTH_BIT, Draw::ALL_LAYERS);
 	}
 
-	if (destX1 == 0.0f && destY1 == 0.0f && destX2 >= destW && destY2 >= destH) {
+	if (destX1 == 0.0f && destY1 == 0.0f && destX2 >= destW && destY2 >= destH && !pipeline->info.blend) {
 		// We overwrite the whole channel of the framebuffer, so we can invalidate the current contents.
 		draw_->InvalidateFramebuffer(Draw::FB_INVALIDATION_LOAD, pipeline->info.writeChannel == RASTER_COLOR ? Draw::Aspect::COLOR_BIT : Draw::Aspect::DEPTH_BIT);
 	}

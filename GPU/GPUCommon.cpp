@@ -77,11 +77,24 @@ void GPUCommon::BeginHostFrame(const DisplayLayoutConfig &config) {
 	UpdateCmdInfo();
 
 	UpdateMSAALevel(draw_);
+	// Smooth 16-bit color rounding gives colors between the 16-bit ones. A game that reads a framebuffer's color
+	// as another format gets the bits of those (MX vs. ATV Reflex reads its 16-bit scene as 32-bit), where a
+	// difference of one in a low bit turns into one in a high bit of another channel: red and green patterns
+	// all over the scene. Such a game gets Accurate rounding instead, from the next frame on.
+	if (framebufferManager_ && framebufferManager_->ReinterpretsColor() && gstate_c.Use(GPU_USE_SMOOTH_16BIT_COLOR) && !noSmooth16BitColor_) {
+		INFO_LOG(Log::G3D, "Framebuffer color read as another format: smooth 16-bit color rounding off");
+		noSmooth16BitColor_ = true;
+		configChanged_ = true;
+	}
 	CheckConfigChanged(config);
 	CheckDisplayResized();
 	// Skip Buffer Effects only takes effect on a render resize, and not everything that changes it posts one
 	// (turning on Auto FrameSkip clears it).
 	if (framebufferManager_ && framebufferManager_->UseBufferedRendering() == g_Config.bSkipBufferEffects) {
+		renderResized_ = true;
+	}
+	// The same for Lower resolution for effects, which nothing posts a resize for.
+	if (framebufferManager_ && framebufferManager_->BloomHackChanged()) {
 		renderResized_ = true;
 	}
 	CheckRenderResized(config);

@@ -171,7 +171,7 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 			dec.steps_[i] == &VertexDecoder::Step_WeightsFloatSkin) {
 			skinning = true;
 		}
-		if (dec.steps_[i] == &VertexDecoder::Step_TcU16ThroughToFloat) {
+		if (dec.steps_[i] == &VertexDecoder::Step_TcU16ThroughToFloat || dec.steps_[i] == &VertexDecoder::Step_TcFloatThrough) {
 			updateTexBounds = true;
 		}
 	}
@@ -556,6 +556,28 @@ void VertexDecoderJitCache::Jit_TcU16ThroughToFloat() {
 void VertexDecoderJitCache::Jit_TcFloatThrough() {
 	LDP(INDEX_SIGNED, tempReg1, tempReg2, srcReg, dec_->tcoff);
 	STP(INDEX_SIGNED, tempReg1, tempReg2, dstReg, dec_->decFmt.uvoff);
+
+	// Bounds like Step_TcFloatThrough: truncated, below 0 (and NaN) as 0, kept as u16.
+	// Not fpScratchReg/2: those are lanes of Q4, where skinning keeps its matrix for the normal step.
+	fp.FMOV(src[0], tempReg1);
+	fp.FMOV(src[1], tempReg2);
+	fp.FCVTS(tempReg1, src[0], ROUND_Z);
+	fp.FCVTS(tempReg2, src[1], ROUND_Z);
+	for (ARM64Reg r : { tempReg1, tempReg2 }) {
+		// Clear negatives using their sign bit, then wrap to 16 bits like the (u16) cast.
+		BIC(r, r, r, ArithOption(r, ST_ASR, 31));
+		UXTH(r, r);
+	}
+
+	auto updateSide = [&](ARM64Reg src, CCFlags cc, ARM64Reg dst) {
+		CMP(src, dst);
+		CSEL(dst, src, dst, cc);
+	};
+
+	updateSide(tempReg1, CC_LT, boundsMinUReg);
+	updateSide(tempReg1, CC_GT, boundsMaxUReg);
+	updateSide(tempReg2, CC_LT, boundsMinVReg);
+	updateSide(tempReg2, CC_GT, boundsMaxVReg);
 }
 
 void VertexDecoderJitCache::Jit_TcFloat() {

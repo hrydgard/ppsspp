@@ -782,15 +782,32 @@ void VertexDecoderJitCache::Jit_TcU16ThroughToFloat() {
 }
 
 void VertexDecoderJitCache::Jit_TcFloatThrough() {
-#if PPSSPP_ARCH(AMD64)
-	MOV(64, R(tempReg1), MDisp(srcReg, dec_->tcoff));
-	MOV(64, MDisp(dstReg, dec_->decFmt.uvoff), R(tempReg1));
-#else
-	MOV(32, R(tempReg1), MDisp(srcReg, dec_->tcoff));
-	MOV(32, R(tempReg2), MDisp(srcReg, dec_->tcoff + 4));
-	MOV(32, MDisp(dstReg, dec_->decFmt.uvoff), R(tempReg1));
-	MOV(32, MDisp(dstReg, dec_->decFmt.uvoff + 4), R(tempReg2));
-#endif
+	MOVQ_xmm(fpScratchReg, MDisp(srcReg, dec_->tcoff));
+	MOVQ_xmm(MDisp(dstReg, dec_->decFmt.uvoff), fpScratchReg);
+
+	// The bounds, like Step_TcFloatThrough: truncated, below 0 as 0.
+	CVTTPS2DQ(fpScratchReg, R(fpScratchReg));
+	MOVD_xmm(R(tempReg1), fpScratchReg);
+	PSRLQ(fpScratchReg, 32);
+	MOVD_xmm(R(tempReg2), fpScratchReg);
+	for (X64Reg r : { tempReg1, tempReg2 }) {
+		TEST(32, R(r), R(r));
+		FixupBranch positive = J_CC(CC_NS);
+		XOR(32, R(r), R(r));
+		SetJumpTarget(positive);
+	}
+
+	MOV(PTRBITS, R(tempReg3), ImmPtr(&gstate_c.vertBounds));
+	auto updateSide = [&](X64Reg r, CCFlags skipCC, int offset) {
+		CMP(16, R(r), MDisp(tempReg3, offset));
+		FixupBranch skip = J_CC(skipCC);
+		MOV(16, MDisp(tempReg3, offset), R(r));
+		SetJumpTarget(skip);
+	};
+	updateSide(tempReg1, CC_AE, offsetof(KnownVertexBounds, minU));
+	updateSide(tempReg1, CC_BE, offsetof(KnownVertexBounds, maxU));
+	updateSide(tempReg2, CC_AE, offsetof(KnownVertexBounds, minV));
+	updateSide(tempReg2, CC_BE, offsetof(KnownVertexBounds, maxV));
 }
 
 void VertexDecoderJitCache::Jit_Color8888() {

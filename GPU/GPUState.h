@@ -479,7 +479,9 @@ enum : u32 {
 	GPU_USE_SCREEN_LINEAR_COLOR = FLAG_BIT(7),
 	GPU_USE_ANISOTROPY = FLAG_BIT(8),
 	GPU_USE_CLEAR_RAM_HACK = FLAG_BIT(9),
-	// Free bit: 10-12
+	// "16-bit color rounding" set to Smooth: the shader takes off the rounding's average loss instead of rounding.
+	GPU_USE_SMOOTH_16BIT_COLOR = FLAG_BIT(10),
+	// Free bit: 11-12
 	GPU_USE_16BIT_FORMATS = FLAG_BIT(13),
 	GPU_USE_DEPTH_CLAMP = FLAG_BIT(14),
 	GPU_USE_SAMPLER_LOD_CONTROL = FLAG_BIT(15),
@@ -552,7 +554,8 @@ struct GPUStateCache {
 	void SetTextureSolidAlpha(bool solidAlpha) {
 		if (solidAlpha != textureSolidAlpha) {
 			textureSolidAlpha = solidAlpha;
-			Dirty(DIRTY_FRAGMENTSHADER_STATE | DIRTY_TEX_ALPHA_MUL);
+			// With "16-bit color rounding", it can decide whether the shader blends (BlendReplacesDst()).
+			Dirty(DIRTY_FRAGMENTSHADER_STATE | DIRTY_TEX_ALPHA_MUL | (round16Bit ? DIRTY_BLEND_STATE : 0));
 		}
 	}
 	void SetNeedShaderTexclamp(bool need) {
@@ -662,6 +665,30 @@ public:
 	// Where the self-texturing draws since the last flush write, in the render target's pixels, x2/y2 exclusive.
 	// Empty when x1 >= x2.
 	DrawnBounds queuedSelfTextureDraws;
+	// Where the textured through-mode draws since the last flush write (like queuedSelfTextureDraws, but without
+	// the render target offset). Only collected for effect buffer detection. With vertBounds, gives their scale.
+	DrawnBounds queuedThroughDraws;
+	// The render target is a 16-bit effect buffer (Effect16BitMode). Its color is rounded to the format's
+	// precision after blending, which is then done in the shader. See FramebufferManagerCommon::SetEffect16Bit.
+	u8 effect16Bit;
+	// The same for a draw that puts an effect over a 16-bit scene. Set where the texture is applied.
+	u8 effect16BitComposite;
+	// "16-bit color rounding": the render target is 16-bit, and the color is rounded to its precision like the
+	// PSP stores it. See BlendReplacesDst().
+	u8 round16Bit;
+	// BlendReplacesDst() at the last check, to notice when the vertex alpha changes it (UpdateColorRoundingBlend()).
+	bool roundBlendReplaces;
+	// Translucent draws blend in the shader and round after that (with framebuffer fetch, or "Exact 16-bit
+	// blending"). Otherwise they're rounded before the blend. See RoundsAfterBlend().
+	bool round16BitExact;
+	// Scale the vertex color and alpha of through mode draws from the bound texture: for the previous frame blended
+	// over this one (see FramebufferManagerCommon::SoftFeedback), and for Effects opacity where the draw's blend
+	// can't do it (see FramebufferManagerCommon::FadesEffectInVertices). 1 otherwise.
+	float effectVertexRGB = 1.0f;
+	float effectVertexAlpha = 1.0f;
+	// Effects opacity below 100% on a draw of an effect buffer over the scene, done by changing the fixed blend colors (see GetBlendFixA).
+	bool effectOpacityActive;
+	float effectOpacity;
 	// TolerantDepthEqual: the current draw's EQUAL depth test is done as GEQUAL, with its Z raised by
 	// tolerantDepthEqualOffset (in the viewport Z offset uniform). See DepthTestFunctionForDraw.
 	bool tolerantDepthEqual;

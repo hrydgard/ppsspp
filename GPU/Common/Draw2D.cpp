@@ -282,7 +282,16 @@ Draw2DPipeline *Draw2D::Create2DPipeline(std::function<Draw2DPipelineInfo (Shade
 	};
 	InputLayout *inputLayout = draw_->CreateInputLayout(desc);
 
-	BlendState *blend = draw_->CreateBlendState({ false, info.writeChannel == RASTER_COLOR ? 0xF : 0x0 });
+	BlendState *blend;
+	if (info.blendMin) {
+		blend = draw_->CreateBlendState({ true, 0x7, Draw::BlendFactor::ONE, Draw::BlendFactor::ONE, Draw::BlendOp::MIN, Draw::BlendFactor::ONE, Draw::BlendFactor::ZERO, Draw::BlendOp::ADD });
+	} else if (info.blendMultiply) {
+		blend = draw_->CreateBlendState({ true, 0x7, Draw::BlendFactor::DST_COLOR, Draw::BlendFactor::ZERO, Draw::BlendOp::ADD, Draw::BlendFactor::ONE, Draw::BlendFactor::ZERO, Draw::BlendOp::ADD });
+	} else if (info.blend) {
+		blend = draw_->CreateBlendState({ true, 0x7, Draw::BlendFactor::SRC_ALPHA, Draw::BlendFactor::ONE_MINUS_SRC_ALPHA, Draw::BlendOp::ADD, Draw::BlendFactor::ONE, Draw::BlendFactor::ZERO, Draw::BlendOp::ADD });
+	} else {
+		blend = draw_->CreateBlendState({ false, info.writeChannel == RASTER_COLOR ? 0xF : 0x0 });
+	}
 
 	DepthStencilStateDesc dsDesc{};
 	if (info.writeChannel == RASTER_DEPTH) {
@@ -404,6 +413,26 @@ Draw2DPipeline *FramebufferManagerCommon::Get2DPipeline(Draw2DShader shader) {
 			draw2DPipelineColorSample0_ = draw2D_.Create2DPipeline(&GenerateDraw2DCopyColorSample0Fs);
 		}
 		pipeline = draw2DPipelineColorSample0_;
+		break;
+	case DRAW2D_GAUSSIAN_H:
+	case DRAW2D_GAUSSIAN_V:
+	case DRAW2D_COPY_COLOR_BLEND:
+	case DRAW2D_COPY_COLOR_MIN:
+	case DRAW2D_COPY_SCALE_RGB:
+	case DRAW2D_COPY_SCALE_ALPHA:
+	case DRAW2D_CEL_EDGES:
+	case DRAW2D_CEL_MIN_H:
+	case DRAW2D_CEL_MIN_V:
+	case DRAW2D_CEL_MIN_D:
+	case DRAW2D_CEL_OUTLINE:
+	case DRAW2D_COPY_COLOR_MULTIPLY:
+	case DRAW2D_STENCIL_MASK:
+	case DRAW2D_SOFT_STENCIL_RESTORE:
+	case DRAW2D_COPY_FADE_WHITE:
+	case DRAW2D_EFFECT_MAX_DOWN4:
+	case DRAW2D_EFFECT_MAX_MIN_3X3:
+	case DRAW2D_EFFECT_TIGHTEN:
+		pipeline = GetEffect2DPipeline(shader);
 		break;
 	case DRAW2D_COPY_DEPTH:
 		if (!draw_->GetDeviceCaps().fragmentShaderDepthWriteSupported) {

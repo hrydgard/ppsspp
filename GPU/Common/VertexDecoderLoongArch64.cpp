@@ -186,7 +186,7 @@ JittedVertexDecoder VertexDecoderJitCache::Compile(const VertexDecoder &dec, int
 			dec.steps_[i] == &VertexDecoder::Step_TcFloatPrescaleMorph) {
 			prescaleStep = true;
 		}
-        if (dec.steps_[i] == &VertexDecoder::Step_TcU16ThroughToFloat) {
+        if (dec.steps_[i] == &VertexDecoder::Step_TcU16ThroughToFloat || dec.steps_[i] == &VertexDecoder::Step_TcFloatThrough) {
 			updateTexBounds = true;
 		}
 	}
@@ -806,11 +806,33 @@ void VertexDecoderJitCache::Jit_TcU16ThroughToFloat() {
 }
 
 void VertexDecoderJitCache::Jit_TcFloatThrough() {
-	// Just copy 64 bits.  Might be nice if we could detect misaligned load perf.
-	LD_W(tempReg1, srcReg, dec_->tcoff);
-	LD_W(tempReg2, srcReg, dec_->tcoff + 4);
-	ST_W(tempReg1, dstReg, dec_->decFmt.uvoff);
-	ST_W(tempReg2, dstReg, dec_->decFmt.uvoff + 4);
+	FLD_S(fpSrc[0], srcReg, dec_->tcoff);
+	FLD_S(fpSrc[1], srcReg, dec_->tcoff + 4);
+	FST_S(fpSrc[0], dstReg, dec_->decFmt.uvoff);
+	FST_S(fpSrc[1], dstReg, dec_->decFmt.uvoff + 4);
+
+	// Bounds like Step_TcFloatThrough: truncated, below 0 (and NaN) as 0, kept as u16.
+	auto toBound = [&](LoongArch64Reg r, LoongArch64Reg f) {
+		// In place: fpScratchReg is part of V4, where skinning keeps its matrix for the normal step.
+		FTINTRZ_W_S(f, f);
+		MOVFR2GR_S(r, f);
+		SLT(scratchReg, R_ZERO, r);
+		MASKEQZ(r, r, scratchReg);
+		BSTRPICK_D(r, r, 15, 0);
+	};
+	toBound(tempReg1, fpSrc[0]);
+	toBound(tempReg2, fpSrc[1]);
+
+	auto updateSide = [&](LoongArch64Reg src, bool greater, LoongArch64Reg dst) {
+		FixupBranch skip = BLT(greater ? src : dst, greater ? dst : src);
+		MOVE(dst, src);
+		SetJumpTarget(skip);
+	};
+
+	updateSide(tempReg1, false, boundsMinUReg);
+	updateSide(tempReg1, true, boundsMaxUReg);
+	updateSide(tempReg2, false, boundsMinVReg);
+	updateSide(tempReg2, true, boundsMaxVReg);
 }
 
 void VertexDecoderJitCache::Jit_TcFloat() {
