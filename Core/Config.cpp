@@ -1446,7 +1446,7 @@ static constexpr const char *chatScreenPositionNames[] = { "Bottom Left", "Botto
 
 static constexpr ConfigSetting networkSettings[] = {
 	ConfigSetting("EnableWlan", SETTING(g_Config, bEnableWlan), false, CfgFlag::PER_GAME)
-		.Label(I18NCat::NETWORKING, "Enable networking", "Enable networking/wlan (beta)"),
+		.Label(I18NCat::NETWORKING, "Enable networking", "Enable networking/WLAN"),
 	ConfigSetting("EnableAdhocServer", SETTING(g_Config, bEnableAdhocServer), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::NETWORKING, "Enable built-in ad hoc server"),
 	ConfigSetting("proAdhocServer", SETTING(g_Config, sProAdhocServer), &DefaultProAdhocServer, CfgFlag::PER_GAME),
