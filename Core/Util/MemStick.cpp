@@ -280,8 +280,15 @@ bool SwitchMemstickFolderTo(Path newMemstickFolder) {
 		return false;
 	}
 
+	// The NAND (flash0, the firmware) is in the memory stick, unless --nand put it elsewhere. Startup sets it
+	// once, so without this a first run that picks the folder had flash0 at "/PSP/NAND" until restarted.
+	const bool nandInMemstick = g_Config.nandRootDirectory == GetSysDirectory(DIRECTORY_NAND);
+
 	// Save so the settings, at least, are transferred.
 	g_Config.memStickDirectory = newMemstickFolder;
+	if (nandInMemstick) {
+		g_Config.nandRootDirectory = GetSysDirectory(DIRECTORY_NAND);
+	}
 	g_Config.SetSearchPath(GetSysDirectory(DIRECTORY_SYSTEM));
 	g_Config.UpdateIniLocation();
 	return true;
