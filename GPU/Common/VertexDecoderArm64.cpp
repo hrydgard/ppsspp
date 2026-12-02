@@ -558,10 +558,11 @@ void VertexDecoderJitCache::Jit_TcFloatThrough() {
 	STP(INDEX_SIGNED, tempReg1, tempReg2, dstReg, dec_->decFmt.uvoff);
 
 	// Bounds like Step_TcFloatThrough: truncated, below 0 (and NaN) as 0, kept as u16.
-	fp.FMOV(fpScratchReg, tempReg1);
-	fp.FMOV(fpScratchReg2, tempReg2);
-	fp.FCVTS(tempReg1, fpScratchReg, ROUND_Z);
-	fp.FCVTS(tempReg2, fpScratchReg2, ROUND_Z);
+	// Not fpScratchReg/2: those are lanes of Q4, where skinning keeps its matrix for the normal step.
+	fp.FMOV(src[0], tempReg1);
+	fp.FMOV(src[1], tempReg2);
+	fp.FCVTS(tempReg1, src[0], ROUND_Z);
+	fp.FCVTS(tempReg2, src[1], ROUND_Z);
 	for (ARM64Reg r : { tempReg1, tempReg2 }) {
 		// Clear negatives using their sign bit, then wrap to 16 bits like the (u16) cast.
 		BIC(r, r, r, ArithOption(r, ST_ASR, 31));

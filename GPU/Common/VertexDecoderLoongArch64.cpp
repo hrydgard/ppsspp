@@ -813,8 +813,9 @@ void VertexDecoderJitCache::Jit_TcFloatThrough() {
 
 	// Bounds like Step_TcFloatThrough: truncated, below 0 (and NaN) as 0, kept as u16.
 	auto toBound = [&](LoongArch64Reg r, LoongArch64Reg f) {
-		FTINTRZ_W_S(fpScratchReg, f);
-		MOVFR2GR_S(r, fpScratchReg);
+		// In place: fpScratchReg is part of V4, where skinning keeps its matrix for the normal step.
+		FTINTRZ_W_S(f, f);
+		MOVFR2GR_S(r, f);
 		SLT(scratchReg, R_ZERO, r);
 		MASKEQZ(r, r, scratchReg);
 		BSTRPICK_D(r, r, 15, 0);
