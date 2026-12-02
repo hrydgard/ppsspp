@@ -58,7 +58,7 @@ protected:
 		return static_cast<UI::StickyChoice *>(group_->GetViewByIndex(i));
 	}
 
-	LinearLayout *group_;
+	UI::FlowLayout *group_;
 
 private:
 	void OnChoiceClick(UI::EventParams &e);
@@ -71,7 +71,7 @@ RatingChoice::RatingChoice(std::string_view captionKey, int *value, UI::LayoutPa
 	SetSpacing(0.0f);
 
 	auto rp = GetI18NCategory(I18NCat::REPORTING);
-	group_ = new LinearLayout(ORIENT_HORIZONTAL);
+	group_ = new UI::FlowLayout();
 	Add(new UI::TextView(rp->T(captionKey), FLAG_WRAP_TEXT, false))->SetShadow(true);
 	Add(group_);
 
@@ -256,10 +256,13 @@ void ReportScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 	auto rp = GetI18NCategory(I18NCat::REPORTING);
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 
-	parent->Add(new Choice(rp->T("Open Browser"), ImageID("I_LINK_OUT")))->OnClick.Handle(this, &ReportScreen::HandleBrowser);
-	submit_ = new Choice(rp->T("Submit Feedback"), ImageID("I_CHECKMARK"));
-	parent->Add(submit_)->OnClick.Handle(this, &ReportScreen::HandleSubmit);
+	ChoiceGroupList *list = parent->Add(new ChoiceGroupList());
+
+	submit_ = list->Add(new ChoiceGroup())->Add(new Choice(rp->T("Submit Feedback"), ImageID("I_CHECKMARK")));
+	submit_->OnClick.Handle(this, &ReportScreen::HandleSubmit);
 	submit_->SetEnabled(false); // Waiting for CRC
+
+	list->Add(new ChoiceGroup())->Add(new Choice(rp->T("Open Browser"), ImageID("I_LINK_OUT")))->OnClick.Handle(this, &ReportScreen::HandleBrowser);
 
 	UpdateSubmit();
 }
@@ -267,11 +270,8 @@ void ReportScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 void ReportScreen::CreateContentViews(UI::ViewGroup *parent) {
 	using namespace UI;
 
-	UI::ScrollView *scroll = new UI::ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(1.0f));
-	UI::LinearLayout *leftColumnItems = new UI::LinearLayout(ORIENT_VERTICAL, new UI::LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-
-	scroll->Add(leftColumnItems);
-	parent->Add(scroll);
+	UI::ScrollView *scroll = parent->Add(new UI::ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(1.0f)));
+	UI::ChoiceGroupList *leftColumnItems = scroll->Add(new ChoiceGroupList());
 
 	auto rp = GetI18NCategory(I18NCat::REPORTING);
 	auto di = GetI18NCategory(I18NCat::DIALOG);
@@ -300,10 +300,9 @@ void ReportScreen::CreateContentViews(UI::ViewGroup *parent) {
 	}
 #endif
 
-	crcInfo_ = new TextView("", FLAG_WRAP_TEXT, false, new LinearLayoutParams(Margins(12, 5, 0, 5)));
+	crcInfo_ = leftColumnItems->Add(new TextView("", FLAG_WRAP_TEXT, false, new LinearLayoutParams(Margins(12, 5, 0, 5))));
 	crcInfo_->SetShadow(true);
 	crcInfo_->SetVisibility(V_GONE);
-	leftColumnItems->Add(crcInfo_);
 
 	if (tookScreenshot_ && !screenshotFilename_.empty()) {
 		leftColumnItems->Add(new CheckBox(&includeScreenshot_, rp->T("FeedbackIncludeScreen", "Include a screenshot")))->SetEnabledPtr(&enableReporting_);
