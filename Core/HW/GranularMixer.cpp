@@ -80,8 +80,10 @@ void GranularMixer::Mix(s16 *samples, u32 num_samples, int outSampleRate, float 
 	if (!samples)
 		return;
 	memset(samples, 0, num_samples * 2 * sizeof(s16));
-	// The estimate is 0 until a second has gone by.
-	frameTimeEstimate_ = 1.0f / std::max(fpsEstimate, 1.0f);
+	// The estimate is 0 until a second has gone by. Assume 30 fps until then: taking it as 1 fps made
+	// room for a second-long burst, so the cap was the largest queue there is, and filling a gap at the
+	// first underrun after boot rewound the playhead by half of it.
+	frameTimeEstimate_ = 1.0f / (fpsEstimate > 0.0f ? std::max(fpsEstimate, 1.0f) : 30.0f);
 	outSampleRate_ = outSampleRate;
 
 	smoothedReadSize_ = smoothedReadSize_ == 0 ? num_samples : (smoothedReadSize_ * 0.95f + num_samples * 0.05f);
