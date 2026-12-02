@@ -665,9 +665,10 @@ void GameBrowser::Refresh() {
 		if (!gridStyle) {
 			caption = IsCurrentPathPinned() ? mm->T("UnpinPath", "Unpin") : mm->T("PinPath", "Pin");
 		}
-		UI::Button *pinButton = gameList_->Add(new Button(caption, new UI::LinearLayoutParams(UI::FILL_PARENT, UI::FILL_PARENT)));
+		UI::Choice *pinButton = gameList_->Add(new UI::Choice(caption, new UI::LinearLayoutParams(UI::FILL_PARENT, UI::FILL_PARENT)));
 		pinButton->OnClick.Handle(this, &GameBrowser::PinToggleClick);
-		pinButton->SetImageID(ImageID(IsCurrentPathPinned() ? "I_UNPIN" : "I_PIN"));
+		pinButton->SetIconLeft(ImageID(IsCurrentPathPinned() ? "I_UNPIN" : "I_PIN"));
+		pinButton->SetRoundCorners();
 	}
 
 	if (path_.GetPath().empty()) {
@@ -676,9 +677,10 @@ void GameBrowser::Refresh() {
 
 	if (!lastText_.empty()) {
 		Add(new Spacer());
-		Choice *lastChoice = Add(new Choice(lastText_, ImageID("I_LINK_OUT"), new UI::LinearLayoutParams(UI::WRAP_CONTENT, UI::WRAP_CONTENT, Margins(10, 0, 0, 10))));
-		lastChoice->SetRoundCorners(RoundCorners::All);
+		Choice *lastChoice = Add(new Choice(lastText_, ImageID("I_LINK_OUT"), new UI::LinearLayoutParams(UI::WRAP_CONTENT, UI::WRAP_CONTENT)));
 		lastChoice->OnClick.Handle(this, &GameBrowser::LastClick);
+		lastChoice->SetRoundCorners(RoundCorners::All);
+		lastChoice->SetHighlighted(true);
 	}
 
 	// The new buttons are all visible, so filter them again if a search is active.

@@ -1,6 +1,7 @@
 #pragma once
 
-// NOTE: This is only used on iOS, to present the availablility of getting PPSSPP Gold through IAP.
+// The Buy PPSSPP Gold screen, on all platforms. With IAP (iOS) it sells Gold in the app, elsewhere its buy
+// button goes to where Gold is sold for the platform (LaunchPlayStoreOrWebsiteGold).
 
 #include "ppsspp_config.h"
 
@@ -14,9 +15,10 @@ public:
 	void CreateContentViews(UI::ViewGroup *parent) override;
 	std::string_view GetTitle() const override;
 
+	virtual bool ReserveHiddenNavBar() const { return true; }
+
 	const char *tag() const override { return "IAP"; }
 private:
-	// This screen can also be used to direct to Play Store purchases, for example.
 	bool useIAP_ = false;
 };
 
