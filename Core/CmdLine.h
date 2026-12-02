@@ -292,6 +292,10 @@ struct CommandLineOptions {
 	std::optional<std::string> versionOverride;
 	// Windows: report a mobile device type, to get the phone and tablet UI.
 	std::optional<bool> mobileUI;
+	// No Exit button on the main screen, like the iOS App Store build.
+	std::optional<bool> hideExitButton;
+	// Windows: "LEFT,TOP,RIGHT,BOTTOM" in pixels, the display's safe insets (notch, home indicator).
+	std::optional<std::string> safeInsets;
 	// Application: seconds to wait before taking the --screenshot-save screenshot and exiting.
 	std::optional<double> screenshotDelay;
 };

@@ -339,6 +339,8 @@ static float ScreenDPI() {
 // --dpi and --mobile-ui.
 static float g_forcedDPIScale = 0.0f;
 static bool g_mobileUI = false;
+// --safe-insets, in pixels: left, top, right, bottom.
+static float g_safeInsets[4];
 
 static float ScreenDPI() {
 	if (g_forcedDPIScale > 0.0f) {
@@ -442,13 +444,13 @@ float System_GetPropertyFloat(SystemProperty prop) {
 		return 80.0f;
 #else
 	case SYSPROP_DISPLAY_SAFE_INSET_LEFT:
-		return 0.0f;
+		return g_safeInsets[0] * g_display.dpi_scale_x;
 	case SYSPROP_DISPLAY_SAFE_INSET_RIGHT:
-		return 0.0f;
+		return g_safeInsets[2] * g_display.dpi_scale_x;
 	case SYSPROP_DISPLAY_SAFE_INSET_TOP:
-		return 0.0f;
+		return g_safeInsets[1] * g_display.dpi_scale_y;
 	case SYSPROP_DISPLAY_SAFE_INSET_BOTTOM:
-		return 0.0f;
+		return g_safeInsets[3] * g_display.dpi_scale_y;
 
 #endif
 	default:
@@ -1234,6 +1236,12 @@ int WINAPI WinMain(HINSTANCE _hInstance, HINSTANCE hPrevInstance, LPSTR szCmdLin
 
 	g_mobileUI = cmdLineOptions.mobileUI.value_or(false);
 	g_forcedDPIScale = (float)cmdLineOptions.dpi.value_or(0.0);
+	if (cmdLineOptions.safeInsets.has_value()) {
+		if (sscanf(cmdLineOptions.safeInsets.value().c_str(), "%f,%f,%f,%f", &g_safeInsets[0], &g_safeInsets[1], &g_safeInsets[2], &g_safeInsets[3]) != 4) {
+			fprintf(stderr, "Error: --safe-insets takes LEFT,TOP,RIGHT,BOTTOM\n");
+			return 1;
+		}
+	}
 
 	SetCurrentThreadName("Main");
 

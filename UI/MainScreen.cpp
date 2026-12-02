@@ -428,6 +428,9 @@ void MainScreen::CreateMainButtons(UI::LinearLayout *parent, bool portrait) {
 			System_ExitApp();
 		});
 		exitButton->SetRoundCorners(RoundCorners::All);
+		if (g_Config.bHideExitButton) {
+			exitButton->SetVisibility(V_GONE);
+		}
 #endif
 	}
 }

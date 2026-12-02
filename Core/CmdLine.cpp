@@ -323,6 +323,8 @@ static const CommandLineParam g_autoParams[] = {
 	{POFF(devStore), CmdParamType::Bool, "dev-store", '\0', "Use dev-store.ppsspp.org for the Homebrew Store", CmdLineMode::Application},
 	{POFF(versionOverride), CmdParamType::String, "version-override", '\0', "Show this version on the main screen instead of the build's own", CmdLineMode::Application},
 	{POFF(mobileUI), CmdParamType::Bool, "mobile-ui", '\0', "Show the phone and tablet UI (Windows)", CmdLineMode::Application},
+	{POFF(hideExitButton), CmdParamType::Bool, "no-exit-button", '\0', "Leave the Exit button out of the main screen, like the iOS App Store build", CmdLineMode::Application},
+	{POFF(safeInsets), CmdParamType::String, "safe-insets", '\0', "Display safe insets in pixels, as LEFT,TOP,RIGHT,BOTTOM (Windows)", CmdLineMode::Application},
 	{POFF(screenshotFilenameSave), CmdParamType::String, "screenshot-save", '\0', "Save a PNG screenshot of the window's contents to FILE after --screenshot-delay, then exit", CmdLineMode::Application},
 	{POFF(screenshotDelay), CmdParamType::Double, "screenshot-delay", '\0', "Seconds to wait before the --screenshot-save screenshot (default 2)", CmdLineMode::Application},
 	// TODO: At some point we should maybe simply expose all config settings to be set directly from the command line automatically?
@@ -805,6 +807,9 @@ void CommandLineOptions::ApplyToConfig() const {
 	}
 	if (versionOverride.has_value()) {
 		g_Config.sVersionOverride = versionOverride.value();
+	}
+	if (hideExitButton.has_value()) {
+		g_Config.bHideExitButton = hideExitButton.value();
 	}
 
 	if (root.has_value()) {
