@@ -15,6 +15,8 @@ public:
 	void CreateContentViews(UI::ViewGroup *parent) override;
 	std::string_view GetTitle() const override;
 
+	virtual bool ReserveHiddenNavBar() const { return true; }
+
 	const char *tag() const override { return "IAP"; }
 private:
 	bool useIAP_ = false;

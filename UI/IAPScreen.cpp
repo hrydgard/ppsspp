@@ -20,11 +20,11 @@ void IAPScreen::CreateContentViews(UI::ViewGroup *parent) {
 	const bool bought = System_GetPropertyBool(SYSPROP_APP_GOLD);
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 
-	ViewGroup *leftColumnItems = parent->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(16, 0, 16, 12))));
+	ViewGroup *leftColumnItems = parent->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 0, 12, 12))));
 	leftColumnItems->Add(new Spacer(35.0f));
 
 	ViewGroup *appTitle = new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT));
-	appTitle->Add(new ShinyIcon(ImageID("I_ICON_GOLD"), new LinearLayoutParams(64, 64)));
+	appTitle->Add(new ShinyIcon(ImageID("I_ICON_GOLD"), new LinearLayoutParams(64, 64, Margins(24, 0, 24, 0))));
 	appTitle->Add(new TextView("PPSSPP Gold", new LinearLayoutParams(1.0f, Gravity::G_VCENTER)));
 
 	leftColumnItems->Add(appTitle);
@@ -65,6 +65,7 @@ void IAPScreen::CreateSettingsViews(UI::ViewGroup *rightColumnItems, bool inPopu
 		Choice *buyButton = groupList->Add(new ChoiceGroup())->Add(new Choice(mm->T("Buy PPSSPP Gold"), image));
 		buyButton->SetIconRight(ImageID("I_ICON_GOLD"), 0.5f);
 		buyButton->SetShine(true);
+		buyButton->SetHighlighted(true);
 		const int requesterToken = GetRequesterToken();
 		buyButton->OnClick.Add([this, requesterToken](UI::EventParams &) {
 			INFO_LOG(Log::System, "Showing purchase UI...");
