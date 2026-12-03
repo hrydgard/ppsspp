@@ -70,6 +70,10 @@ include:
   - project: 'libretro-infrastructure/ci-templates'
     file: '/libnx-static.yml'
 
+  # Nintendo Switch 2
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/libounce-make.yml'
+
   #################################### MISC ##################################
   # webOS (LGTV)
   - project: 'libretro-infrastructure/ci-templates'
@@ -187,6 +191,13 @@ libretro-build-tvos-arm64:
 libretro-build-libnx-aarch64:
   extends:
     - .libretro-libnx-static-retroarch-master
+    - .core-defs
+    - .make-defs
+
+# Nintendo Switch 2 - a dynamic core, linked as a shared object and turned into an NRO.
+libretro-build-libounce-aarch64:
+  extends:
+    - .libretro-libounce-make-aarch64
     - .core-defs
     - .make-defs
 

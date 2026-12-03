@@ -25,8 +25,14 @@ void LibretroGLContext::CreateDrawContext() {
 #if PPSSPP_PLATFORM(SWITCH)
     // No glew here - entry points come from eglGetProcAddress through glsym.
     if (!glewInitDone) {
-        rglgen_resolve_symbols(&eglGetProcAddress);
-        ppsspp_glClipControl = (PPSSPP_PFNGLCLIPCONTROLPROC)eglGetProcAddress("glClipControl");
+#ifdef __SWITCH2__
+        // A dynamic core: EGL is the frontend's
+        auto getProcAddress = hw_render_.get_proc_address;
+#else
+        auto getProcAddress = &eglGetProcAddress;
+#endif
+        rglgen_resolve_symbols((rglgen_proc_address_t)getProcAddress);
+        ppsspp_glClipControl = (PPSSPP_PFNGLCLIPCONTROLPROC)getProcAddress("glClipControl");
         glewInitDone = true;
     }
 #elif !defined(USING_GLES2)

@@ -670,3 +670,32 @@ jobs:
       with:
         name: ppsspp-libretro-switch
         path: libretro/ppsspp_libretro_libnx.a
+
+  build_libretro_switch2:
+    runs-on: ubuntu-latest
+    container:
+      image: reallibretroretroarch/libretro-build-libounce-devkitpro
+      options: --user root
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+
+    - name: Fix git detected dubious ownership in repository
+      run: |
+        chown -R $(id -u):$(id -g) $PWD
+
+    - name: Build
+      shell: bash
+      run: |
+        export OUNCE_SHARED=1
+        source $DEVKITPRO/switch2vars.sh
+        cd libretro
+        make platform=libounce -j$(nproc)
+
+    - name: Package build
+      if: success()
+      uses: actions/upload-artifact@v7
+      with:
+        name: ppsspp-libretro-switch2
+        path: libretro/ppsspp_libretro_libounce.nro

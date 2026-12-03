@@ -32,6 +32,15 @@
 
 #include <malloc.h> // memalign
 
+#ifdef __SWITCH2__
+#include <algorithm>
+#include <mutex>
+#include <vector>
+#include <switch.h>
+#include <kaihen.h>
+#include "Common/CodeBlock.h"
+#endif
+
 #define MEM_PAGE_SIZE (0x1000)
 #define MEM_PAGE_MASK ((MEM_PAGE_SIZE)-1)
 #define ppsspp_round_page(x) ((((uintptr_t)(x)) + MEM_PAGE_MASK) & ~(MEM_PAGE_MASK))
@@ -96,6 +105,68 @@ bool PlatformIsWXExclusive() {
 bool ProtectMemoryPages(const void* ptr, size_t size, uint32_t memProtFlags) {
 	return true;
 }
+
+#ifdef __SWITCH2__
+static std::mutex jitLock;
+static std::vector<Jit *> jits;
+
+Result Switch2JitCreate(Jit *jit, size_t size) {
+	Result rc = jitCreate(jit, size);
+	if (R_FAILED(rc))
+		return rc;
+	// Code is patched while the rest of it stays mapped (and may be running): that takes a writable
+	// view apart from the running one, which the unmap-write-map kind of JIT doesn't have.
+	if (jit->type != JitType_CodeMemory && jit->rw_addr == jit->src_addr) {
+		jitClose(jit);
+		return MAKERESULT(Module_Libnx, LibnxError_JitUnavailable);
+	}
+	std::lock_guard<std::mutex> guard(jitLock);
+	jits.push_back(jit);
+	return rc;
+}
+
+void Switch2JitClose(Jit *jit) {
+	{
+		std::lock_guard<std::mutex> guard(jitLock);
+		jits.erase(std::remove(jits.begin(), jits.end(), jit), jits.end());
+	}
+	jitClose(jit);
+}
+
+// start and end are addresses of the executable view.
+void Switch2JitPublish(const u8 *start, const u8 *end) {
+	if (end <= start)
+		return;
+	std::lock_guard<std::mutex> guard(jitLock);
+	for (Jit *jit : jits) {
+		const u8 *rx = (const u8 *)jit->rx_addr;
+		if (start < rx || start >= rx + jit->size)
+			continue;
+		const size_t offset = start - rx;
+		const size_t size = end - start;
+		u8 *written = (u8 *)jit->rw_addr + offset;
+		if (jit->type == JitType_CodeMemory) {
+			armDCacheFlush(written, size);
+		} else {
+			const Result rc = kaihenPublishJitAlias(jit, offset, written, size);
+			// What would run next isn't the code that was compiled.
+			_assert_msg_(R_SUCCEEDED(rc), "Publishing JIT code failed: %08x", (unsigned)rc);
+		}
+		return;
+	}
+}
+
+bool Switch2JitAvailable() {
+	static const bool available = [] {
+		Jit jit{};
+		if (R_FAILED(Switch2JitCreate(&jit, 0x1000)))
+			return false;
+		Switch2JitClose(&jit);
+		return true;
+	}();
+	return available;
+}
+#endif
 
 int GetMemoryProtectPageSize() {
 	return MEM_PAGE_SIZE;
