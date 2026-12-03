@@ -37,7 +37,13 @@ docker run --rm -v "$PWD":/work -u $(id -u):$(id -g) devkitpro/devkita64 bash -c
   cmake --build /work/build-sdl -j$(nproc) && cmake --install /work/build-sdl'
 ```
 
-Its configure summary should list `switch` among the video, audio and joystick drivers. Its GL
+Its configure summary should list `switch` among the video, audio and joystick drivers.
+
+Its touch code (`src/video/switch/SDL_switchtouch.c`) needs two fixes before touch works: the
+`found = false;` inside both finger-matching loops should be `found = true;`, and the two
+`SDL_SendTouch()` calls should pass `SDL_EVENT_FINGER_DOWN` and `SDL_EVENT_FINGER_UP` where they pass
+`false` (SDL2 took a "down" bool there, SDL3 takes the event type). Without them no finger-down
+ever arrives, and every held finger gets a finger-up on every poll. Its GL
 context comes from SDL's generic EGL code, which honours the profile and version PPSSPP asks for.
 There's no SDL3_ttf for the Switch, and the UI uses the font atlas without it.
 
