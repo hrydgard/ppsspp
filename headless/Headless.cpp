@@ -1571,7 +1571,12 @@ int main(int argc, const char* argv[]) {
 #elif PPSSPP_PLATFORM(ANDROID)
 		} else if (gpuCore == GPUCORE_GLES) {
 			// Into an EGL pbuffer.
-			graphicsContext = new AndroidHeadlessGLContext(480, 272);
+			const int glVersion = cmdLineOptions.force_gl_version;
+			if (glVersion >= 0 && glVersion != 20) {
+				fprintf(stderr, "Only --graphics=gles2 can force a version on Android\n");
+				return 1;
+			}
+			graphicsContext = new AndroidHeadlessGLContext(480, 272, glVersion == 20);
 #endif
 		} else {
 #if PPSSPP_PLATFORM(ANDROID)

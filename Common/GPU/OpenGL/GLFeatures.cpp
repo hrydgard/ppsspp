@@ -54,6 +54,7 @@ static std::set<std::string> g_set_egl_extensions;
 
 static bool extensionsDone = false;
 static bool useCoreContext = false;
+static bool forceGLES2 = false;
 
 static void ParseExtensionsString(const std::string& str, std::set<std::string> &output) {
 	output.clear();
@@ -329,6 +330,14 @@ bool CheckGLExtensions() {
 		// If we have GLEW/similar, assume GLES3 loaded.
 		gl_extensions.GLES3 = gl_extensions.ver[0] >= 3;
 #endif
+
+		if (forceGLES2) {
+			// Drivers hand out an ES 3 context when asked for 2.0, so treat it as 2.0 ourselves.
+			INFO_LOG(Log::G3D, "Forcing OpenGL ES 2.0");
+			gl_extensions.ver[0] = 2;
+			gl_extensions.ver[1] = 0;
+			gl_extensions.GLES3 = false;
+		}
 
 		if (gl_extensions.GLES3) {
 			if (gl_extensions.ver[1] >= 1) {
@@ -700,6 +709,11 @@ void SetGLCoreContext(bool flag) {
 	} else {
 		_assert_(flag == useCoreContext);
 	}
+}
+
+// Takes effect at the next CheckGLExtensions() after ResetGLExtensions(), or the first.
+void SetForceGLES2(bool flag) {
+	forceGLES2 = flag;
 }
 
 void ResetGLExtensions() {
