@@ -935,7 +935,10 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
 	// Enable basic logging for any kind of mobile device, since LogManager doesn't.
 	// The MOBILE_DEVICE/_DEBUG condition matches LogManager.cpp.
 	// TODO: Why not use stdio?
-	g_logManager.EnableOutput(LogOutput::Printf);
+	// Not on top of Stdio (the SDL build turns that on): both write each line to stderr.
+	if (!(g_logManager.GetOutputsEnabled() & LogOutput::Stdio)) {
+		g_logManager.EnableOutput(LogOutput::Printf);
+	}
 #endif
 
 	if (System_GetPropertyBool(SYSPROP_SUPPORTS_PERMISSIONS)) {
