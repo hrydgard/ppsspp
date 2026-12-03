@@ -794,6 +794,15 @@ void GamePauseScreen::CreateViews() {
 	mainGroup->Add(new Choice(gr->T("Display layout & effects"), ImageID("I_DISPLAY")))->OnClick.Add([this](UI::EventParams &) -> void {
 		screenManager()->push(new DisplayLayoutScreen(gamePath_));
 	});
+	// The same condition as for the VR settings tab.
+	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR || g_Config.bForceVR) {
+		auto ms = GetI18NCategory(I18NCat::MAINSETTINGS);
+		mainGroup->Add(new Choice(ms->T("VR"), ImageID("I_VR")))->OnClick.Add([this](UI::EventParams &) {
+			GameSettingsScreen *settings = new GameSettingsScreen(gamePath_);
+			settings->OpenVRSettings();
+			screenManager()->push(settings);
+		});
+	}
 	if (g_Config.bShowTouchControls) {
 		mainGroup->Add(new Choice(co->T("Edit touch control layout"), ImageID("I_CONTROLLER")))->OnClick.Add([this](UI::EventParams &) -> void {
 			screenManager()->push(new TouchControlLayoutScreen(gamePath_));

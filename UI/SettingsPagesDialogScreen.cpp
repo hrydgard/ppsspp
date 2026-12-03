@@ -65,6 +65,11 @@ void SettingsPagesDialogScreen::OpenPage(const char *tabTag, const char *linkKey
 	openLinkKey_ = linkKey;
 }
 
+void SettingsPagesDialogScreen::OpenTab(const char *tabTag) {
+	openTabTag_ = tabTag;
+	openLinkKey_.clear();
+}
+
 std::unique_ptr<SettingsPage> SettingsPagesDialogScreen::BuildPage(const SettingsTab &tab, std::vector<int> *path, std::vector<std::string> *titles, std::string *helpTag) {
 	std::unique_ptr<SettingsPage> page = std::make_unique<SettingsPage>(tab.cat, this);
 	tab.build(page.get());
@@ -346,6 +351,12 @@ int SettingsPagesDialogScreen::OpenRequestedPage() {
 		const SettingsTab &tab = settingsTabs_[t];
 		if (tab.tag != openTabTag_) {
 			continue;
+		}
+		if (openLinkKey_.empty()) {
+			pagePaths_[tab.tag].clear();
+			pendingTab_ = t;
+			opened = t;
+			break;
 		}
 		SettingsPage page(tab.cat, this);
 		tab.build(&page);

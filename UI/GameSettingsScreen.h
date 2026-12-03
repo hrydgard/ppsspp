@@ -45,6 +45,8 @@ public:
 
 	// Opens on the developer tools page.
 	void OpenDeveloperTools();
+	// Opens on the VR tab (VR devices and VRForce only).
+	void OpenVRSettings();
 
 protected:
 	void dialogFinished(const Screen *dialog, DialogResult result) override;

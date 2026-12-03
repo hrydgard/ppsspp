@@ -105,6 +105,10 @@ void GameSettingsScreen::OpenDeveloperTools() {
 	OpenPage("GameSettingsTools", "Developer Tools");
 }
 
+void GameSettingsScreen::OpenVRSettings() {
+	OpenTab("GameSettingsVR");
+}
+
 void GameSettingsScreen::PreCreateViews() {
 	if (RecreatingForPageChange()) {
 		return;

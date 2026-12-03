@@ -29,9 +29,9 @@ void BuildVRSettings(SettingsPage *page) {
 	if (deviceType == DEVICE_TYPE_VR) {
 		page->Header("Virtual reality");
 		page->Setting(&g_Config.bEnableVR);
+		page->Setting(&g_Config.bEnableImmersiveVR);
 		page->Setting(&g_Config.bEnable6DoF);
 		page->Setting(&g_Config.bEnableStereo);
-		page->Setting(&g_Config.bEnableImmersiveVR);
 		if (IsPassthroughSupported()) {
 			page->Setting(&g_Config.bPassthrough);
 		}

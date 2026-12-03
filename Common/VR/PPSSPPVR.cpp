@@ -354,18 +354,18 @@ void UpdateVRInput(bool haptics, float dp_xscale, float dp_yscale) {
 		bool pressed = IN_VRGetButtonState(mouseController) & ovrButton_Trigger;
 		if (mousePressed != pressed) {
 			if (pressed) {
-				touch.flags = TouchInputFlags::DOWN | TouchInputFlags::MOUSE;
+				touch.flags = TouchInputFlags::DOWN | TouchInputFlags::MOUSE | TouchInputFlags::VR_POINTER;
 				touch.buttons = 1;
 				cbNativeTouch(touch);
 			} else {
-				touch.flags = TouchInputFlags::UP | TouchInputFlags::MOUSE;
+				touch.flags = TouchInputFlags::UP | TouchInputFlags::MOUSE | TouchInputFlags::VR_POINTER;
 				touch.buttons = 1;
 				cbNativeTouch(touch);
 			}
 			mousePressed = pressed;
 		} else {
 			// Simulate mouse move. This allows for dragging stuff in the UI and scrolling without using the mousewheel emulation.
-			touch.flags = TouchInputFlags::MOVE | TouchInputFlags::MOUSE;
+			touch.flags = TouchInputFlags::MOVE | TouchInputFlags::MOUSE | TouchInputFlags::VR_POINTER;
 			touch.buttons = mousePressed ? 1 : 0;
 			cbNativeTouch(touch);
 		}
@@ -867,8 +867,10 @@ void UpdateVRViewMatrices() {
 	}
 
 	for (int matrix = VR_VIEW_MATRIX_LEFT_EYE; matrix <= VR_VIEW_MATRIX_RIGHT_EYE; matrix++) {
+		float eyeM[16];
+		memcpy(eyeM, M, sizeof(eyeM));
 
-		// Stereoscopy
+		// Stereoscopy: each eye half the IPD from the center, on opposite sides.
 		bool vrStereo = !PSP_CoreParameter().compat.vrCompat().ForceMono && g_Config.bEnableStereo;
 		if (vrStereo && IsVREnabled()) {
 			bool mirrored = vrMirroring[VR_MIRRORING_AXIS_Z] ^ (matrix == VR_VIEW_MATRIX_RIGHT_EYE);
@@ -878,12 +880,12 @@ void UpdateVRViewMatrices() {
 			float ipd = sqrt(dx * dx + dy * dy + dz * dz);
 			XrVector3f separation = {ipd * scale * 0.5f, 0.0f, 0.0f};
 			separation = XrQuaternionf_Rotate(invView.orientation, separation);
-			separation = XrVector3f_ScalarMultiply(separation, mirrored ? -1.0f : 2.0f);
-			M[3] += separation.x;
-			M[7] += separation.y;
-			M[11] += separation.z;
+			separation = XrVector3f_ScalarMultiply(separation, mirrored ? -1.0f : 1.0f);
+			eyeM[3] += separation.x;
+			eyeM[7] += separation.y;
+			eyeM[11] += separation.z;
 		}
 
-		memcpy(vrMatrix[matrix], M, sizeof(float) * 16);
+		memcpy(vrMatrix[matrix], eyeM, sizeof(float) * 16);
 	}
 }
