@@ -123,6 +123,11 @@ bool ElfReader::LoadRelocations(const Elf32_Rel *rels, int numRelocs) {
 			u32 addr = rels[r].r_offset;
 
 			int type = info & 0xf;
+			// R_MIPS_NONE changes nothing, so its address doesn't matter. Ultraman Fighting
+			// Evolution 0 has many at misaligned addresses.
+			if (type == R_MIPS_NONE) {
+				continue;
+			}
 
 			// Often: 0 = code, 1 = data.
 			int readwrite = (info >> 8) & 0xff;
@@ -170,7 +175,7 @@ bool ElfReader::LoadRelocations(const Elf32_Rel *rels, int numRelocs) {
 			int relative = (info >> 16) & 0xff;
 
 			// Already logged by the pass above.
-			if (!SegmentIsLoaded(readwrite)) {
+			if (type == R_MIPS_NONE || !SegmentIsLoaded(readwrite)) {
 				continue;
 			}
 
