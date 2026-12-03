@@ -1551,7 +1551,10 @@ void ComputedPipelineState::Convert(bool shaderBitOpsSupported, bool fbReadAllow
 	// we need to make sure that both mask and logic also use it, otherwise things will go wrong.
 	if (blendState.applyFramebufferRead || logicState.applyFramebufferRead) {
 		_dbg_assert_(fbReadAllowed);
-		maskState.ConvertToShaderBlend();
+		// Without bitwise ops the shader can't apply the mask, so leave it to the channel mask.
+		if (shaderBitOpsSupported) {
+			maskState.ConvertToShaderBlend();
+		}
 		logicState.ConvertToShaderBlend();
 	} else {
 		// If it isn't a read, we may need to change blending to apply the logic op.
