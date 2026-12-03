@@ -699,3 +699,60 @@ jobs:
       with:
         name: ppsspp-libretro-switch2
         path: libretro/ppsspp_libretro_libounce.nro
+
+  build_switch_standalone:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkita64
+    env:
+      # p-sam's SDL3 Switch port with our touch and audio fixes. See docs/switch.md.
+      SWITCH_SDL_REPO: https://github.com/hrydgard/switch-SDL
+      SWITCH_SDL_SHA: 26e9a3a1cc11c8c87e8d00cd4c5bceb2482a497e
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+
+    - name: Fix git detected dubious ownership in repository
+      run: |
+        chown -R $(id -u):$(id -g) $PWD
+        git config --global --add safe.directory $PWD
+
+    - name: Cache SDL3
+      id: cache-sdl
+      uses: actions/cache@v6.1.0
+      with:
+        path: switch-sdl-prefix
+        key: switch-sdl3-${{ env.SWITCH_SDL_SHA }}
+
+    - name: Build SDL3
+      if: steps.cache-sdl.outputs.cache-hit != 'true'
+      run: |
+        git init switch-sdl
+        cd switch-sdl
+        git fetch --depth 1 $SWITCH_SDL_REPO $SWITCH_SDL_SHA
+        git checkout FETCH_HEAD
+        cmake -B build -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$GITHUB_WORKSPACE/switch-sdl-prefix \
+          -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+        cmake --build build -j$(nproc)
+        cmake --install build
+
+    - name: Setup ccache
+      uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+      with:
+        key: switch-standalone
+
+    - name: Build
+      run: |
+        cmake -B build-switch -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$GITHUB_WORKSPACE/switch-sdl-prefix -DUSE_LIBNX=ON \
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        cmake --build build-switch -j$(nproc) --target PPSSPPSDL_nro
+
+    - name: Package build
+      if: success()
+      uses: actions/upload-artifact@v7
+      with:
+        name: ppsspp-switch
+        path: build-switch/PPSSPPSDL.nro
