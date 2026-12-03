@@ -44,6 +44,8 @@ public:
 	void AddSettingsTabGap();
 	// When the views are created, opens the page that the root page of tab tabTag links to with the text key linkKey.
 	void OpenPage(const char *tabTag, const char *linkKey);
+	// When the views are created, opens tab tabTag on its root page.
+	void OpenTab(const char *tabTag);
 	void CreateViews() override;
 	void update() override;
 	bool key(const KeyInput &key) override;
