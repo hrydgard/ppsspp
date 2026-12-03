@@ -16,6 +16,7 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include <algorithm>
+#include <atomic>
 #include <climits>
 #include <cstring>
 #include <functional>
@@ -32,6 +33,7 @@
 #include "Common/Log.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/System/Request.h"
+#include "Common/TimeUtil.h"
 #include "Core/Config.h"
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
@@ -102,9 +104,27 @@ static std::condition_variable opFinishWait;
 
 static Operation g_opToExec;
 static u32 g_retVal;
-static bool g_opDone = true;
-static bool g_cancelled = false;
+static std::atomic<bool> g_opDone{true};
+static std::atomic<bool> g_cancelled{false};
+// Set with g_opToExec when the replay thread hands the CPU thread an operation, cleared when it's taken.
+static std::atomic<bool> g_opPosted{false};
 static int g_drawLimit = 0;
+
+// A dump hands the CPU thread an operation for every stall update, which is tens of thousands for some (F1 2009
+// snapshots a framebuffer for most draws). Waking a thread through a condition variable takes a few microseconds
+// on a desktop but 100-200 on a phone, which made such a dump take 15 seconds there instead of 0.2. So the
+// waiting side spins for a while first, and the other side's answer usually comes before it would sleep.
+template <typename Pred>
+static void SpinUntil(Pred pred) {
+	const double end = time_now_d() + 0.0005;
+	int spins = 0;
+	while (!pred()) {
+		if ((++spins & 63) == 0 && time_now_d() > end) {
+			return;
+		}
+		std::this_thread::yield();
+	}
+}
 
 // Command data in a dump is only 2-byte aligned at times. Reading it through a struct pointer can then compile
 // to LDRD/LDM on 32-bit ARM, which fault on that (SIGBUS in 11583 Weird shader bug Z-fighting_4).
@@ -126,11 +146,13 @@ u32 ExecuteOnMain(Operation opToExec) {
 		g_opToExec = opToExec;
 		g_retVal = 0;
 		g_opDone = false;
+		g_opPosted = true;
 		g_condOpStartWait.notify_one();
 	}
 
 	// now wait for completion. At that point, noone cares about g_opToExec anymore, and we can safely
 	// overwrite it next time.
+	SpinUntil([]() { return g_opDone || g_cancelled; });
 	{
 		std::unique_lock<std::mutex> lock(opFinishLock);
 		opFinishWait.wait(lock, []() { return g_opDone || g_cancelled; });
@@ -1490,6 +1512,7 @@ void Replay_Unload() {
 	lastExecPushbuf.clear();
 
 	g_opDone = true;
+	g_opPosted = false;
 	g_retVal = 0;
 }
 
@@ -1561,9 +1584,11 @@ ReplayResult RunMountedReplay(const std::string &filename) {
 	}
 
 	// OK, now wait for and perform the desired action.
+	SpinUntil([]() { return g_opPosted.load(); });
 	{
 		std::unique_lock<std::mutex> lock(opStartLock);
 		g_condOpStartWait.wait(lock, []() { return g_opToExec.type != OpType::None; });
+		g_opPosted = false;
 	}
 
 	switch (g_opToExec.type) {
