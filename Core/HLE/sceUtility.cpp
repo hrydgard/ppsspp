@@ -381,7 +381,8 @@ static void CleanupDialogThreads(bool force = false) {
 			accessThread = nullptr;
 			accessThreadState = "cleaned up";
 		} else if (force) {
-			ERROR_LOG_REPORT(Log::sceUtility, "Utility access thread still running, state: %s, dialog=%d/%d", accessThreadState, (int)currentDialogType, currentDialogActive);
+			// Expected with MsgDialogAutoStatus (Ghost Recon: Predator), where the next dialog can start during a shutdown.
+			WARN_LOG(Log::sceUtility, "Utility access thread still running, state: %s, dialog=%d/%d", accessThreadState, (int)currentDialogType, currentDialogActive);
 
 			// Try to force shutdown anyway.
 			accessThread->Terminate();
@@ -1634,7 +1635,7 @@ static u32 sceUtilityGetSystemParamInt(u32 id, u32 destaddr) {
 	}
 
 	Memory::WriteOrException_U32(param, destaddr);
-	return hleLogInfo(Log::sceUtility, 0, "(%s): %08x", SystemParamToString(id), param);
+	return hleLogDebug(Log::sceUtility, 0, "(%s): %08x", SystemParamToString(id), param);
 }
 
 static u32 sceUtilityLoadNetModule(MIPSState *mips, u32 module) {

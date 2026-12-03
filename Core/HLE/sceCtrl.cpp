@@ -203,11 +203,8 @@ u32 __CtrlPeekButtons()
 
 u32 __CtrlPeekButtonsVisual()
 {
-	u32 buttons;
-	{
-		std::lock_guard<std::mutex> guard(ctrlMutex);
-		buttons = ctrlCurrent.buttons;
-	}
+	std::lock_guard<std::mutex> guard(ctrlMutex);
+	u32 buttons = ctrlCurrent.buttons;
 
 	if (emuRapidFire && emuRapidFireToggle)
 		buttons &= CTRL_EMU_RAPIDFIRE_MASK;
@@ -318,6 +315,7 @@ void __CtrlSetAnalogY(int stick, float y) {
 }
 
 void __CtrlSetRapidFire(bool state, int interval) {
+	std::lock_guard<std::mutex> guard(ctrlMutex);
 	emuRapidFire = state;
 	emuRapidFireToggle = true;
 	emuRapidFireInterval = interval;
@@ -325,6 +323,7 @@ void __CtrlSetRapidFire(bool state, int interval) {
 
 bool __CtrlGetRapidFire()
 {
+	std::lock_guard<std::mutex> guard(ctrlMutex);
 	return emuRapidFire;
 }
 
@@ -408,15 +407,18 @@ retry:
 }
 
 void __CtrlVblank() {
-	emuRapidFireFrames++;
-	if (emuRapidFireFrames >= emuRapidFireInterval) {
-		emuRapidFireFrames = 0;
-		emuRapidFireToggle = !emuRapidFireToggle;
-	}
+	{
+		std::lock_guard<std::mutex> guard(ctrlMutex);
+		emuRapidFireFrames++;
+		if (emuRapidFireFrames >= emuRapidFireInterval) {
+			emuRapidFireFrames = 0;
+			emuRapidFireToggle = !emuRapidFireToggle;
+		}
 
-	// Reduce gamepad Vibration by set % each frame
-	leftVibration *= (float)vibrationLeftDropout / 256.0f;
-	rightVibration *= (float)vibrationRightDropout / 256.0f;
+		// Reduce gamepad Vibration by set % each frame
+		leftVibration *= (float)vibrationLeftDropout / 256.0f;
+		rightVibration *= (float)vibrationRightDropout / 256.0f;
+	}
 
 	// This always runs, so make sure we're in vblank mode.
 	if (ctrlCycle == 0)
@@ -715,24 +717,30 @@ void Register_sceCtrl_driver()
 }
 
 u16 sceCtrlGetRightVibration() {
+	std::lock_guard<std::mutex> guard(ctrlMutex);
 	return hleNoLog(rightVibration);
 }
 
 u16 sceCtrlGetLeftVibration() {
+	std::lock_guard<std::mutex> guard(ctrlMutex);
 	return hleNoLog(leftVibration);
 }
 
 namespace SceCtrl {
 	void SetRightVibration(u16 rVibration) {
+		std::lock_guard<std::mutex> guard(ctrlMutex);
 		rightVibration = rVibration;
 	}
 	void SetLeftVibration(u16 lVibration) {
+		std::lock_guard<std::mutex> guard(ctrlMutex);
 		leftVibration = lVibration;
 	}
 	void SetVibrationRightDropout(u8 vibrationRDropout) {
+		std::lock_guard<std::mutex> guard(ctrlMutex);
 		vibrationRightDropout = vibrationRDropout;
 	}
 	void SetVibrationLeftDropout(u8 vibrationLDropout) {
+		std::lock_guard<std::mutex> guard(ctrlMutex);
 		vibrationLeftDropout = vibrationLDropout;
 	}
 }

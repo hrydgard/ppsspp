@@ -97,8 +97,10 @@
 #include "Common/StringUtils.h"
 #include "Core/Config.h"
 #include "Core/ConfigSettings.h"
+#include "Core/HW/StereoResampler.h"
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/File/VFS/VFS.h"
+#include "Common/File/VFS/DirectoryReader.h"
 #include "Common/Math/fast/fast_matrix.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
@@ -113,6 +115,7 @@
 #include "Core/Debugger/Breakpoints.h"
 #include "Core/Debugger/SymbolMap.h"
 #include "Common/UI/Context.h"
+#include "Common/UI/IconCache.h"
 #include "Common/UI/Root.h"
 #include "Common/UI/View.h"
 #include "Common/UI/ViewGroup.h"
@@ -145,6 +148,14 @@
 #include "Common/File/AndroidContentURI.h"
 #include "Common/System/Request.h"
 #include "Common/Render/Text/draw_text.h"
+// On Mac, USE_SDL3_TTF is defined but the Cocoa drawer is used, and draw_text_sdl.cpp isn't built.
+#if defined(USE_SDL3_TTF) && !PPSSPP_PLATFORM(MAC) && !PPSSPP_PLATFORM(IOS)
+#define HAVE_TEXT_DRAWER_SDL
+#include "Common/Render/Text/draw_text_sdl.h"
+#endif
+#if defined(_WIN32) && !PPSSPP_PLATFORM(UWP)
+#include "Common/Render/Text/draw_text_win.h"
+#endif
 #include "Common/Net/Resolve.h"
 
 #include "unittest/JitHarness.h"
@@ -183,6 +194,9 @@ float System_GetPropertyFloat(SystemProperty prop) {
 bool System_GetPropertyBool(SystemProperty prop) {
 	switch (prop) {
 	case SYSPROP_CAN_JIT:
+		return true;
+	case SYSPROP_IS_HEADLESS:
+		// Log failed asserts instead of popping up a dialog box.
 		return true;
 	default:
 		return false;
@@ -514,14 +528,22 @@ bool TestUtf8() {
 		EXPECT_TRUE(sanitized.substr(0, 3) == "abc");
 	}
 
-	// ConvertUTF8ToJavaModifiedUTF8 must simply drop an incomplete trailing
-	// sequence rather than asserting or crashing.
+	// ConvertUTF8ToJavaModifiedUTF8 must only output valid modified UTF-8, replacing bad bytes.
 	{
-		std::string input = "abc";
-		input += (char)0xF0;
+		const std::string replacement = "\xEF\xBF\xBD";  // U+FFFD
 		std::string output;
-		ConvertUTF8ToJavaModifiedUTF8(&output, input);
-		EXPECT_TRUE(output == "abc");
+
+		// An incomplete trailing sequence.
+		ConvertUTF8ToJavaModifiedUTF8(&output, std::string("abc\xF0"));
+		EXPECT_TRUE(output == "abc" + replacement);
+
+		// Bad bytes in the middle don't take the rest of the string with them.
+		ConvertUTF8ToJavaModifiedUTF8(&output, std::string("a\x80" "b\xC3?\xF0" "cd"));
+		EXPECT_TRUE(output == "a" + replacement + "b" + replacement + "?" + replacement + "cd");
+
+		// Valid 2 and 3 byte sequences are copied, NUL becomes C0 80, and a 4 byte one a surrogate pair.
+		ConvertUTF8ToJavaModifiedUTF8(&output, std::string("\xC3\xA9\xE2\x82\xAC", 5) + std::string(1, '\0') + "\xF0\x9F\x8E\xAE");
+		EXPECT_TRUE(output == std::string("\xC3\xA9\xE2\x82\xAC\xC0\x80\xED\xA0\xBC\xED\xBE\xAE"));
 	}
 
 	// ReplaceInvalidUTF8 must always return well-formed UTF-8, keeping the good parts.  This one
@@ -559,6 +581,23 @@ bool TestUtf8() {
 			EXPECT_TRUE(ReplaceInvalidUTF8(once) == once);
 		}
 	}
+
+	// Emoji detection, which picks color text rendering.
+	EXPECT_TRUE(CodepointIsProbablyEmoji(0x1F41B));  // bug
+	EXPECT_TRUE(CodepointIsProbablyEmoji(0x1F1EF));  // regional indicator J
+	EXPECT_TRUE(CodepointIsProbablyEmoji(0x231A));  // watch, first BMP range
+	EXPECT_TRUE(CodepointIsProbablyEmoji(0x2705));  // check mark button
+	EXPECT_TRUE(CodepointIsProbablyEmoji(0x2B55));  // circle, last BMP range
+	EXPECT_FALSE(CodepointIsProbablyEmoji('A'));
+	EXPECT_FALSE(CodepointIsProbablyEmoji(0x2600));  // sun, text by default
+	EXPECT_FALSE(CodepointIsProbablyEmoji(0x2713));  // check mark
+	EXPECT_FALSE(CodepointIsProbablyEmoji(0x2B56));
+	EXPECT_FALSE(CodepointIsProbablyEmoji(0x20000));  // CJK extension B
+	EXPECT_FALSE(CodepointIsProbablyEmoji(0x1D400));  // mathematical bold A
+	EXPECT_TRUE(AnyEmojiInString("Hi \xF0\x9F\x90\x9B", 7));
+	EXPECT_TRUE(AnyEmojiInString("\xE2\x98\x80\xEF\xB8\x8F", 6));  // sun + U+FE0F
+	EXPECT_FALSE(AnyEmojiInString("\xE2\x98\x80 sun", 7));
+	EXPECT_FALSE(AnyEmojiInString("\xF0\xA0\x80\x80", 4));  // CJK extension B
 
 	return true;
 }
@@ -2552,10 +2591,14 @@ bool TestVFPUDot() {
 				toBits(a[0]), toBits(a[1]), toBits(a[2]), toBits(a[3]), toBits(b[0]), toBits(b[1]), toBits(b[2]), toBits(b[3]), actual, scalar, expected);
 			return false;
 		}
-		// vfpu_multi_dot on the last four a's as the matrix, each output against the reference.
+		// vfpu_multi_dot on the last four a's as the matrix, each output against the reference, at
+		// every term count.
 		memcpy(lastA[n & 3], a, sizeof(lastA[0]));
-		if ((n++ & 3) == 3 && !checkMulti(b, 2 + (int)(n % 3), (n & 4) != 0))
-			return false;
+		const bool transposed = (n++ & 1) != 0;
+		for (int terms = 1; terms <= 4; terms++) {
+			if (!checkMulti(b, terms, transposed))
+				return false;
+		}
 		return true;
 	};
 	return ForEachVFPUDotTestCase(check);
@@ -3773,6 +3816,48 @@ bool TestComboSuppression() {
 	return true;
 }
 
+// Saved mappings to axes a platform used to send by mistake load as the right ones. See #21871.
+bool TestLegacyAxisRemap() {
+	using KeyMap::MultiInputMapping;
+
+	const InputMapping oldRightX(DEVICE_ID_PAD_0, JOYSTICK_AXIS_PRESSURE, -1);
+	const InputMapping oldTrigger(DEVICE_ID_PAD_0, JOYSTICK_AXIS_TOUCH_MINOR, +1);
+	const InputMapping otherDevice(DEVICE_ID_PAD_1, JOYSTICK_AXIS_PRESSURE, -1);
+	const InputMapping button(DEVICE_ID_PAD_0, NKCODE_BUTTON_1);
+
+	IniFile ini;
+	std::istringstream stream("[ControlMapping]\n"
+		"RightAn.Left = " + oldRightX.ToConfigString() + "," + otherDevice.ToConfigString() + "\n"
+		"Pause = " + button.ToConfigString() + ":" + oldTrigger.ToConfigString() + "\n");
+	EXPECT_TRUE(ini.Load(stream));
+
+	static const KeyMap::AxisRemap remaps[] = {
+		{ JOYSTICK_AXIS_PRESSURE, JOYSTICK_AXIS_Z },
+		{ JOYSTICK_AXIS_TOUCH_MINOR, JOYSTICK_AXIS_RTRIGGER },
+	};
+	KeyMap::SetLegacyAxisRemap(DEVICE_ID_PAD_0, remaps, ARRAY_SIZE(remaps));
+	KeyMap::LoadFromIni(ini);
+	KeyMap::SetLegacyAxisRemap(DEVICE_ID_DEFAULT, nullptr, 0);
+
+	std::vector<MultiInputMapping> mappings;
+	KeyMap::InputMappingsFromPspButton(VIRTKEY_AXIS_RIGHT_X_MIN, &mappings, false);
+	EXPECT_EQ_INT((int)mappings.size(), 2);
+	EXPECT_TRUE(mappings[0] == MultiInputMapping(InputMapping(DEVICE_ID_PAD_0, JOYSTICK_AXIS_Z, -1)));
+	// Only the given device is remapped.
+	EXPECT_TRUE(mappings[1] == MultiInputMapping(otherDevice));
+
+	// Each part of a combo is remapped, and buttons are left alone.
+	MultiInputMapping combo(button);
+	combo.mappings.push_back(InputMapping(DEVICE_ID_PAD_0, JOYSTICK_AXIS_RTRIGGER, +1));
+	mappings.clear();
+	KeyMap::InputMappingsFromPspButton(VIRTKEY_PAUSE, &mappings, false);
+	EXPECT_EQ_INT((int)mappings.size(), 1);
+	EXPECT_TRUE(mappings[0] == combo);
+
+	KeyMap::ClearAllMappings();
+	return true;
+}
+
 bool TestEscapeMenuString() {
 	char c;
 	std::string temp = UnescapeMenuString("&File", &c);
@@ -3997,6 +4082,27 @@ bool TestConfigSettings() {
 	EXPECT_TRUE(Config::RestoreSettingToDefault(&g_Config.displayLayoutPortrait.fDisplayOffsetY));
 	EXPECT_EQ_FLOAT(g_Config.displayLayoutPortrait.fDisplayOffsetY, 0.25f);
 	g_Config.displayLayoutPortrait.fDisplayOffsetY = oldOffsetY;
+
+	// AnalogGesture used to be a bool, enabling the left stick.
+	GestureControlConfig &zone = g_Config.gestureControls[1];
+	const int oldAnalogGesture = zone.iAnalogGesture;
+	const ConfigSettingRef *gestureRef = Config::FindSetting(&zone.iAnalogGesture);
+	EXPECT_TRUE(gestureRef != nullptr);
+	Section section("GestureControls.Right");
+	section.Set("AnalogGesture", "True");
+	EXPECT_TRUE(gestureRef->setting->ReadFromIniSection(&zone, &section, true));
+	EXPECT_EQ_INT(zone.iAnalogGesture, (int)AnalogGestureStick::LEFT);
+	section.Set("AnalogGesture", "False");
+	EXPECT_TRUE(gestureRef->setting->ReadFromIniSection(&zone, &section, true));
+	EXPECT_EQ_INT(zone.iAnalogGesture, (int)AnalogGestureStick::OFF);
+	section.Set("AnalogGesture", "2");
+	EXPECT_TRUE(gestureRef->setting->ReadFromIniSection(&zone, &section, true));
+	EXPECT_EQ_INT(zone.iAnalogGesture, (int)AnalogGestureStick::RIGHT);
+	gestureRef->setting->WriteToIniSection(&zone, &section);
+	std::string written;
+	EXPECT_TRUE(section.Get("AnalogGesture", &written));
+	EXPECT_EQ_STR(written, std::string("2"));
+	zone.iAnalogGesture = oldAnalogGesture;
 	return true;
 }
 
@@ -4130,6 +4236,26 @@ bool TestUmdDiscType() {
 	EXPECT_EQ_INT(detect({ { "PSP_GAME/SYSDIR/EBOOT.BIN", "x" } }), G);
 	EXPECT_EQ_INT(detect({ { "PSP_GAME/SYSDIR/BOOT.BIN", "x" } }), G);
 	EXPECT_EQ_INT(detect({ { "README.TXT", "x" } }), 0);
+
+	File::DeleteDirRecursively(root);
+	return true;
+}
+
+bool TestDirectoryFileSystemRemove() {
+	const Path root = UnitTestTempPath("unittest_dirfs_remove");
+	File::DeleteDirRecursively(root);
+	File::CreateFullPath(root / "Dir");
+	File::WriteStringToFile(false, "x", root / "Dir/File.bin");
+
+	EXPECT_FALSE(File::Delete(root / "Dir/missing.bin", true));
+
+	SequentialHandleAllocator handles;
+	DirectoryFileSystem fs(&handles, root);
+	EXPECT_FALSE(fs.RemoveFile("/Dir/missing.bin"));
+	// The PSP's file systems ignore case, so on a case-sensitive host this has to find the file.
+	EXPECT_TRUE(fs.RemoveFile("/dir/FILE.BIN"));
+	EXPECT_FALSE(File::Exists(root / "Dir/File.bin"));
+	EXPECT_FALSE(fs.RemoveFile("/dir/FILE.BIN"));
 
 	File::DeleteDirRecursively(root);
 	return true;
@@ -4543,6 +4669,135 @@ bool TestTextDrawerCache() {
 	return true;
 }
 
+// Makes our fonts readable through g_VFS, which the drawers load them from. Returns true if it registered
+// something, to undo with g_VFS.Clear().
+static bool RegisterFontAssets() {
+	if (g_VFS.Exists("Roboto_Condensed-Regular.ttf")) {
+		return false;
+	}
+	Path candidates[] = {
+		Path("assets"),
+		Path("../assets"),
+		File::GetExeDirectory() / "assets",
+		File::GetExeDirectory() / "../assets",
+	};
+	for (const auto &cand : candidates) {
+		if (File::Exists(cand / "Roboto_Condensed-Regular.ttf")) {
+			g_VFS.Register("", new DirectoryReader(cand));
+			return true;
+		}
+	}
+	return false;
+}
+
+bool TestTextDrawerSDL() {
+#if defined(HAVE_TEXT_DRAWER_SDL)
+	const bool registeredAssets = RegisterFontAssets();
+
+	TextDrawerSDL drawer(nullptr);
+	EXPECT_TRUE(drawer.SupportsColorEmoji());
+
+	const FontStyle font(FontFamily::SansSerif, 20, FontStyleFlags::Default);
+	float w = 0, h = 0;
+	std::string testStr = "Test \xF0\x9F\x90\x9B\xF0\x9F\x90\x9C\xF0\x9F\xA4\x94"; // 🐛🐜🤔
+	float textW = 0, textH = 0;
+	drawer.MeasureString(font, 1.0f, 1.0f, "Test", &textW, &textH);
+	drawer.MeasureString(font, 1.0f, 1.0f, testStr, &w, &h);
+	EXPECT_TRUE(w > 0.0f);
+	EXPECT_TRUE(h > 0.0f);
+	// Height of string with emoji must match the font character height, not inflated by oversized fallback font.
+	EXPECT_TRUE(h <= textH * 1.5f);
+
+	std::vector<uint8_t> bitmapData;
+	TextStringEntry entry(0);
+	bool success = drawer.DrawStringBitmapRect(font, 1.0f, bitmapData, entry, Draw::DataFormat::R8G8B8A8_UNORM, testStr, Bounds(0, 0, w, h), 0, true);
+	EXPECT_TRUE(success);
+	EXPECT_TRUE(!bitmapData.empty());
+	EXPECT_TRUE(entry.bmWidth > 0);
+	EXPECT_TRUE(entry.bmHeight > 0);
+	EXPECT_TRUE((float)entry.bmHeight <= textH * 1.5f);
+
+	if (registeredAssets) {
+		g_VFS.Clear();
+	}
+#endif
+	return true;
+}
+
+// Draws a two-line string whose first line is much shorter than its second, and checks where the first
+// line starts.
+static bool CheckTextDrawerAlignment(TextDrawer &drawer) {
+	drawer.SetForcedDPIScale(1.0f);
+	const FontStyle font(FontFamily::SansSerif, 20, FontStyleFlags::Default);
+
+	// Where the first line's leftmost coverage is, as a fraction of the text width.
+	auto firstLineStart = [&](std::string_view str, int align, float *start) {
+		std::vector<uint8_t> bitmap;
+		TextStringEntry entry(0);
+		if (!drawer.DrawStringBitmapRect(font, 1.0f, bitmap, entry, Draw::DataFormat::R8_UNORM, str, Bounds(0, 0, 1000.0f, 1000.0f), align, false)) {
+			return false;
+		}
+		if (entry.width <= 0 || (int)bitmap.size() < entry.bmWidth * entry.bmHeight) {
+			return false;
+		}
+		int minX = entry.bmWidth;
+		for (int y = 0; y < entry.height / 2; y++) {
+			for (int x = 0; x < minX; x++) {
+				if (bitmap[y * entry.bmWidth + x] > 0x40) {
+					minX = x;
+					break;
+				}
+			}
+		}
+		*start = (float)minX / (float)entry.width;
+		return true;
+	};
+
+	float start = 0.0f;
+	// Right-aligned first: DirectWrite used to keep that alignment for the next left-aligned string.
+	EXPECT_TRUE(firstLineStart("i\nWWWWWWWWWW", ALIGN_RIGHT, &start));
+	EXPECT_TRUE(start > 0.7f);
+	EXPECT_TRUE(firstLineStart("l\nWWWWWWWWWW", ALIGN_LEFT, &start));
+	EXPECT_TRUE(start < 0.2f);
+	EXPECT_TRUE(firstLineStart("i\nWWWWWWWWWW", ALIGN_HCENTER, &start));
+	EXPECT_TRUE(start > 0.3f && start < 0.6f);
+	return true;
+}
+
+bool TestTextDrawerAlignment() {
+	const bool registeredAssets = RegisterFontAssets();
+	bool success = true;
+#if defined(_WIN32) && !PPSSPP_PLATFORM(UWP)
+	{
+		TextDrawerWin32 gdi(nullptr);
+		if (!CheckTextDrawerAlignment(gdi)) {
+			printf("GDI text drawer failed\n");
+			success = false;
+		}
+		// Create() picks DirectWrite on Windows 10 and later. Its header doesn't compile after the
+		// lean Windows headers this file has already included.
+		std::unique_ptr<TextDrawer> directWrite(TextDrawer::Create(nullptr));
+		if (directWrite && !CheckTextDrawerAlignment(*directWrite)) {
+			printf("DirectWrite text drawer failed\n");
+			success = false;
+		}
+	}
+#endif
+#if defined(HAVE_TEXT_DRAWER_SDL)
+	{
+		TextDrawerSDL sdl(nullptr);
+		if (!CheckTextDrawerAlignment(sdl)) {
+			printf("SDL text drawer failed\n");
+			success = false;
+		}
+	}
+#endif
+	if (registeredAssets) {
+		g_VFS.Clear();
+	}
+	return success;
+}
+
 // Tab/Shift+Tab focus navigation walks the view hierarchy in declaration order rather than by
 // geometry, so what it does is entirely determined by CollectTabOrder - which is worth pinning
 // down, since the interesting cases (nesting, hidden tabs, disabled items) are all structural.
@@ -4828,6 +5083,52 @@ bool TestUIFlowLayout() {
 	return true;
 }
 
+bool TestUITextEdit() {
+	using namespace UI;
+
+#if PPSSPP_PLATFORM(MAC) || PPSSPP_PLATFORM(IOS)
+	const KeyInputFlags wordMod = KeyInputFlags::ModAlt;
+#else
+	const KeyInputFlags wordMod = KeyInputFlags::ModCtrl;
+#endif
+
+	TextEdit edit("", "", "");
+	SetFocusedView(&edit, FocusFlags::GOT_FOCUS, true);
+	auto backspace = [&](KeyInputFlags mods) {
+		edit.Key(KeyInput(DEVICE_ID_KEYBOARD, NKCODE_DEL, KeyInputFlags::DOWN | mods));
+	};
+	auto type = [&](int c) {
+		edit.Key(KeyInput(DEVICE_ID_KEYBOARD, c));
+	};
+
+	// Backspacing over a multi-byte character must leave the caret at a character boundary.
+	edit.SetText("a\xC3\xA5\xE6\x97\xA5");  // "aå日"
+	backspace((KeyInputFlags)0);
+	EXPECT_EQ_STR(edit.GetText(), std::string("a\xC3\xA5"));
+	backspace((KeyInputFlags)0);
+	EXPECT_EQ_STR(edit.GetText(), std::string("a"));
+	type('x');
+	EXPECT_EQ_STR(edit.GetText(), std::string("ax"));
+
+	// Same in the middle of the text, where the caret can't be clamped back into place.
+	edit.SetText("\xC3\xA5\xE6\x97\xA5x");  // "å日x"
+	edit.Key(KeyInput(DEVICE_ID_KEYBOARD, NKCODE_DPAD_LEFT, KeyInputFlags::DOWN));
+	backspace((KeyInputFlags)0);
+	type('y');
+	EXPECT_EQ_STR(edit.GetText(), std::string("\xC3\xA5yx"));
+
+	edit.SetText("foo b\xC3\xA5r  ");
+	backspace(wordMod);
+	EXPECT_EQ_STR(edit.GetText(), std::string("foo "));
+	backspace(wordMod);
+	EXPECT_EQ_STR(edit.GetText(), std::string(""));
+	backspace(wordMod);
+	EXPECT_EQ_STR(edit.GetText(), std::string(""));
+
+	SetFocusedView(nullptr, FocusFlags::LOST_FOCUS, true);
+	return true;
+}
+
 bool TestTextureReplacer();
 
 static bool TestQueueBuf() {
@@ -4893,6 +5194,98 @@ static bool TestRequestManager() {
 	rm.ProcessRequests();
 	EXPECT_EQ_INT((int)results.size(), 1);
 	EXPECT_TRUE(results[0] == "b2");
+	return true;
+}
+
+// The icon cache is loaded from disk while it's already in use, so entries and downloads may have arrived
+// first.
+static bool TestIconCacheLoad() {
+	const Path path = UnitTestTempPath("unittest_icon.cache");
+	{
+		IconCache saved;
+		EXPECT_TRUE(saved.InsertIcon("a", IconFormat::PNG, std::string("saved a")));
+		EXPECT_TRUE(saved.InsertIcon("b", IconFormat::PNG, std::string("saved b")));
+		EXPECT_TRUE(saved.InsertIcon("c", IconFormat::PNG, std::string("saved c")));
+		FILE *f = File::OpenCFile(path, "wb");
+		EXPECT_TRUE(f);
+		saved.SaveToFile(f);
+		fclose(f);
+	}
+
+	IconCache cache;
+	EXPECT_TRUE(cache.InsertIcon("a", IconFormat::PNG, std::string("newer a, longer")));
+	EXPECT_TRUE(cache.MarkPending("b"));
+	FILE *f = File::OpenCFile(path, "rb");
+	EXPECT_TRUE(f);
+	const bool loaded = cache.LoadFromFile(f);
+	fclose(f);
+	File::Delete(path);
+	EXPECT_TRUE(loaded);
+
+	const IconCacheStats stats = cache.GetStats();
+	EXPECT_EQ_INT(stats.cachedCount, 3);
+	// "a" kept the newer entry.
+	EXPECT_EQ_INT(stats.dataSize, strlen("newer a, longer") + strlen("saved b") + strlen("saved c"));
+	// The download of "b" is no longer waited for, its result is turned away.
+	EXPECT_EQ_INT(stats.pending, 0);
+	EXPECT_TRUE(!cache.InsertIcon("b", IconFormat::PNG, std::string("downloaded b")));
+	return true;
+}
+
+// When the resampler drops a lasting excess of buffered audio, the waveform has to carry on
+// smoothly across the skip: jumping straight ahead was a click.
+static bool TestStereoResamplerExcessDrop() {
+	// Fast-forward caps the buffer at the target, and extra buffering raises the target. Other
+	// tests (the JIT harness) leave fast-forward on.
+	struct Restore {
+		bool fastForward = PSP_CoreParameter().fastForward;
+		bool extraBuffering = g_Config.bExtraAudioBuffering;
+		~Restore() {
+			PSP_CoreParameter().fastForward = fastForward;
+			g_Config.bExtraAudioBuffering = extraBuffering;
+		}
+	} restore;
+	PSP_CoreParameter().fastForward = false;
+	g_Config.bExtraAudioBuffering = false;
+
+	StereoResampler resampler;
+	const int rate = 44100;
+	const double step = 2.0 * 3.14159265358979 * 440.0 / rate;
+	int64_t phase = 0;
+	auto push = [&](int frames) {
+		std::vector<s32> block(frames * 2);
+		for (int i = 0; i < frames; i++) {
+			const s32 v = (s32)(10000.0 * sin(step * (double)phase++));
+			block[i * 2] = v;
+			block[i * 2 + 1] = v;
+		}
+		resampler.PushSamples(block.data(), frames, 1.0f);
+	};
+
+	// Well over the 40 ms target, and kept there for longer than the quarter second the resampler
+	// watches the level over, so it drops the excess.
+	push(3500);
+	std::vector<s16> out;
+	const int pull = 441;
+	for (int i = 0; i < 40; i++) {
+		std::vector<s16> chunk(pull * 2);
+		EXPECT_EQ_INT(resampler.Mix(chunk.data(), pull, false, rate), pull);
+		out.insert(out.end(), chunk.begin(), chunk.end());
+		push(pull);
+	}
+	EXPECT_TRUE(resampler.DroppedExcess() > 0);
+
+	// A 440 Hz sine at this level changes its slope by about 40 per sample. A skip is a step of
+	// up to twice the amplitude.
+	int worst = 0;
+	for (size_t i = 4; i + 2 < out.size(); i += 2) {
+		const int d2 = abs(out[i + 2] - 2 * out[i] + out[i - 2]);
+		worst = std::max(worst, d2);
+	}
+	if (worst > 200) {
+		printf("Worst second difference %d, a discontinuity\n", worst);
+		return false;
+	}
 	return true;
 }
 
@@ -4973,6 +5366,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(SmallDataConvert),
 	TEST_ITEM(InputMapping),
 	TEST_ITEM(ComboSuppression),
+	TEST_ITEM(LegacyAxisRemap),
 	TEST_ITEM(EscapeMenuString),
 	TEST_ITEM(VFS),
 	TEST_ITEM(Substitutions),
@@ -5004,16 +5398,22 @@ TestItem availableTests[] = {
 	TEST_ITEM(UITabOrder),
 	TEST_ITEM(UIFocusNavigation),
 	TEST_ITEM(UIFlowLayout),
+	TEST_ITEM(UITextEdit),
 	TEST_ITEM(TextDrawerCache),
+	TEST_ITEM(TextDrawerSDL),
+	TEST_ITEM(TextDrawerAlignment),
 	TEST_ITEM(FatShortNames),
 	TEST_ITEM(GEDumpGameID),
 	TEST_ITEM(UmdDiscType),
+	TEST_ITEM(DirectoryFileSystemRemove),
 	TEST_ITEM(QueueBuf),
 	TEST_ITEM(RequestManager),
 	TEST_ITEM(StackWalk),
 	TEST_ITEM(InetPton),
 	TEST_ITEM(SaveStateMounts),
 	TEST_ITEM(SaveStatePeek),
+	TEST_ITEM(StereoResamplerExcessDrop),
+	TEST_ITEM(IconCacheLoad),
 };
 
 int main(int argc, const char *argv[]) {

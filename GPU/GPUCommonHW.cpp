@@ -584,6 +584,13 @@ u32 GPUCommonHW::CheckGPUFeatures() const {
 
 	if (draw_->GetDeviceCaps().fragmentShaderFullPrecisionFloat) {
 		features |= GPU_USE_FULL_PRECISION_IN_FRAGMENT;
+		if (PSP_CoreParameter().compat.flags().ScreenLinearColors) {
+			features |= GPU_USE_SCREEN_LINEAR_COLOR;
+		}
+	}
+
+	if (draw_->GetDeviceCaps().fragmentShaderDepthWriteSupported) {
+		features |= GPU_USE_FRAGMENT_DEPTH_WRITE;
 	}
 
 	if (draw_->GetDeviceCaps().depthClampSupported) {
@@ -781,25 +788,13 @@ void GPUCommonHW::InvalidateCache(u32 addr, int size, GPUInvalidationType type) 
 bool GPUCommonHW::FramebufferDirty() {
 	if (!framebufferManager_)
 		return true;
-	VirtualFramebuffer *vfb = framebufferManager_->GetDisplayVFB();
-	if (vfb) {
-		bool dirty = vfb->dirtyAfterDisplay;
-		vfb->dirtyAfterDisplay = false;
-		return dirty;
-	}
-	return true;
+	return framebufferManager_->ConsumeDisplayDirty(false);
 }
 
 bool GPUCommonHW::FramebufferReallyDirty() {
 	if (!framebufferManager_)
 		return true;
-	VirtualFramebuffer *vfb = framebufferManager_->GetDisplayVFB();
-	if (vfb) {
-		bool dirty = vfb->reallyDirtyAfterDisplay;
-		vfb->reallyDirtyAfterDisplay = false;
-		return dirty;
-	}
-	return true;
+	return framebufferManager_->ConsumeDisplayDirty(true);
 }
 
 void GPUCommonHW::ExecuteOp(u32 op, u32 diff) {
@@ -871,6 +866,10 @@ void GPUCommonHW::Execute_VertexTypeSkinning(u32 op, u32 diff) {
 
 	if (diff & GE_VTYPE_THROUGH_MASK)
 		gstate_c.Dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_FRAGMENTSHADER_STATE);
+}
+
+static DrawnBounds ScissorBounds() {
+	return DrawnBounds{ gstate.getScissorX1(), gstate.getScissorY1(), gstate.getScissorX2() + 1, gstate.getScissorY2() + 1 };
 }
 
 void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
@@ -1008,9 +1007,11 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// Through mode early-out. Very beneficial for Fate Extra CCC (very beneficial there due to avoiding texture loads)
 	// Also we take the opportunity to check for flat draws, where we can detect sprites (to fix filter artifacts).
 	ClipInfoFlags flags{};
+	const bool tracksSelfTexture = vfb && PSP_CoreParameter().compat.flags().SelfTextureCopyTracksDraws;
+	DrawnBounds drawnBounds{};
 	if (gstate.isModeThrough()) {
 		int bytesRead = 0;
-		if (!drawEngineCommon_->TestBoundingBoxThrough(prim, verts, inds, count, decoder, vertexType, &bytesRead, &flags)) {
+		if (!drawEngineCommon_->TestBoundingBoxThrough(prim, verts, inds, count, decoder, vertexType, &bytesRead, &flags, tracksSelfTexture ? &drawnBounds : nullptr)) {
 			gpuStats.perFrame.numCulledDraws++;
 			int cycles = vertexCost_ * count;
 			gpuStats.perFrame.vertexGPUCycles += cycles;
@@ -1020,6 +1021,19 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 			return;
 		}
 		cyclesExecuted += EstimateFillCycles(prim, verts, inds, count, decoder, vertexType);
+	}
+	if (tracksSelfTexture) {
+		// The bounding box test reads the first morph frame's positions, unskinned.
+		if (!gstate.isModeThrough() || (vertexType & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) != 0) {
+			drawnBounds = ScissorBounds();
+		}
+		NoteSelfTextureDraw(vfb, drawnBounds);
+	}
+	if (draw_->GetBugs().Has(Draw::Bugs::EQUAL_DEPTH_TEST_BROKEN)) {
+		UpdateShaderDepthEqual();
+	}
+	if (PSP_CoreParameter().compat.flags().TolerantDepthEqual) {
+		UpdateTolerantDepthEqual();
 	}
 
 	// For now, turn off culling on platforms where we don't have SIMD bounding box tests, like RISC-V.
@@ -1105,8 +1119,8 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	if (readsFramebufferPerDraw) {
 		drawEngineCommon_->Flush();
 	}
-	if (!useFastRunLoop_ || readsFramebufferPerDraw)
-		goto bail;  // we're either recording or stepping, or each draw has to go alone.
+	if (!useFastRunLoop_ || readsFramebufferPerDraw || tracksSelfTexture)
+		goto bail;  // we're either recording or stepping, or each draw has to go alone (or be tracked).
 
 	while (src < stall) {
 		uint32_t data = *src;
@@ -1387,6 +1401,16 @@ void GPUCommonHW::Execute_Bezier(u32 op, u32 diff) {
 	gstate_c.Dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
 	gstate_c.submitType = SubmitType::BEZIER;
 
+	if (vfb && PSP_CoreParameter().compat.flags().SelfTextureCopyTracksDraws) {
+		NoteSelfTextureDraw(vfb, ScissorBounds());
+	}
+	if (draw_->GetBugs().Has(Draw::Bugs::EQUAL_DEPTH_TEST_BROKEN)) {
+		UpdateShaderDepthEqual();
+	}
+	if (PSP_CoreParameter().compat.flags().TolerantDepthEqual) {
+		UpdateTolerantDepthEqual();
+	}
+
 	int bytesRead = 0;
 	drawEngineCommon_->SubmitCurve(control_points, indices, surface, gstate.vertType, &bytesRead, "bezier");
 
@@ -1463,6 +1487,16 @@ void GPUCommonHW::Execute_Spline(u32 op, u32 diff) {
 	gstate_c.Dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
 	gstate_c.submitType = SubmitType::SPLINE;
 
+	if (vfb && PSP_CoreParameter().compat.flags().SelfTextureCopyTracksDraws) {
+		NoteSelfTextureDraw(vfb, ScissorBounds());
+	}
+	if (draw_->GetBugs().Has(Draw::Bugs::EQUAL_DEPTH_TEST_BROKEN)) {
+		UpdateShaderDepthEqual();
+	}
+	if (PSP_CoreParameter().compat.flags().TolerantDepthEqual) {
+		UpdateTolerantDepthEqual();
+	}
+
 	int bytesRead = 0;
 	drawEngineCommon_->SubmitCurve(control_points, indices, surface, gstate.vertType, &bytesRead, "spline");
 
@@ -1522,6 +1556,54 @@ void GPUCommonHW::Execute_LoadClut(u32 op, u32 diff) {
 	gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
 	drawEngineCommon_->WaitForDepthWrites(gstate.getClutAddress(), gstate.getClutLoadBytes());
 	textureCache_->LoadClut(gstate.getClutAddress(), gstate.getClutLoadBytes(), &recorder_);
+}
+
+// A cached self-texturing copy goes stale where later draws write (see BindFramebufferAsColorTexture). Tracks those
+// draws, and the ones about to be flushed with a draw that takes a copy. Only with SelfTextureCopyTracksDraws.
+void GPUCommonHW::NoteSelfTextureDraw(const VirtualFramebuffer *vfb, DrawnBounds bounds) {
+	const bool hasCopy = framebufferManager_->HasSelfTextureCopy();
+	bool selfTexture = false;
+	if (!hasCopy && gstate.isTextureMapEnabled() && !gstate.isModeClear()) {
+		u32 texAddr = gstate.getTextureAddress(0) & 0x3FFFFFFF;
+		if (Memory::IsVRAMAddress(texAddr)) {
+			texAddr &= 0x041FFFFF;
+		}
+		selfTexture = texAddr >= vfb->fb_address && texAddr < vfb->fb_address + vfb->FbStrideInBytes() * vfb->bufferHeight;
+	}
+	if (!hasCopy && !selfTexture) {
+		return;
+	}
+	bounds.x1 += gstate_c.curRTOffsetX;
+	bounds.x2 += gstate_c.curRTOffsetX;
+	bounds.y1 += gstate_c.curRTOffsetY;
+	bounds.y2 += gstate_c.curRTOffsetY;
+	gstate_c.queuedSelfTextureDraws.Add(bounds);
+	if (hasCopy) {
+		framebufferManager_->NoteDrawAfterSelfTextureCopy(bounds);
+	}
+}
+
+// Only called with Bugs::EQUAL_DEPTH_TEST_BROKEN. Changes to the depth state flush first, so this is the first draw with it.
+void GPUCommonHW::UpdateShaderDepthEqual() {
+	const bool needsShader = gstate.isDepthTestEnabled() && gstate.getDepthTestFunction() == GE_COMP_EQUAL && !gstate.isModeClear() &&
+		framebufferManager_->UseBufferedRendering() && framebufferManager_->GetMSAALevel() == 0;
+	if (needsShader != gstate_c.depthEqualNeedsShader || (!needsShader && gstate_c.shaderDepthEqual)) {
+		gstate_c.depthEqualNeedsShader = needsShader;
+		// The backend decides on shaderDepthEqual.
+		gstate_c.shaderDepthEqual = false;
+		gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_FRAGMENTSHADER_STATE);
+	}
+}
+
+// See TolerantDepthEqual in compat.ini. Changes to the depth state flush first, so this is the first draw with it.
+void GPUCommonHW::UpdateTolerantDepthEqual() {
+	// Exact emulation of EQUAL wins over the tolerance.
+	const bool tolerant = gstate.isDepthTestEnabled() && gstate.getDepthTestFunction() == GE_COMP_EQUAL &&
+		!gstate.isDepthWriteEnabled() && !gstate.isModeThrough() && !gstate_c.depthEqualNeedsShader;
+	if (tolerant != gstate_c.tolerantDepthEqual) {
+		gstate_c.tolerantDepthEqual = tolerant;
+		gstate_c.Dirty(DIRTY_DEPTHSTENCIL_STATE | DIRTY_VIEWPORT_UNIFORMS);
+	}
 }
 
 void GPUCommonHW::Execute_TexFlush(u32 op, u32 diff) {

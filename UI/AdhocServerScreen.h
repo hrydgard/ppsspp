@@ -2,6 +2,8 @@
 
 #include <vector>
 #include <string>
+#include <memory>
+#include <mutex>
 #include <thread>
 #include <condition_variable>
 
@@ -60,6 +62,7 @@ private:
 	AdhocServerListEntry entry_;
 	std::vector<AdhocGame> games_;
 	std::shared_ptr<http::Request> statusRequest_;
+	bool statusFailed_ = false;
 };
 
 class AdhocServerScreen : public UI::PopupScreen {
@@ -86,8 +89,6 @@ protected:
 		RecreateViews();
 	}
 private:
-	void ResolverThread();
-
 	enum class ResolverState {
 		WAITING,
 		QUEUED,
@@ -96,16 +97,22 @@ private:
 		QUIT,
 	};
 
+	// Shared with the resolver thread, which can outlive the screen: a DNS lookup can take a long
+	// time to fail, and closing the dialog shouldn't have to wait for it.
+	struct Resolver {
+		std::mutex lock;
+		std::condition_variable cond;
+		ResolverState state = ResolverState::WAITING;
+		std::string toResolve;
+		bool result = false;
+	};
+	static void ResolverThread(std::shared_ptr<Resolver> resolver);
+
 	std::string *value_;
 	std::string editValue_;
 	NoticeView *progressView_ = nullptr;
 
-	std::thread resolver_;
-	ResolverState resolverState_ = ResolverState::WAITING;
-	std::mutex resolverLock_;
-	std::condition_variable resolverCond_;
-	std::string toResolve_ = "";
-	bool toResolveResult_ = false;
+	std::shared_ptr<Resolver> resolver_;
 	std::string lastResolved_ = "";
 	bool lastResolvedResult_ = false;
 	bool recreateParent_ = false;

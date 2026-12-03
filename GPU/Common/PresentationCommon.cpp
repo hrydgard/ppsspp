@@ -602,7 +602,8 @@ void PresentationCommon::CreateDeviceObjects() {
 	texColor_ = CreatePipeline({ draw_->GetVshaderPreset(VS_TEXTURE_COLOR_2D), draw_->GetFshaderPreset(FS_TEXTURE_COLOR_2D) }, false, &vsTexColBufDesc);
 	texColorRBSwizzle_ = CreatePipeline({ draw_->GetVshaderPreset(VS_TEXTURE_COLOR_2D), draw_->GetFshaderPreset(FS_TEXTURE_COLOR_2D_RB_SWIZZLE) }, false, &vsTexColBufDesc);
 	texColorBlend_ = CreatePipeline({ draw_->GetVshaderPreset(VS_TEXTURE_COLOR_2D), draw_->GetFshaderPreset(FS_TEXTURE_COLOR_2D) }, false, &vsTexColBufDesc, true);
-	if (IsVREnabled() && lang_ == GLSL_VULKAN && draw_->GetDeviceCaps().multiViewSupported) {
+	// Not lang_: the constructor gets here before the framebuffer manager calls SetLanguage.
+	if (IsVREnabled() && draw_->GetShaderLanguageDesc().shaderLanguage == GLSL_VULKAN && draw_->GetDeviceCaps().multiViewSupported) {
 		// FS_TEXTURE_COLOR_2D, sampling the layer of the eye being drawn.
 		static const VaryingDef varyings[] = {
 			{ "vec4", "oColor0", SEM_COLOR0, 0, "lowp" },
@@ -984,8 +985,11 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 			performShaderPass(shaderInfo, postShaderFramebuffer, postShaderPipeline, vertOffset);
 		}
 
-		if (isFinalAtOutputResolution && postShaderInfo_.back().isUpscalingFilter)
+		if (isFinalAtOutputResolution && postShaderInfo_.back().isUpscalingFilter) {
 			useNearest = true;
+			// CopyToOutput runs the final pass, and picks its sampler from these.
+			outputFlags_ |= OutputFlags::NEAREST;
+		}
 	} else {
 		// Only need to update the first four verts, the rest are unused.
 		draw_->UpdateBuffer(vdata_, (const uint8_t *)verts, 0, postVertsOffset, Draw::UPDATE_DISCARD);

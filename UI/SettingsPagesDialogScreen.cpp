@@ -54,9 +54,20 @@ void SettingsPagesDialogScreen::AddSettingsTab(const char *tag, std::string_view
 	});
 }
 
+void SettingsPagesDialogScreen::AddSettingsTabGap() {
+	if (!settingsTabs_.empty()) {
+		settingsTabs_.back().gapAfter = true;
+	}
+}
+
 void SettingsPagesDialogScreen::OpenPage(const char *tabTag, const char *linkKey) {
 	openTabTag_ = tabTag;
 	openLinkKey_ = linkKey;
+}
+
+void SettingsPagesDialogScreen::OpenTab(const char *tabTag) {
+	openTabTag_ = tabTag;
+	openLinkKey_.clear();
 }
 
 std::unique_ptr<SettingsPage> SettingsPagesDialogScreen::BuildPage(const SettingsTab &tab, std::vector<int> *path, std::vector<std::string> *titles, std::string *helpTag) {
@@ -91,10 +102,11 @@ void SettingsPagesDialogScreen::CreateSettingsTabContents(int settingsTab, UI::L
 	std::unique_ptr<SettingsPage> page = BuildPage(tab, &path, &titles, &helpTag);
 	if (settingsTab == stackRootTab_ && !path.empty()) {
 		// What tabs show when rotating to them.
+		const int shownTab = TabForStackRootItem(path[0]);
 		if (currentTabSetting_) {
-			*currentTabSetting_ = path[0];
+			*currentTabSetting_ = shownTab;
 		}
-		pagePaths_[settingsTabs_[path[0]].tag].assign(path.begin() + 1, path.end());
+		pagePaths_[settingsTabs_[shownTab].tag].assign(path.begin() + 1, path.end());
 	}
 
 	if (!searchText_.empty()) {
@@ -125,10 +137,14 @@ void SettingsPagesDialogScreen::CreateSettingsTabContents(int settingsTab, UI::L
 	const std::deque<SettingItem> &items = page->Items();
 	for (int i = 0; i < (int)items.size() && i < (int)tab.views.size(); i++) {
 		if (items[i].type == SettingType::Link && tab.views[i]) {
-			static_cast<Choice *>(tab.views[i])->OnClick.Add([this, settingsTab, i](UI::EventParams &) {
-				std::vector<int> path = pagePaths_[settingsTabs_[settingsTab].tag];
-				path.push_back(i);
-				ShowPage(settingsTab, path, 0);
+			static_cast<Choice *>(tab.views[i])->OnClick.Add([this, settingsTab, i, shownPath = path](UI::EventParams &) {
+				// See CreateNavBar.
+				if (pagePaths_[settingsTabs_[settingsTab].tag] != shownPath) {
+					return;
+				}
+				std::vector<int> nextPath = shownPath;
+				nextPath.push_back(i);
+				ShowPage(settingsTab, nextPath, 0);
 			});
 		}
 	}
@@ -169,6 +185,7 @@ void SettingsPagesDialogScreen::CreateNavBar(UI::ViewGroup *parent, int settings
 	}
 
 	// Portrait has no room for the whole path, and the back button goes up it.
+	const std::vector<int> shownPath = pagePaths_[tab.tag];
 	int firstShownTitle = stacked_ ? (int)titles.size() - 1 : 0;
 	for (int i = firstShownTitle; i < (int)titles.size(); i++) {
 		if (i > firstShownTitle) {
@@ -182,8 +199,13 @@ void SettingsPagesDialogScreen::CreateNavBar(UI::ViewGroup *parent, int settings
 		}
 		Choice *crumb = bar->Add(new Choice(titles[i], new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT, 0.0f, Gravity::G_VCENTER)));
 		crumb->SetRoundCorners(RoundCorners::All);
-		crumb->OnClick.Add([this, settingsTab, i](UI::EventParams &) {
-			std::vector<int> path = pagePaths_[settingsTabs_[settingsTab].tag];
+		crumb->OnClick.Add([this, settingsTab, i, shownPath](UI::EventParams &) {
+			// Input is handled before the queued clicks, and the views are only recreated in the next update.
+			// So back, or another click in the same frame, can already have left this page.
+			if (pagePaths_[settingsTabs_[settingsTab].tag] != shownPath || i >= (int)shownPath.size()) {
+				return;
+			}
+			std::vector<int> path = shownPath;
 			int focusItem = path[i];  // The link to the page we're leaving.
 			path.resize(i);
 			ShowPage(settingsTab, path, focusItem);
@@ -253,7 +275,7 @@ void SettingsPagesDialogScreen::SetSearchText(std::string_view text) {
 void SettingsPagesDialogScreen::ShowPage(int settingsTab, const std::vector<int> &path, int itemIndex) {
 	if (stacked_ && settingsTab != stackRootTab_) {
 		std::vector<int> rootPath = path;
-		rootPath.insert(rootPath.begin(), settingsTab);
+		rootPath.insert(rootPath.begin(), StackRootItemForTab(settingsTab));
 		ShowPage(stackRootTab_, rootPath, itemIndex);
 		return;
 	}
@@ -292,7 +314,31 @@ void SettingsPagesDialogScreen::BuildStackRootPage(SettingsPage *page) {
 		if (!tab.helpTag.empty()) {
 			link.helpTag = tab.helpTag.c_str();
 		}
+		// A header without a title starts a new group.
+		if (tab.gapAfter && t + 1 < stackRootTab_) {
+			page->Header();
+		}
 	}
+}
+
+// The gaps are items too.
+int SettingsPagesDialogScreen::StackRootItemForTab(int settingsTab) const {
+	int item = settingsTab;
+	for (int t = 0; t < settingsTab; t++) {
+		if (settingsTabs_[t].gapAfter) {
+			item++;
+		}
+	}
+	return item;
+}
+
+int SettingsPagesDialogScreen::TabForStackRootItem(int item) const {
+	for (int t = 0; t < stackRootTab_; t++) {
+		if (StackRootItemForTab(t) == item) {
+			return t;
+		}
+	}
+	return -1;
 }
 
 // A page asked for with OpenPage.
@@ -305,6 +351,12 @@ int SettingsPagesDialogScreen::OpenRequestedPage() {
 		const SettingsTab &tab = settingsTabs_[t];
 		if (tab.tag != openTabTag_) {
 			continue;
+		}
+		if (openLinkKey_.empty()) {
+			pagePaths_[tab.tag].clear();
+			pendingTab_ = t;
+			opened = t;
+			break;
 		}
 		SettingsPage page(tab.cat, this);
 		tab.build(&page);
@@ -460,7 +512,7 @@ bool SettingsPagesDialogScreen::SearchPage(UI::ViewGroup *parent, int settingsTa
 			group = parent->Add(new ChoiceGroup(headerTitle));
 		}
 		// Goes to the setting, highlighted, or opens the page that a link leads to.
-		Choice *result = group->Add(new Choice(item.text.Translate(cat)));
+		Choice *result = group->Add(new Choice(item.searchLabel.empty() ? item.text.Translate(cat) : std::string_view(item.searchLabel)));
 		result->SetIconRight(ImageID("I_CHEVRON_RIGHT"));
 		std::vector<int> pagePath = path;
 		int focusItem = i;
@@ -570,7 +622,7 @@ void SettingsPagesDialogScreen::CreateViews() {
 		}
 		if (showTab >= 0) {
 			std::vector<int> rootPath = pagePaths_[settingsTabs_[showTab].tag];
-			rootPath.insert(rootPath.begin(), showTab);
+			rootPath.insert(rootPath.begin(), StackRootItemForTab(showTab));
 			pagePaths_[rootTab.tag] = rootPath;
 		}
 

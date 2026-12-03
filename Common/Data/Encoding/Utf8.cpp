@@ -142,12 +142,45 @@ void u8_dec(const char *s, int *i) {
 		isutf(s[--(*i)]) || --(*i));
 }
 
+bool CodepointIsProbablyEmoji(uint32_t c) {
+	if (c >= 0x1F000) {
+		// The emoji blocks. Not everything in them has emoji presentation by default (Emoji_Presentation in
+		// Unicode's emoji-data.txt), but anything there is best drawn with an emoji font anyway.
+		return c <= 0x1FAFF;
+	}
+	if (c < 0x231A || c > 0x2B55) {
+		return false;
+	}
+	// The BMP characters with Emoji_Presentation, from Unicode 16's emoji-data.txt. Others, like U+2600 (sun),
+	// are text unless followed by U+FE0F.
+	static const uint16_t ranges[][2] = {
+		{ 0x231A, 0x231B }, { 0x23E9, 0x23EC }, { 0x23F0, 0x23F0 }, { 0x23F3, 0x23F3 },
+		{ 0x25FD, 0x25FE }, { 0x2614, 0x2615 }, { 0x2648, 0x2653 }, { 0x267F, 0x267F },
+		{ 0x2693, 0x2693 }, { 0x26A1, 0x26A1 }, { 0x26AA, 0x26AB }, { 0x26BD, 0x26BE },
+		{ 0x26C4, 0x26C5 }, { 0x26CE, 0x26CE }, { 0x26D4, 0x26D4 }, { 0x26EA, 0x26EA },
+		{ 0x26F2, 0x26F3 }, { 0x26F5, 0x26F5 }, { 0x26FA, 0x26FA }, { 0x26FD, 0x26FD },
+		{ 0x2705, 0x2705 }, { 0x270A, 0x270B }, { 0x2728, 0x2728 }, { 0x274C, 0x274C },
+		{ 0x274E, 0x274E }, { 0x2753, 0x2755 }, { 0x2757, 0x2757 }, { 0x2795, 0x2797 },
+		{ 0x27B0, 0x27B0 }, { 0x27BF, 0x27BF }, { 0x2B1B, 0x2B1C }, { 0x2B50, 0x2B50 },
+		{ 0x2B55, 0x2B55 },
+	};
+	for (const auto &range : ranges) {
+		if (c < range[0]) {
+			return false;
+		}
+		if (c <= range[1]) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool AnyEmojiInString(std::string_view str, size_t byteCount) {
 	int i = 0;
 	byteCount = std::min(byteCount, str.size());
 	while (i < byteCount) {
 		uint32_t c = u8_nextchar(str.data(), &i, str.size());
-		if (CodepointIsProbablyEmoji(c)) {
+		if (CodepointIsProbablyEmoji(c) || c == 0xFE0F) {
 			return true;
 		}
 	}
@@ -402,63 +435,39 @@ size_t encode_utf8_modified(uint32_t code_point, unsigned char* output) {
 }
 
 // A function to convert regular UTF-8 to Java Modified UTF-8. Only used on Android.
-// Written by ChatGPT and corrected and modified.
+// Invalid bytes become U+FFFD, since NewStringUTF aborts on them under CheckJNI.
 void ConvertUTF8ToJavaModifiedUTF8(std::string *output, std::string_view input) {
 	// The overflow can't really happen on 64-bit, but let's do the check anyway.
-	if (input.length() > SIZE_MAX / 6) {
+	if (input.length() > SIZE_MAX / 3) {
 		output->clear();
 		return;
 	}
-	output->resize(input.length() * 6); // worst case: every input character is encoded as 6 bytes. Can't really plausibly happen, though.
+	// Worst case: every input byte is invalid and becomes a 3-byte U+FFFD.
+	output->resize(input.length() * 3);
+	const unsigned char *bytes = (const unsigned char *)input.data();
 	size_t out_idx = 0;
 	for (size_t i = 0; i < input.length(); ) {
-		unsigned char c = input[i];
-		if (c == 0) {
-			// Encode null character as 0xC0 0x80. TODO: We probably don't need to support this?
+		const int length = ValidUTF8SequenceLength(bytes + i, input.length() - i);
+		if (length == 0) {
+			out_idx += encode_utf8_modified(0xFFFD, (unsigned char *)(output->data() + out_idx));
+			i++;
+		} else if (bytes[i] == 0) {
+			// Encode null character as 0xC0 0x80.
 			(*output)[out_idx++] = (char)0xC0;
 			(*output)[out_idx++] = (char)0x80;
 			i++;
-		} else if ((c & 0xF0) == 0xF0) { // 4-byte sequence (U+10000 to U+10FFFF)
-			if (i + 4 > input.length()) {
-				// Bad.
-				break;
-			}
-			uint8_t b0 = (uint8_t)input[i];
-			uint8_t b1 = (uint8_t)input[i + 1];
-			uint8_t b2 = (uint8_t)input[i + 2];
-			uint8_t b3 = (uint8_t)input[i + 3];
-
-			// Decode the Unicode code point from the UTF-8 sequence
-			const uint32_t code_point = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
-			if (code_point < 0x10000 || code_point > 0x10FFFF) {
-				// invalid UTF-8
-				i += 4;
-				continue;
-			}
-
-			// Convert to surrogate pair
-			uint16_t high_surrogate = ((code_point - 0x10000) / 0x400) + 0xD800;
-			uint16_t low_surrogate = ((code_point - 0x10000) % 0x400) + 0xDC00;
-
-			// Encode the surrogates in UTF-8. encode_utf8_modified outputs at most 3 bytes.
+		} else if (length == 4) {
+			// U+10000 to U+10FFFF become a surrogate pair, each encoded in 3 bytes.
+			const uint32_t code_point = ((bytes[i] & 0x07) << 18) | ((bytes[i + 1] & 0x3F) << 12) | ((bytes[i + 2] & 0x3F) << 6) | (bytes[i + 3] & 0x3F);
+			const uint16_t high_surrogate = ((code_point - 0x10000) / 0x400) + 0xD800;
+			const uint16_t low_surrogate = ((code_point - 0x10000) % 0x400) + 0xDC00;
 			out_idx += encode_utf8_modified(high_surrogate, (unsigned char *)(output->data() + out_idx));
 			out_idx += encode_utf8_modified(low_surrogate, (unsigned char *)(output->data() + out_idx));
-
 			i += 4;
 		} else {
-			// Copy the other UTF-8 sequences (1-3 bytes)
-			size_t utf8_len = 1;
-			if ((c & 0xE0) == 0xC0) {
-				utf8_len = 2; // 2-byte sequence
-			} else if ((c & 0xF0) == 0xE0) {
-				utf8_len = 3; // 3-byte sequence
-			}
-			if (i + utf8_len > input.length()) {
-				break;
-			}
-			memcpy(output->data() + out_idx, input.data() + i, utf8_len);
-			out_idx += utf8_len;
-			i += utf8_len;
+			memcpy(output->data() + out_idx, input.data() + i, length);
+			out_idx += length;
+			i += length;
 		}
 	}
 	output->resize(out_idx);

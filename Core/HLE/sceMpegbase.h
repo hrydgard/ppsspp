@@ -37,8 +37,9 @@ void __MpegBaseDoState(PointerWrap &p);
 // out at half width and half height, as YUV420 does.
 //
 // The planes point into scratch that is reused by the next call, so read them before calling again.
+// With evenRowsOnly, the odd rows (buffers 2, 3, 6 and 7) are neither read nor written.
 bool ReadTiledYCbCr(const u32 *buffers, int width, int height,
-	const u8 **luma, const u8 **cb, const u8 **cr);
+	const u8 **luma, const u8 **cb, const u8 **cr, bool evenRowsOnly = false);
 
 // The de-tiling on its own, taking the eight buffers already resolved to host pointers, so it can
 // be measured and checked without a game - see TestMpegCsc. A null entry in src leaves that
@@ -55,16 +56,8 @@ void MpegCscRange(u8 *dest, int destStride, int pixelMode,
 	const u8 *luma, const u8 *cb, const u8 *cr, int width,
 	int rangeX, int rangeY, int rangeWidth, int rangeHeight);
 
-// The two implementations behind it, exposed so TestMpegCsc can measure and compare them.
-// The scalar one handles anything; the swscale one refuses what it cannot express and is then
-// not used. They do not agree to the bit - swscale rounds its own way - so the scalar one is
-// what the reference in the test is checked against.
+// The scalar implementation, exposed so TestMpegCsc can check MpegCscRange's SIMD path against it
+// (they agree to the bit) and measure the difference.
 void MpegCscRangeScalar(u8 *dest, int destStride, int pixelMode,
 	const u8 *luma, const u8 *cb, const u8 *cr, int width,
 	int rangeX, int rangeY, int rangeWidth, int rangeHeight);
-bool MpegCscRangeSws(u8 *dest, int destStride, int pixelMode,
-	const u8 *luma, const u8 *cb, const u8 *cr, int width,
-	int rangeX, int rangeY, int rangeWidth, int rangeHeight);
-
-// Frees the cached swscale context.
-void MpegCscShutdown();

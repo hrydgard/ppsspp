@@ -25,6 +25,7 @@
  * Bitstream parser for ATRAC3+ decoder.
  */
 
+#include <mutex>
 #include <string.h>
 #include <stdlib.h>
 
@@ -106,7 +107,7 @@ static void build_canonical_huff(const uint8_t *cb, const uint8_t *xlat,
     *tab_offset += 1 << max_len;
 }
 
-void ff_atrac3p_init_vlcs(void)
+static void init_vlcs(void)
 {
     int i, wl_vlc_offs, ct_vlc_offs, sf_vlc_offs, tab_offset;
 
@@ -236,6 +237,13 @@ void ff_atrac3p_init_vlcs(void)
     /* build huffman tables for tone decoding */
     for (i = 0; i < 7; i++)
         build_canonical_huff(tone_cbs[i], tone_xlats[i], &tab_offset, &tone_vlc_tabs[i]);
+}
+
+void ff_atrac3p_init_vlcs(void)
+{
+    // These codebooks are shared by all decoders.
+    static std::once_flag once;
+    std::call_once(once, init_vlcs);
 }
 
 /**

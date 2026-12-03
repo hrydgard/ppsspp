@@ -66,6 +66,12 @@
 #define TEXCACHE_MIN_PRESSURE 128 * 1024 * 1024
 #define TEXCACHE_SECOND_MIN_PRESSURE 32 * 1024 * 1024
 
+// Decimate() only evicts textures unused for TEXTURE_SECOND_KILL_AGE frames, so a texture rewritten many
+// times per frame fills the secondary cache with versions faster than they age. Above either of these,
+// the least recently used ones go right away.
+#define TEXCACHE_SECOND_MAX_BYTES 128 * 1024 * 1024
+#define TEXCACHE_SECOND_MAX_ENTRIES 4096
+
 static bool MatchFramebuffer(const TextureDefinition &entry, VirtualFramebuffer *framebuffer, u32 texaddrOffset, RasterChannel channel, bool useBufferedRendering, FramebufferMatchInfo *matchInfo);
 static bool GetBestFramebufferCandidate(FramebufferManagerCommon *fbManager, const TextureDefinition &entry, u32 texAddrOffset, AttachCandidate *bestCandidate, const char *context);
 
@@ -278,7 +284,7 @@ SamplerCacheKey TextureCacheCommon::GetSamplingParams(int maxLevel, const TexCac
 		useReplacerFiltering = entry->replacedTexture->ForceFiltering(&forceFiltering);
 	}
 	if (!useReplacerFiltering) {
-		switch (g_Config.iTexFiltering) {
+		switch (GetTextureFilteringSetting()) {
 		case TEX_FILTER_AUTO:
 			// Follow what the game wants. We just do a single heuristic change to avoid bleeding of wacky color test colors
 			// in higher resolution (used by some games for sprites, and they accidentally have linear filter on).
@@ -368,7 +374,7 @@ SamplerCacheKey GetFramebufferSamplingParams(const GEState &gstate, u16 bufferWi
 	key.texture3d = false;
 
 	// Filtering overrides from replacements or settings.
-	switch ((TextureFiltering)g_Config.iTexFiltering) {
+	switch ((TextureFiltering)GetTextureFilteringSetting()) {
 	case TEX_FILTER_AUTO:
 	case TEX_FILTER_AUTO_MAX_QUALITY:
 		if (pixelMapped) {
@@ -793,6 +799,7 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 							secondCache_[secondKeyOld].reset(entry);
 							// Forget the entry.
 							entry = nullptr;
+							LimitSecondCache();
 						} else {
 							// This is expected with video, multiple black frames for example. However, shouldn't really happen much with
 							// other stuff like Gran Turismo or Gods Eater font rendering unless there are hash collisions..
@@ -1195,6 +1202,37 @@ void TextureCacheCommon::Decimate(const TexCacheEntry *const exceptThisOne, bool
 	}
 
 	replacer_.Decimate(forcePressure ? ReplacerDecimateMode::FORCE_PRESSURE : ReplacerDecimateMode::NEW_FRAME);
+}
+
+void TextureCacheCommon::LimitSecondCache() {
+	// Summing the sizes walks the whole cache, so only do it every so often.
+	if (secondCache_.size() < TEXCACHE_SECOND_MAX_ENTRIES && (secondCache_.size() & 31) != 0) {
+		return;
+	}
+	s64 sizeEstimate = SecondCacheSizeEstimate();
+	if (secondCache_.size() < TEXCACHE_SECOND_MAX_ENTRIES && sizeEstimate < TEXCACHE_SECOND_MAX_BYTES) {
+		return;
+	}
+
+	// Down to half, so this doesn't run again on the next few inserts.
+	std::vector<TexCache::iterator> byAge;
+	byAge.reserve(secondCache_.size());
+	for (TexCache::iterator iter = secondCache_.begin(); iter != secondCache_.end(); ++iter) {
+		byAge.push_back(iter);
+	}
+	std::sort(byAge.begin(), byAge.end(), [](const TexCache::iterator &a, const TexCache::iterator &b) {
+		return a->second->lastFrame < b->second->lastFrame;
+	});
+	const size_t had = secondCache_.size();
+	for (TexCache::iterator iter : byAge) {
+		if (secondCache_.size() <= TEXCACHE_SECOND_MAX_ENTRIES / 2 && sizeEstimate <= TEXCACHE_SECOND_MAX_BYTES / 2) {
+			break;
+		}
+		sizeEstimate -= iter->second->EstimateTexMemoryUsage();
+		ReleaseTexture(iter->second.get(), true);
+		secondCache_.erase(iter);
+	}
+	DEBUG_LOG(Log::TexCache, "Second texture cache over its limit, dropped %d of %d textures", (int)(had - secondCache_.size()), (int)had);
 }
 
 bool TextureCacheCommon::IsVideo(u32 texaddr) const {
@@ -2415,6 +2453,9 @@ void TextureCacheCommon::ApplySampler(const TextureApplyResult &result, bool fla
 	} else {
 		samplerKey = GetSamplingParams(0, nullptr, flatZ, pixelMapped);
 	}
+	// Only when the texture is filtered both ways: the shader can't tell magnification from minification, and a
+	// nearest sample must stay exact.
+	gstate_c.SetTruncateBilinear(PSP_CoreParameter().compat.flags().TruncateBilinear && samplerKey.minFilt && samplerKey.magFilt);
 	ApplySamplerByKey(samplerKey);
 }
 
@@ -2482,6 +2523,34 @@ static bool CanUseSmoothDepal(const GEState &gstate, GEBufferFormat framebufferF
 		}
 	}
 	return false;
+}
+
+static bool ClutRampCovers(const ClutTexture &clutTexture, int start, int length) {
+	for (int i = 0; i < ClutTexture::MAX_RAMPS; i++) {
+		if (clutTexture.rampStarts[i] == start && clutTexture.rampLengths[i] >= length) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// CLUT8 reading a 16-bit framebuffer: the high byte holds the top of blue and below it the top bits of green
+// (and in 5551, alpha above). If the CLUT is a smooth ramp over the indices that byte reaches, we can interpolate
+// it from the full-precision channels, standing in for the dither that smooths the steps on the PSP.
+// SOCOM FTB3 does this for a brightness pass over the screen.
+static bool CanUseSmoothClut8(const GEState &gstate, GEBufferFormat framebufferFormat, const ClutTexture &clutTexture) {
+	if (gstate.getClutIndexShift() != 0 || gstate.getClutIndexMask() != 0xFF || gstate.getClutIndexStartPos() != 0) {
+		return false;
+	}
+	switch (framebufferFormat) {
+	case GE_FORMAT_565:
+		return ClutRampCovers(clutTexture, 0, 256);
+	case GE_FORMAT_5551:
+		// The alpha bit picks a half, each of which has to be a ramp.
+		return ClutRampCovers(clutTexture, 0, 128) && ClutRampCovers(clutTexture, 128, 128);
+	default:
+		return false;
+	}
 }
 
 void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer, GETextureFormat texFormat, RasterChannel channel) {
@@ -2561,9 +2630,11 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 			ApplySamplerByKey(samplerKey);
 
 			ShaderDepalMode mode = ShaderDepalMode::NORMAL;
+			bool smoothClut8 = false;
 			if (texFormat == GE_TFMT_CLUT8) {
 				mode = ShaderDepalMode::CLUT8;
 				smoothedDepal = false;  // just in case
+				smoothClut8 = clutRenderAddress_ == 0xFFFFFFFF && CanUseSmoothClut8(gstate, fbFormat, clutTexture);
 				// The shader picks the byte out of each pixel in PSP units, which it gets from u_texclamp.
 				gstate_c.SetNeedShaderTexclamp(true);
 			} else if (smoothedDepal) {
@@ -2572,6 +2643,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 
 			gstate_c.Dirty(DIRTY_DEPAL | DIRTY_FRAGMENTSHADER_STATE);
 			gstate_c.SetShaderDepal(mode, fbFormat);
+			gstate_c.depalSmoothClut8 = smoothClut8;
 
 			const u32 bytesPerColor = clutFormat == GE_CMODE_32BIT_ABGR8888 ? sizeof(u32) : sizeof(u16);
 			const u32 clutTotalColors = clutMaxBytes_ / bytesPerColor;

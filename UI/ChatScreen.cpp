@@ -22,7 +22,7 @@
 void ChatMenu::CreateContents(UI::ViewGroup *parent) {
 	using namespace UI;
 	auto n = GetI18NCategory(I18NCat::NETWORKING);
-	LinearLayout *outer = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT,400));
+	LinearLayout *outer = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, 400));
 	scroll_ = outer->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0)));
 	LinearLayout *bottom = outer->Add(new LinearLayout(ORIENT_HORIZONTAL, new LayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
@@ -42,16 +42,19 @@ void ChatMenu::CreateContents(UI::ViewGroup *parent) {
 		// If we have a native input box, like on Android, or at least we can do a popup text input with our UI...
 		chatButton_ = bottom->Add(new Choice(n->T("Chat message"), new LayoutParams(FILL_PARENT, WRAP_CONTENT)));
 		chatButton_->OnClick.Handle(this, &ChatMenu::OnAskForChatMessage);
+		chatButton_->SetRoundCorners();
 	}
 
 	if (g_Config.bEnableQuickChat) {
 		LinearLayout *quickChat = outer->Add(new LinearLayout(ORIENT_HORIZONTAL, new LayoutParams(FILL_PARENT, WRAP_CONTENT)));
 		for (int i = 0; i < 5; i++) {
 			std::string name = std::to_string(i + 1);
-			quickChat->Add(new Button(name, new LinearLayoutParams(1.0)))->OnClick.Add([i](UI::EventParams &e) {
+			Button *qc = quickChat->Add(new Button(name, new LinearLayoutParams(1.0)));
+			qc->OnClick.Add([i](UI::EventParams &e) {
 				sendChat(g_Config.sQuickChat[i]);
 			});
 		}
+		quickChat->SetRoundCorners();
 	}
 	chatVert_ = scroll_->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 	chatVert_->SetSpacing(0);
@@ -62,26 +65,27 @@ void ChatMenu::CreateSubviews(const Bounds &screenBounds) {
 	using namespace UI;
 
 	float width = 550.0f;
+	// Distance from the screen edges.
+	const float edge = 12.0f;
 
 	switch (g_Config.iChatScreenPosition) {
-	// the chat screen size is still static 280x240 need a dynamic size based on device resolution 
 	case 0:
-		box_ = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(width, WRAP_CONTENT, 280, NONE, NONE, 240, Centering::Both));
+		box_ = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(width, WRAP_CONTENT, edge, NONE, NONE, edge));
 		break;
 	case 1:
-		box_ = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(width, WRAP_CONTENT, screenBounds.centerX(), NONE, NONE, 240, Centering::Both));
+		box_ = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(width, WRAP_CONTENT, screenBounds.centerX(), NONE, NONE, edge, Centering::Horizontal));
 		break;
 	case 2:
-		box_ = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(width, WRAP_CONTENT, NONE, NONE, 280, 240, Centering::Both));
+		box_ = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(width, WRAP_CONTENT, NONE, NONE, edge, edge));
 		break;
 	case 3:
-		box_ = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(width, WRAP_CONTENT, 280, 240, NONE, NONE, Centering::Both));
+		box_ = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(width, WRAP_CONTENT, edge, edge, NONE, NONE));
 		break;
 	case 4:
-		box_ = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(width, WRAP_CONTENT, screenBounds.centerX(), 240, NONE, NONE, Centering::Both));
+		box_ = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(width, WRAP_CONTENT, screenBounds.centerX(), edge, NONE, NONE, Centering::Horizontal));
 		break;
 	case 5:
-		box_ = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(width, WRAP_CONTENT, NONE, 240, 280, NONE, Centering::Both));
+		box_ = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(width, WRAP_CONTENT, NONE, edge, edge, NONE));
 		break;
 	default:
 		box_ = nullptr;
@@ -92,10 +96,13 @@ void ChatMenu::CreateSubviews(const Bounds &screenBounds) {
 		Add(box_);
 		box_->SetBG(UI::Drawable(0x99303030));
 		box_->SetHasDropShadow(false);
+		box_->SetPadding(Margins(8));
+		box_->SetRoundCorners();
 
 		auto n = GetI18NCategory(I18NCat::NETWORKING);
-		View *title = new PopupHeader(std::string(n->T("Chat")) + ": " + g_Config.sNickName);
-		box_->Add(title);
+		// White, since the box has a fixed dark background.
+		TextView *title = box_->Add(new TextView(std::string(n->T("Chat")) + ": " + g_Config.sNickName, ALIGN_LEFT, false, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+		title->SetTextColor(0xFFFFFFFF);
 
 		CreateContents(box_);
 	}

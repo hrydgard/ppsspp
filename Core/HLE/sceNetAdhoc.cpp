@@ -920,16 +920,49 @@ static u32 ptpUndeliveredNow(const AdhocSocket *sock) {
 	return (u32)std::min<u64>(sock->ptpUndelivered, ((sock->ptpDeliveredAt - now) * 5 + 11) / 12);
 }
 
-// Whether a send of len bytes has to wait for in-flight data to drain. With 8192 bytes in flight in an
-// 8 KB buffer, a non-blocking send of 16 more returns WOULD_BLOCK and poll leaves out SEND for 10-21 ms,
-// which is about when half the buffer has drained; with 4096 in flight neither happens (pspautotests
-// net/adhoc/pair/ptpsendready). A send larger than the whole buffer isn't held back.
-static bool ptpSendMustWait(const AdhocSocket *sock, int len) {
-	u32 bufSize = sock->buffer_size;
-	if (len <= 0 || (u32)len > bufSize) {
-		return false;
+// Room left in the send buffer. With 8192 bytes in flight in an 8 KB buffer, a non-blocking send of 16
+// more returns WOULD_BLOCK and poll leaves out SEND for 10-21 ms, which is about when half the buffer has
+// drained; with 4096 in flight neither happens (pspautotests net/adhoc/pair/ptpsendready).
+// A buffer size of 0 leaves no room at all: every send returns WOULD_BLOCK or TIMEOUT with nothing sent
+// (pspautotests net/adhoc/pair/ptpsendlen).
+static u32 ptpSendRoom(const AdhocSocket *sock) {
+	if (sock->ptpNoSendBuffer) {
+		return 0;
 	}
-	return (u32)len > bufSize - std::min(bufSize, ptpUndeliveredNow(sock));
+	return sock->buffer_size - std::min(sock->buffer_size, ptpUndeliveredNow(sock));
+}
+
+// Sends the total bytes at data, from *sent on, and adds what went to *sent. Returns 0 once all of it has
+// gone, WOULD_BLOCK when it has to wait, or the error that stopped it. A send that doesn't fit the room
+// left waits whole, and one bigger than the whole buffer isn't held back. (A PSP queues what fits, and
+// takes exactly 8192 bytes of a 20000-byte send into an empty 8 KB buffer: pspautotests
+// net/adhoc/pair/ptpsendlen. Not modelled yet, as it makes partial sends far more common than on a PSP,
+// where room frees up a segment at a time.) Once part of it has gone (the host socket or the relay took
+// less), the rest follows as soon as the transport takes it.
+static int ptpQueueSend(int id, AdhocSocket *sock, const char *data, int total, int *sent) {
+	if (*sent == 0) {
+		if (sock->ptpNoSendBuffer) {
+			return SCE_NET_ADHOC_ERROR_WOULD_BLOCK;
+		}
+		if ((u32)total <= sock->buffer_size && (u32)total > ptpSendRoom(sock)) {
+			return SCE_NET_ADHOC_ERROR_WOULD_BLOCK;
+		}
+	}
+	while (*sent < total) {
+		int len = total - *sent;
+		int result = Transport().PtpSend(id, data + *sent, &len, 0, 1);
+		if (result != 0) {
+			return result;
+		}
+		if (len <= 0 || len > total - *sent) {
+			return SCE_NET_ADHOC_ERROR_WOULD_BLOCK;
+		}
+		*sent += len;
+		if (sock->data.ptp.state == ADHOC_PTP_STATE_SYN_SENT) {
+			ptpSetEstablished(sock);
+		}
+	}
+	return 0;
 }
 
 static bool ptpSendReady(const AdhocSocket *sock) {
@@ -949,6 +982,9 @@ struct PdpDatagram {
 struct PdpQueue {
 	std::deque<PdpDatagram> datagrams;
 	u32 bytes = 0;
+	// From peers that aren't in the peer list yet, see pdpSenderNotListedYet().
+	std::deque<PdpDatagram> held;
+	u32 heldBytes = 0;
 };
 
 static std::map<const AdhocSocket *, PdpQueue> pdpQueues;
@@ -974,13 +1010,61 @@ static void pdpQueueDatagram(AdhocSocket *sock, const SceNetEtherAddr &mac, uint
 	queue.bytes += (u32)len;
 }
 
+// Nothing arrives from a console that has joined the group but isn't in the peer list yet (pspautotests
+// net/adhoc/pair/joindata). The first datagram comes a few ms after it shows up there (4-7 ms on the
+// joiner and about 20 on the host, with the test's SHOW_TIMES), so a game that looks at the peer list and
+// then reads never has data from someone not in it. Kurohyou 2 leaves a room whose host sends to it while
+// not in its list.
+//
+// On a PSP what was sent before is lost, but there both consoles list each other at about the same time,
+// so little is sent that early. Here each side starts the 1.23 s to the listing when its own server says
+// the other joined, and an older PPSSPP lists a newcomer at once and starts sending. Over the internet
+// those can be far apart, and dropping what comes in between can lose a game's handshake, matching's
+// included. So it's held back instead, and delivered once the sender is listed.
+static const u64 PDP_AFTER_LISTED_US = 4000;
+
+static bool pdpSenderNotListedYet(const SceNetEtherAddr &mac) {
+	std::lock_guard<std::recursive_mutex> guard(peerlock);
+	SceNetAdhocctlPeerInfo *peer = findFriend((SceNetEtherAddr *)&mac);
+	return peer != NULL && peer->last_recv != 0 && CoreTiming::GetGlobalTimeUsScaled() < peer->visible_at + PDP_AFTER_LISTED_US;
+}
+
 static void pdpFillQueue(int id) {
 	AdhocSocket *sock = adhocSockets[id - 1];
 	SceNetEtherAddr mac;
 	uint16_t port;
 	std::vector<u8> data;
+	bool gameMode = sock->data.pdp.lport == ADHOC_GAMEMODE_PORT;
+	PdpQueue &queue = pdpQueues[sock];
+	// What was held back from a sender that is listed now goes first, in the order it came.
+	int released = 0;
+	for (auto it = queue.held.begin(); it != queue.held.end(); ) {
+		if (pdpSenderNotListedYet(it->mac)) {
+			++it;
+			continue;
+		}
+		PdpDatagram datagram = std::move(*it);
+		queue.heldBytes -= (u32)datagram.data.size();
+		it = queue.held.erase(it);
+		pdpQueueDatagram(sock, datagram.mac, datagram.port, datagram.data.data(), datagram.data.size());
+		released++;
+	}
+	if (released > 0) {
+		INFO_LOG(Log::sceNet, "PDP socket on port %d: delivered %d datagrams held back until their sender was in the peer list", sock->data.pdp.lport, released);
+	}
 	// Bounded, so a flood can't stall the emulator thread here. The rest waits for the next call.
 	for (int i = 0; i < 256 && Transport().PdpTakeDatagram(id, &mac, &port, data); i++) {
+		if (!gameMode && pdpSenderNotListedYet(mac)) {
+			// No more than the socket's buffer would hold.
+			if (queue.heldBytes + data.size() > sock->buffer_size) {
+				VERBOSE_LOG(Log::sceNet, "PDP socket on port %d: datagram from %s dropped, not in the peer list yet and too much held", sock->data.pdp.lport, mac2str(&mac).c_str());
+				continue;
+			}
+			VERBOSE_LOG(Log::sceNet, "PDP socket on port %d: datagram from %s held, not in the peer list yet", sock->data.pdp.lport, mac2str(&mac).c_str());
+			queue.held.push_back({ mac, port, data });
+			queue.heldBytes += (u32)data.size();
+			continue;
+		}
 		pdpQueueDatagram(sock, mac, port, data.data(), data.size());
 	}
 }
@@ -1042,7 +1126,8 @@ static int pdpTakeFromQueue(AdhocSocket *sock, SceNetEtherAddr *saddr, uint16_t 
 
 	peerlock.lock();
 	SceNetAdhocctlPeerInfo *peer = findFriend(saddr);
-	if (peer != NULL) {
+	// Reading what a peer sent before it left doesn't bring it back (pspautotests net/adhoc/pair/leftdata).
+	if (peer != NULL && peer->last_recv != 0) {
 		peer->last_recv = CoreTiming::GetGlobalTimeUsScaled();
 	}
 	peerlock.unlock();
@@ -1130,7 +1215,7 @@ int DoBlockingPdpSend(AdhocSocketRequest& req, s64& result, AdhocSendTargets& ta
 	return 0;
 }
 
-int DoBlockingPtpSend(AdhocSocketRequest& req, s64& result) {
+static int DoBlockingPtpSendStep(AdhocSocketRequest& req, s64& result) {
 	auto sock = adhocSockets[req.id - 1];
 	if (!sock) {
 		result = SCE_NET_ADHOC_ERROR_SOCKET_DELETED;
@@ -1141,15 +1226,26 @@ int DoBlockingPtpSend(AdhocSocketRequest& req, s64& result) {
 		sock->alerted_flags |= ADHOC_F_ALERTSEND;
 		return 0;
 	}
-	if (req.length && ptpSendMustWait(sock, *req.length)) {
+	int queued = ptpQueueSend(req.id, sock, (const char *)req.buffer, *req.length, &req.sent);
+	if (queued == SCE_NET_ADHOC_ERROR_WOULD_BLOCK) {
 		u64 now = CoreTiming::GetGlobalTimeUs();
 		if (req.timeout == 0 || now - req.startTime <= req.timeout) {
 			return -1;
 		}
-		result = SCE_NET_ADHOC_ERROR_TIMEOUT;
-		return 0;
+		queued = SCE_NET_ADHOC_ERROR_TIMEOUT;
 	}
-	return Transport().DoBlockingPtpSend(req, result);
+	result = queued;
+	return 0;
+}
+
+// While it waits, *req.length holds the size of the whole send.
+int DoBlockingPtpSend(AdhocSocketRequest& req, s64& result) {
+	int again = DoBlockingPtpSendStep(req, result);
+	// A send that ends in an error says how much of it was queued, as in sceNetAdhocPtpSend.
+	if (again == 0 && (s32)result < 0) {
+		*req.length = req.sent;
+	}
+	return again;
 }
 
 int DoBlockingPtpRecv(AdhocSocketRequest& req, s64& result) {
@@ -1400,6 +1496,7 @@ static void __AdhocSocketNotify(u64 userdata, int cyclesLate) {
 
 	case PTP_SEND:
 		if (DoBlockingPtpSend(req, result)) {
+			adhocSocketRequests[userdata].sent = req.sent;
 			// Try again in another 0.5ms until data available or timedout.
 			CoreTiming::ScheduleEvent(usToCycles(delayUS) - cyclesLate, adhocSocketNotifyEvent, userdata);
 			return;
@@ -2640,7 +2737,6 @@ int PollAdhocSocket(SceNetAdhocPollSd* sds, int count, int timeout, int nonblock
 }
 
 int sceNetAdhocPollSocket(MIPSState *mips, u32 socketStructAddr, int count, int timeout, int nonblock) { // timeout in microseconds
-	DEBUG_LOG_REPORT_ONCE(sceNetAdhocPollSocket, Log::sceNet, "UNTESTED sceNetAdhocPollSocket(%08x, %i, %i, %i) at %08x", socketStructAddr, count, timeout, nonblock, mips->pc);
 	// pspautotests net/adhoc/poll
 	if ((nonblock & ~ADHOC_F_NONBLOCK) != 0) {
 		return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_INVALID_ARG, "invalid flag");
@@ -3923,6 +4019,8 @@ static int sceNetAdhocPtpOpen(MIPSState *mips, const char *srcmac, int sport, co
 		return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_INVALID_PORT, "invalid port");
 	}
 	// A PSP takes a buffer size of 0 or -1 (pspautotests net/adhoc/ptp, edges); give the host one segment's worth.
+	// A size of 0 still means no send ever fits (pspautotests net/adhoc/pair/ptpsendlen).
+	const int requestedBufsize = bufsize;
 	if (bufsize <= 0) {
 		bufsize = PSP_ADHOC_PTP_MSS;
 	}
@@ -3950,7 +4048,11 @@ static int sceNetAdhocPtpOpen(MIPSState *mips, const char *srcmac, int sport, co
 
 			// Valid Arguments
 			if (bufsize > 0 && rexmt_int >= 0 && rexmt_cnt >= 0) {
-				return Transport().PtpOpen(saddr, sport, daddr, dport, bufsize, rexmt_int, rexmt_cnt, flag);
+				int result = Transport().PtpOpen(saddr, sport, daddr, dport, bufsize, rexmt_int, rexmt_cnt, flag);
+				if (result > 0 && requestedBufsize == 0) {
+					adhocSockets[result - 1]->ptpNoSendBuffer = true;
+				}
+				return result;
 			}
 
 			// Invalid Arguments
@@ -4027,6 +4129,7 @@ int AcceptPtpSocket(int ptpId, int newsocket, sockaddr_in& peeraddr, SceNetEther
 
 					// Set Default Buffer Size or inherit the size?
 					internal->buffer_size = socket->buffer_size;
+					internal->ptpNoSendBuffer = socket->ptpNoSendBuffer;
 					setSockBufferSize(newsocket, SO_SNDBUF, internal->buffer_size*5); //PSP_ADHOC_PTP_MSS
 					setSockBufferSize(newsocket, SO_RCVBUF, internal->buffer_size*10); //PSP_ADHOC_PTP_MSS*10
 
@@ -4196,6 +4299,10 @@ int NetAdhocPtp_Connect(int id, int timeout, int flag, bool allowForcedConnect) 
 					// Some games (ie. PSP2) might try to talk to it's self, not sure if they talked through WAN or LAN when using public Adhoc Server tho
 					sin.sin_port = htons(ptpsocket.pport + finalPortOffset);
 
+					// TODO: A PSP's connection to a peer that has joined but isn't in the peer list yet only comes
+					// up at the first retransmit (rexmt_int after the connect, and so on) after the peer is
+					// listed, without another PtpConnect call (pspautotests net/adhoc/pair/joinptp, in
+					// tests_next). Ours comes up at once. PDP holds its data back, see pdpSenderNotListedYet().
 					// Connect Socket to Peer
 					// NOTE: Based on what i read at stackoverflow, The First Non-blocking POSIX connect will always returns EAGAIN/EWOULDBLOCK because it returns without waiting for ACK/handshake, But GvG Next Plus is treating non-blocking PtpConnect just like blocking connect, May be on a real PSP the first non-blocking sceNetAdhocPtpConnect can be successfull?
 					int errorcode = 0;
@@ -4380,6 +4487,8 @@ static int sceNetAdhocPtpListen(MIPSState *mips, const char *srcmac, int sport, 
 		return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_INVALID_ADDR, "invalid address");
 	}
 	// A PSP takes a buffer size of 0 or -1 (pspautotests net/adhoc/ptp, edges); give the host one segment's worth.
+	// A size of 0 still means no send ever fits (pspautotests net/adhoc/pair/ptpsendlen).
+	const int requestedBufsize = bufsize;
 	if (bufsize <= 0) {
 		bufsize = PSP_ADHOC_PTP_MSS;
 	}
@@ -4413,7 +4522,11 @@ static int sceNetAdhocPtpListen(MIPSState *mips, const char *srcmac, int sport, 
 			// Valid Arguments
 			if (bufsize > 0 && rexmt_int >= 0 && rexmt_cnt >= 0 && backlog >= 0)
 			{
-				return Transport().PtpListen(saddr, sport, bufsize, rexmt_int, rexmt_cnt, backlog, isClient, flag);
+				int result = Transport().PtpListen(saddr, sport, bufsize, rexmt_int, rexmt_cnt, backlog, isClient, flag);
+				if (result > 0 && requestedBufsize == 0) {
+					adhocSockets[result - 1]->ptpNoSendBuffer = true;
+				}
+				return result;
 			}
 
 			// Invalid Arguments
@@ -4470,29 +4583,48 @@ static int sceNetAdhocPtpSend(MIPSState *mips, int id, u32 dataAddr, u32 dataSiz
 					//if (flag) timeout = 0; // JPCSP seems to always Send PTP as blocking, also a possibility to send to multiple destination?
 
 
+					// From here on *len says how much was sent, whatever the result: WOULD_BLOCK and
+					// TIMEOUT come with what went, DISCONNECTED with 0 (pspautotests
+					// net/adhoc/pair/ptpsendlen). Phantasy Star Portable 2 Infinity adds it to what it
+					// has sent on those, so it mustn't count what wasn't.
 					if (socket->flags & ADHOC_F_ALERTSEND) {
 						socket->alerted_flags |= ADHOC_F_ALERTSEND;
-
+						*len = 0;
 						return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_SOCKET_ALERTED, "socket alerted");
 					}
 
-					if (ptpsocket.state == ADHOC_PTP_STATE_ESTABLISHED && ptpSendMustWait(socket, *len)) {
-						if (flag) {
-							return hleLogVerbose(Log::sceNet, SCE_NET_ADHOC_ERROR_WOULD_BLOCK, "send buffer full");
-						}
+					const int total = *len;
+					int sent = 0;
+					int result = ptpQueueSend(id, socket, data, total, &sent);
+					if (result == SCE_NET_ADHOC_ERROR_WOULD_BLOCK && !flag) {
 						u64 threadSocketId = ((u64)__KernelGetCurThread()) << 32 | ptpsocket.id;
-						return WaitBlockingAdhocSocket(threadSocketId, PTP_SEND, id, (void *)data, len, timeout, nullptr, nullptr, "ptp send");
+						result = WaitBlockingAdhocSocket(threadSocketId, PTP_SEND, id, (void *)data, len, timeout, nullptr, nullptr, "ptp send");
+						auto request = adhocSocketRequests.find(threadSocketId);
+						if (request != adhocSocketRequests.end()) {
+							request->second.sent = sent;
+							return result;
+						}
 					}
-					return Transport().PtpSend(id, data, len, timeout, flag);
+					*len = result == 0 ? total : sent;
+					if (result == SCE_NET_ADHOC_ERROR_WOULD_BLOCK) {
+						return hleLogVerbose(Log::sceNet, result, "send buffer full, queued %d of %d", sent, total);
+					}
+					if (result != 0) {
+						return hleLogError(Log::sceNet, result, "queued %d of %d", sent, total);
+					}
+					return hleLogDebug(Log::sceNet, 0, "queued %d", total);
 				}
 
 				// Invalid Arguments
 				return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_INVALID_ARG, "invalid arg");
 			}
 
-			// A connection whose peer has gone stays DISCONNECTED (pspautotests net/adhoc/ptp).
-			if (ptpsocket.state == ADHOC_PTP_STATE_CLOSED && socket->attemptCount > 0)
+			// A connection whose peer has gone stays DISCONNECTED (pspautotests net/adhoc/ptp), and
+			// sent nothing (pspautotests net/adhoc/pair/ptpsendlen).
+			if (ptpsocket.state == ADHOC_PTP_STATE_CLOSED && socket->attemptCount > 0) {
+				*len = 0;
 				return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_DISCONNECTED, "disconnected");
+			}
 
 			// Not Connected
 			return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_NOT_CONNECTED, "not connected");

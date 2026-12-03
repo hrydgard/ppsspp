@@ -8,6 +8,7 @@
 #include "Common/File/DirListing.h"
 #include "Common/System/System.h"
 #include "Common/Log.h"
+#include "Common/Log/LogManager.h"
 #include "Common/TimeUtil.h"
 #include "Common/StringUtils.h"
 #include "Common/Data/Text/I18n.h"
@@ -280,8 +281,20 @@ bool SwitchMemstickFolderTo(Path newMemstickFolder) {
 		return false;
 	}
 
+	// The NAND (flash0, the firmware) is in the memory stick, unless --nand put it elsewhere. Startup sets it
+	// once, so without this a first run that picks the folder had flash0 at "/PSP/NAND" until restarted.
+	const bool nandInMemstick = g_Config.nandRootDirectory == GetSysDirectory(DIRECTORY_NAND);
+	// The same for the log file, unless --log put it elsewhere.
+	const bool logInMemstick = g_logManager.GetLogFilePath() == GetSysDirectory(DIRECTORY_DUMP) / "log.txt";
+
 	// Save so the settings, at least, are transferred.
 	g_Config.memStickDirectory = newMemstickFolder;
+	if (nandInMemstick) {
+		g_Config.nandRootDirectory = GetSysDirectory(DIRECTORY_NAND);
+	}
+	if (logInMemstick) {
+		g_logManager.SetFileLogPath(GetSysDirectory(DIRECTORY_DUMP) / "log.txt");
+	}
 	g_Config.SetSearchPath(GetSysDirectory(DIRECTORY_SYSTEM));
 	g_Config.UpdateIniLocation();
 	return true;

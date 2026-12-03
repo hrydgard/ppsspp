@@ -266,12 +266,15 @@ void DriverManagerScreen::OnCustomDriverUninstall(UI::EventParams &e) {
 	if (e.s.empty()) {
 		return;
 	}
-	INFO_LOG(Log::G3D, "Uninstalling driver: %s", e.s.c_str());
+	auto di = GetI18NCategory(I18NCat::DIALOG);
+	UI::ConfirmAction(screenManager(), di->T("Delete"), [this, name = e.s] {
+		INFO_LOG(Log::G3D, "Uninstalling driver: %s", name.c_str());
 
-	Path folder = GetDriverPath() / e.s;
-	File::DeleteDirRecursively(folder);
+		Path folder = GetDriverPath() / name;
+		File::DeleteDirRecursively(folder);
 
-	RecreateViews();
+		RecreateViews();
+	});
 }
 
 void DriverManagerScreen::OnCustomDriverInstall(UI::EventParams &e) {
@@ -291,7 +294,7 @@ void DriverManagerScreen::OnCustomDriverInstall(UI::EventParams &e) {
 
 		std::unique_ptr<ZipFileReader> zipFileReader = std::unique_ptr<ZipFileReader>(ZipFileReader::Create(zipPath, "", true));
 		if (!zipFileReader) {
-			g_OSD.Show(OSDType::MESSAGE_ERROR, gr->T("The chosen ZIP file doesn't contain a valid driver", "couldn't open zip"));
+			g_OSD.Show(OSDType::MESSAGE_ERROR, gr->T("The chosen ZIP file doesn't contain a valid driver"), "couldn't open zip");
 			ERROR_LOG(Log::System, "Failed to open file '%s' as zip", zipPath.c_str());
 			return;
 		}

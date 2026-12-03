@@ -16,15 +16,19 @@ LoadStateConfirmScreen::LoadStateConfirmScreen(std::string_view saveStatePrefix,
 void LoadStateConfirmScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	using namespace UI;
 	auto di = GetI18NCategory(I18NCat::DIALOG);
+	// Scrolls when the window is too short, so the buttons below stay on screen.
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	LinearLayout *content = scroll->Add(new LinearLayout(ORIENT_VERTICAL));
+	content->SetSpacing(12.0f);
 	// 480:272 PSP ratio; at default popup width 550, effective area ~510 → height ~289
-	parent->Add(new AsyncImageFileView(screenshotFilename_, IS_KEEP_ASPECT,
+	content->Add(new AsyncImageFileView(screenshotFilename_, IS_KEEP_ASPECT,
 		new LinearLayoutParams(FILL_PARENT, 289.0f)));
 	std::string dateStr = SaveState::GetSlotDateAsString(saveStatePrefix_, slot_);
 	if (!dateStr.empty()) {
-		parent->Add(new TextView(dateStr, ALIGN_HCENTER, false,
+		content->Add(new TextView(dateStr, ALIGN_HCENTER, false,
 			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(0, 4))));
 	}
-	parent->Add(new TextView(di->T("ConfirmLoadState"), ALIGN_HCENTER | FLAG_WRAP_TEXT, false,
+	content->Add(new TextView(di->T("ConfirmLoadState"), ALIGN_HCENTER | FLAG_WRAP_TEXT, false,
 		new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(0, 8))));
 }
 

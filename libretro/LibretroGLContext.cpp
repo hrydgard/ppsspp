@@ -5,6 +5,9 @@
 #include "Core/System.h"
 #include "Common/GPU/OpenGL/GLFeatures.h"
 
+#if PPSSPP_PLATFORM(SWITCH)
+#include "Common/GPU/OpenGL/GLCommon.h"
+#endif
 #include "libretro/LibretroGLContext.h"
 
 bool LibretroGLContext::InitAPI(void *wnd, std::string *deviceName, std::string *error_message) {
@@ -16,8 +19,18 @@ bool LibretroGLContext::InitAPI(void *wnd, std::string *deviceName, std::string 
 }
 
 void LibretroGLContext::CreateDrawContext() {
-
-#ifndef USING_GLES2
+#if PPSSPP_PLATFORM(SWITCH)
+    // No glew here - entry points come from eglGetProcAddress through glsym.
+    if (!glewInitDone) {
+#ifdef __SWITCH2__
+        // A dynamic core: EGL is the frontend's
+        ResolveSwitchGLSymbols((GLSwitchProc (*)(const char *))hw_render_.get_proc_address);
+#else
+        ResolveSwitchGLSymbols(&eglGetProcAddress);
+#endif
+        glewInitDone = true;
+    }
+#elif !defined(USING_GLES2)
     // Some core profile drivers elide certain extensions from GL_EXTENSIONS/etc.
     // glewExperimental allows us to force GLEW to search for the pointers anyway.
     if (gl_extensions.IsCoreContext)

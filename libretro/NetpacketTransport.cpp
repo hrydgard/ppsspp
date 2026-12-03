@@ -49,7 +49,6 @@ public:
 	int PtpSendNow(int id, const char *data, int len) override;
 	int PtpRecv(int id, void *buf, int *len, int timeout, int flag) override;
 	int PtpAccept(int id, SceNetEtherAddr *addr, uint16_t *port, int timeout, int flag) override;
-	int DoBlockingPtpSend(AdhocSocketRequest &req, s64 &result) override;
 	int DoBlockingPtpRecv(AdhocSocketRequest &req, s64 &result) override;
 	int DoBlockingPtpAccept(AdhocSocketRequest &req, s64 &result) override;
 	int PtpConnect(int id, const sockaddr_in &sin, int *error) override;
@@ -294,6 +293,7 @@ int NetpacketTransport::AcceptNow(int id, SceNetEtherAddr *mac, uint16_t *port) 
 	auto sock = adhocSockets[accepted - 1];
 	sock->retry_interval = listener->retry_interval;
 	sock->retry_count = listener->retry_count;
+	sock->ptpNoSendBuffer = listener->ptpNoSendBuffer;
 	sock->attemptCount = 1;
 	sock->data.ptp.paddr = pending.mac;
 	sock->data.ptp.pport = pending.port;
@@ -457,14 +457,6 @@ int NetpacketTransport::Retry(AdhocSocketRequest &req, int value, s64 &result) {
 	}
 	result = value;
 	return 0;
-}
-
-int NetpacketTransport::DoBlockingPtpSend(AdhocSocketRequest &req, s64 &result) {
-	int value = SendNow(req.id, (const char *)req.buffer, req.length);
-	if (value == 0 && adhocSockets[req.id - 1]->data.ptp.state == ADHOC_PTP_STATE_SYN_SENT) {
-		ptpSetEstablished(adhocSockets[req.id - 1]);
-	}
-	return Retry(req, value, result);
 }
 
 int NetpacketTransport::DoBlockingPtpRecv(AdhocSocketRequest &req, s64 &result) {

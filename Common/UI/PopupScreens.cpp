@@ -61,8 +61,8 @@ bool PopupScreen::touch(const TouchInput &touch) {
 
 	// Extra bounds to avoid closing the dialog while trying to aim for something
 	// near the edge. Now that we only close on actual down-events, we can shrink
-	// this border a bit.
-	if (!box_->GetBounds().Expand(30.0f, 30.0f).Contains(touch.x, touch.y)) {
+	// this border a bit. It's smaller vertically, to stay well inside RootMargins().
+	if (!box_->GetBounds().Expand(30.0f, 16.0f).Contains(touch.x, touch.y)) {
 		TriggerFinish(DR_CANCEL);
 	}
 
@@ -246,10 +246,15 @@ void MessagePopupScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	using namespace UI;
 	UIContext &dc = *screenManager()->getUIContext();
 
+	// Scrolls when the message is taller than the screen, so the buttons below stay on it.
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	LinearLayout *content = scroll->Add(new LinearLayout(ORIENT_VERTICAL));
+	content->SetSpacing(12.0f);
+
 	std::vector<std::string_view> messageLines;
 	SplitString(message_, '\n', messageLines);
 	for (auto lineOfText : messageLines) {
-		parent->Add(new UI::TextView(lineOfText, ALIGN_LEFT | ALIGN_VCENTER | FLAG_WRAP_TEXT, false));
+		content->Add(new UI::TextView(lineOfText, ALIGN_LEFT | ALIGN_VCENTER | FLAG_WRAP_TEXT, false));
 	}
 }
 
@@ -259,13 +264,23 @@ void MessagePopupScreen::OnCompleted(DialogResult result) {
 	}
 }
 
+void ConfirmAction(ScreenManager *screenManager, std::string_view actionName, std::function<void()> onConfirm) {
+	auto di = GetI18NCategory(I18NCat::DIALOG);
+	std::string_view question = di->T("ConfirmAction", "Are you sure you want to do this?\nYou can't undo it.");
+	screenManager->push(new MessagePopupScreen(actionName, question, actionName, di->T("Cancel"), [onConfirm](bool confirmed) {
+		if (confirmed) {
+			onConfirm();
+		}
+	}));
+}
+
 ListPopupScreen::~ListPopupScreen() {}
 
 void ListPopupScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	using namespace UI;
 
-	listView_ = parent->Add(new ListView(&adaptor_, hidden_, icons_)); //, new LinearLayoutParams(1.0)));
-	listView_->SetMaxHeight(screenManager()->getUIContext()->GetBounds().h - 140);
+	// The weight makes the list take what's left of the popup after the header and buttons, and scroll.
+	listView_ = parent->Add(new ListView(&adaptor_, hidden_, icons_, new LinearLayoutParams(1.0f)));
 	listView_->SetShadows(false);
 	const UIContext &dc = *screenManager()->getUIContext();
 	const Drawable &popupBg = dc.GetTheme().popupStyle.background;
@@ -346,11 +361,21 @@ PopupCallbackScreen::PopupCallbackScreen(std::function<void(UI::ViewGroup *)> cr
 	}
 }
 
+// Menu items can be nested in groups (like ChoiceGroup).
+static void SetAutoResultRecursive(ViewGroup *group, DialogResult result) {
+	for (int i = 0; i < group->GetNumSubviews(); i++) {
+		View *view = group->GetViewByIndex(i);
+		if (view->IsViewGroup()) {
+			SetAutoResultRecursive(static_cast<ViewGroup *>(view), result);
+		} else {
+			view->SetAutoResult(result);
+		}
+	}
+}
+
 void PopupCallbackScreen::CreatePopupContents(ViewGroup *parent) {
 	createViews_(parent);
-	for (int i = 0; i < parent->GetNumSubviews(); i++) {
-		parent->GetViewByIndex(i)->SetAutoResult(DialogResult::DR_OK);
-	}
+	SetAutoResultRecursive(parent, DialogResult::DR_OK);
 	AlignPopup(parent);
 }
 
@@ -381,6 +406,7 @@ void PopupMultiChoice::HandleClick(UI::EventParams &e) {
 		preOpenCallback_(this);
 		callbackExecuted_ = true;
 	}
+	RefreshChoices();
 
 	restoreFocus_ = HasFocus();
 
@@ -600,11 +626,21 @@ std::string PopupSliderChoiceFloat::ValueText(bool *shadow) const {
 	return temp;
 }
 
-void SliderPopupScreen::OnDecrease(EventParams &params) {
-	if (sliderValue_ > minValue_ && sliderValue_ < maxValue_) {
-		sliderValue_ = step_ * floor((sliderValue_ / step_) + 0.5f);
+// The nearest multiple of step below (dir < 0) or above value. The slider itself moves in
+// steps of one, so the value is often between two.
+static int NextStep(int value, int step, int dir) {
+	if (step <= 1) {
+		return value + dir;
 	}
-	sliderValue_ -= step_;
+	const int below = (int)floor((double)value / step) * step;
+	if (dir < 0) {
+		return below == value ? value - step : below;
+	}
+	return below + step;
+}
+
+void SliderPopupScreen::OnDecrease(EventParams &params) {
+	sliderValue_ = NextStep(sliderValue_, step_, -1);
 	slider_->Clamp();
 	changing_ = true;
 	UpdateTextBox();
@@ -613,10 +649,7 @@ void SliderPopupScreen::OnDecrease(EventParams &params) {
 }
 
 void SliderPopupScreen::OnIncrease(EventParams &params) {
-	if (sliderValue_ > minValue_ && sliderValue_ < maxValue_) {
-		sliderValue_ = step_ * floor((sliderValue_ / step_) + 0.5f);
-	}
-	sliderValue_ += step_;
+	sliderValue_ = NextStep(sliderValue_, step_, 1);
 	slider_->Clamp();
 	changing_ = true;
 	UpdateTextBox();
@@ -815,6 +848,12 @@ void SliderPopupScreen::OnCompleted(DialogResult result) {
 		e.v = nullptr;
 		e.a = *value_;
 		OnChange.Trigger(e);
+	} else if (*value_ != originalValue_) {
+		*value_ = originalValue_;
+		EventParams e{};
+		e.v = nullptr;
+		e.a = *value_;
+		OnChange.Trigger(e);
 	}
 }
 
@@ -921,7 +960,7 @@ ViewGroup *CreateSoftKeyboard(TextEdit *edit, SoftKeyboardState *state) {
 		{"QWERTYUIOP", "U"},
 		{"ASDFGHJKL", "U"},
 		{"ZXCVBNM,.", "U"},
-		{"@#$_&()/-+_", "S"},
+		{"@#$_&()/-+%", "S"},
 		{"*\"':;!?[]", "S"},
 		{"={}~<>|", "S"},
 		{"", "A"},
@@ -983,7 +1022,7 @@ ViewGroup *CreateSoftKeyboard(TextEdit *edit, SoftKeyboardState *state) {
 			});
 
 			row->Add(new Button("Space", new LinearLayoutParams(200.0f, 50.0f)))->OnClick.Add([edit](EventParams &) {
-				edit->SetText(edit->GetText() + " ");
+				edit->InsertAtCaret(" ");
 			});
 			row->Add(new Button("", ImageID("I_ARROW_LEFT"), new LinearLayoutParams(60.0f, 50.0f)))->OnClick.Add([edit](EventParams &) {
 				edit->MoveLeft();
@@ -1046,10 +1085,10 @@ void TextEditPopupScreen::OnCompleted(DialogResult result) {
 
 void AbstractChoiceWithValueDisplay::GetContentDimensionsBySpec(const UIContext &dc, MeasureSpec horiz, MeasureSpec vert, float &w, float &h) const {
 	bool shadow;
-	const std::string valueText = ValueText(&shadow);
+	const std::string valueText = DisplayedValueText(&shadow);
 	int paddingX = 12;
-	// Assume we want at least 20% of the size for the label, at a minimum.
-	float availWidth = (horiz.size - paddingX * 2) * (text_.empty() ? 1.0f : 0.8f);
+	// Assume we want at least 20% of the size for the label, at a minimum. Same as in Draw.
+	float availWidth = (horiz.size - paddingX * 2) * (ShowsTitle() ? 0.8f : 1.0f);
 	if (availWidth < 0) {
 		availWidth = 65535.0f;
 	}
@@ -1057,12 +1096,15 @@ void AbstractChoiceWithValueDisplay::GetContentDimensionsBySpec(const UIContext 
 
 	float valueW, valueH;
 	dc.MeasureTextRect(dc.GetTheme().uiFont, scale, scale, valueText, availWidth, &valueW, &valueH, ALIGN_RIGHT | ALIGN_VCENTER | FLAG_WRAP_TEXT);
-	valueW += paddingX;
 
-	// Give the choice itself less space to grow in, so it shrinks if needed.
-	// MeasureSpec horizLabel = horiz;
-	// horizLabel.size -= valueW;
-	Choice::GetContentDimensionsBySpec(dc, horiz, vert, w, h);
+	// Leave the label the room Draw will, rather than going by textPadding_, which only Draw sets and so
+	// is stale (or still zero) for a choice that hasn't been drawn at this width yet, like one scrolled out of view.
+	Padding textPadding = textPadding_;
+	if (ShowsTitle()) {
+		textPadding.right = valueW + paddingX;
+	}
+	valueW += paddingX;
+	MeasureWithTextPadding(dc, horiz, textPadding, w, h);
 
 	w += valueW;
 	// Fill out anyway if there's space.
@@ -1086,12 +1128,7 @@ void AbstractChoiceWithValueDisplay::Draw(UIContext &dc) {
 	int paddingX = 12;
 
 	bool shadow;
-	std::string valueText = ValueText(&shadow);
-
-	if (passwordMasking_) {
-		// Replace all characters with stars.
-		memset(&valueText[0], '*', valueText.size());
-	}
+	const std::string valueText = DisplayedValueText(&shadow);
 
 	// If there is a label, assume we want at least 20% of the size for it, at a minimum.
 	u32 color = style.fgColor;
@@ -1099,7 +1136,7 @@ void AbstractChoiceWithValueDisplay::Draw(UIContext &dc) {
 		color = alphaMul(color, 0.4f);
 	}
 
-	if (!text_.empty() && !hideTitle_) {
+	if (ShowsTitle()) {
 		float availWidth = (bounds_.w - paddingX * 2) * 0.8f;
 		float scale = CalculateValueScale(dc, valueText, availWidth);
 
@@ -1127,11 +1164,22 @@ void AbstractChoiceWithValueDisplay::Draw(UIContext &dc) {
 			return;
 		}
 
-		float scale = CalculateValueScale(dc, valueText, bounds.w);
+		// Scaled for the width it's drawn in, as measured.
+		const Bounds valueBounds = bounds.Expand(-paddingX, 0.0f);
+		float scale = CalculateValueScale(dc, valueText, valueBounds.w);
 		dc.SetFontScale(scale, scale);
-		dc.DrawTextRect(dc.GetTheme().uiFont, valueText, bounds.Expand(-paddingX, 0.0f), color, ALIGN_LEFT | ALIGN_VCENTER | FLAG_WRAP_TEXT);
+		dc.DrawTextRect(dc.GetTheme().uiFont, valueText, valueBounds, color, ALIGN_LEFT | ALIGN_VCENTER | FLAG_WRAP_TEXT);
 		dc.SetFontScale(1.0f, 1.0f);
 	}
+}
+
+std::string AbstractChoiceWithValueDisplay::DisplayedValueText(bool *shadow) const {
+	std::string valueText = ValueText(shadow);
+	if (passwordMasking_) {
+		// Replace all characters with stars.
+		memset(&valueText[0], '*', valueText.size());
+	}
+	return valueText;
 }
 
 float AbstractChoiceWithValueDisplay::CalculateValueScale(const UIContext &dc, std::string_view valueText, float availWidth) const {

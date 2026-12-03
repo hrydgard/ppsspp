@@ -28,6 +28,7 @@
 #endif
 #endif
 
+#include <climits>
 #include <mutex>
 
 #include "ext/lua/lapi.h"
@@ -57,6 +58,7 @@
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/Plugins.h"
 #include "Core/HLE/ReplaceTables.h"
+#include "Core/HLE/sceDisplay.h"
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceUtility.h"
 #include "Core/HW/Display.h"
@@ -119,8 +121,14 @@ static std::atomic<BootState> g_bootState = BootState::Off;
 static std::atomic<bool> g_loaderDone = false;
 static bool g_loaderFailed = false;
 
+static std::atomic<int> g_bootCount = 0;
+
 BootState PSP_GetBootState() {
 	return g_bootState;
+}
+
+int PSP_GetBootCount() {
+	return g_bootCount;
 }
 
 FileLoader *PSP_LoadedFile() {
@@ -494,6 +502,16 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 		}
 		break;
 	case IdentifiedFileType::PSP_PS1_PBP:
+		if (!Memory::CanCreateMESpace()) {
+			// The firmware's PS1 emulator plays its sound on the ME, which 32-bit's masked memory has no room for.
+			auto er = GetI18NCategory(I18NCat::ERRORS);
+#if PPSSPP_PLATFORM(UWP)
+			*errorString = er->T("PS1NotSupportedXbox", "PS1 games can't run on Xbox yet.");
+#else
+			*errorString = er->T("PS1NotSupported32Bit", "PS1 games need a 64-bit version of PPSSPP, and this one is 32-bit.");
+#endif
+			return false;
+		}
 		// Title and disc ID; the PS1 image itself is read by the firmware's POPS manager.
 		LoadParamSFOFromPBP(fileLoader);
 		break;
@@ -708,10 +726,12 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	}
 
 	if (g_CoreParameter.updateRecent) {
-		g_recentFiles.Add(g_CoreParameter.fileToStart.ToString());
-		// A UMD Video disc picked from the game list boots the XMB (which Add skips) to play it.
+		// A UMD Video disc, however it was picked, boots the XMB with it in the drive to play it. That's
+		// the disc being played, so only the disc goes in Recents, not the XMB as well.
 		if (!g_CoreParameter.mountIso.empty() && g_CoreParameter.umdAutoboot.has_value()) {
 			g_recentFiles.Add(g_CoreParameter.mountIso.ToString());
+		} else {
+			g_recentFiles.Add(g_CoreParameter.fileToStart.ToString());
 		}
 	}
 
@@ -970,6 +990,10 @@ BootState PSP_InitUpdate(std::string *error_string) {
 		return BootState::Booting;
 	}
 
+	// The loader has already run some guest code, and the time since isn't emulation falling behind.
+	__DisplayRestartLagSyncClock();
+
+	g_bootCount++;
 	g_bootState = BootState::Complete;
 	Core_NotifyLifecycle(CoreLifecycle::START_COMPLETE);
 	return BootState::Complete;
@@ -1070,6 +1094,10 @@ void PSP_Shutdown(bool success) {
 	currentMIPS = nullptr;
 
 	if (g_Config.IsGameSpecific()) {
+		// Unloading reads every setting back from the main ini, so save what changed while the game
+		// ran first. The XMB's settings are config settings, changed by the XMB without a save, and
+		// without a game config they stay in memory until the next save.
+		g_Config.Save("PSP_Shutdown");
 		g_Config.UnloadGameConfig();
 	}
 

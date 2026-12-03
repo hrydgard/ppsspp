@@ -114,6 +114,7 @@ static const ImageMeta g_uiImageIDs[] = {
 	{"I_E", true},
 	{"I_F", true},
 	{"I_FOLDER_OPEN", false},
+	{"I_MOVE_TO_FOLDER", false},
 	{"I_WARNING", false},
 	{"I_TRASHCAN", false},
 	{"I_PLUS", false},
@@ -300,7 +301,7 @@ static bool RasterizeSVG(std::string_view filename, float dpiScale, int maxTextu
 		float scale = dpiScale;
 		int maxSide = (int)(std::max(image->width, image->height) * scale);
 		if (maxTextureSize > 0 && maxSide > maxTextureSize) {
-			float newScale = (float)maxTextureSize / (float)maxSide;
+			float newScale = (float)maxTextureSize / std::max(image->width, image->height);
 			INFO_LOG(Log::G3D, "Reducing SVG scale from %0.2f to %0.2f to fit in max texture size", scale, newScale);
 			scale = newScale;
 		}

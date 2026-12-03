@@ -66,8 +66,8 @@ private:
 
 class GameImageView : public UI::InertView {
 public:
-	GameImageView(const Path &gamePath, GameInfoFlags image, float scale, UI::LayoutParams *layoutParams = 0)
-		: InertView(layoutParams), image_(image), gamePath_(gamePath), scale_(scale) {
+	GameImageView(const Path &gamePath, GameInfoFlags image, UI::LayoutParams *layoutParams = 0)
+		: InertView(layoutParams), image_(image), gamePath_(gamePath) {
 	}
 
 	void GetContentDimensions(const UIContext &dc, float &w, float &h) const override;
@@ -79,7 +79,6 @@ private:
 
 	Path gamePath_;
 	GameInfoFlags image_;
-	float scale_ = 1.0f;
 };
 
 class GameInfoBGView : public UI::InertView {
@@ -152,11 +151,18 @@ public:
 	~PMFVideoTexture();
 
 	bool IsValid() const { return player_ != nullptr; }
+	// Whether the PMF has sound muxed in. Then the game list plays it, and the video follows it
+	// (see BackgroundAudio::PreviewVideoTime).
+	bool HasAudio() const { return hasAudio_; }
+	// Played through once (Update then loops).
+	bool ReachedEnd() const;
 	int Width() const { return width_; }
 	int Height() const { return height_; }
 
 	// Returns the frame to show at the given time, or nullptr if none is decoded yet.
 	Draw::Texture *Update(Draw::DrawContext *draw, double timeSeconds);
+	// Draws the frame the last Update returned, stretched over bounds. Nothing if there's none.
+	void DrawFrame(UIContext &dc, const Bounds &bounds);
 	void DeviceLost();
 
 private:
@@ -164,6 +170,7 @@ private:
 	std::vector<u8> frame_;
 	Draw::Texture *curFrame_ = nullptr;
 	PMFPlayer *player_ = nullptr;
+	bool hasAudio_ = false;
 	int width_ = 0;
 	int height_ = 0;
 };

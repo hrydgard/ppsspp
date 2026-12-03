@@ -204,13 +204,6 @@ int MetaFileSystem::MapFilePath(std::string_view _inpath, std::string *outpath, 
 		}
 	}
 
-	// Special handling: host0:command.txt (as seen in Super Monkey Ball Adventures, for example)
-	// appears to mean the current directory on the UMD.
-	// Actually, not sure if this is still needed. It doesn't make a whole lot of sense.
-	if (startsWithNoCase(inpath.c_str(), "host0:") && !host0Mapped_) {
-		inpath = "umd0:" + inpath.substr(strlen("host0:"));
-	}
-
 	const std::string *currentDirectory = &startingDirectory;
 
 	// Hm, does this make sense? Doesn't each drive has its own currentDir per thread, or maybe not?
@@ -295,10 +288,6 @@ void MetaFileSystem::Mount(std::string_view prefix, std::shared_ptr<IFileSystem>
 		}
 	}
 
-	if (equalsNoCase(prefix, "host0:")) {
-		host0Mapped_ = true;
-	}
-
 	// Prefix not yet mounted, do so.
 	MountPoint x;
 	x.prefix = prefix;
@@ -311,14 +300,10 @@ void MetaFileSystem::Mount(std::string_view prefix, std::shared_ptr<IFileSystem>
 void MetaFileSystem::UnmountAll() {
 	fileSystems.clear();
 	currentDir.clear();
-	host0Mapped_ = false;
 }
 
 void MetaFileSystem::Unmount(std::string_view prefix) {
 	std::lock_guard<std::recursive_mutex> guard(lock);
-	if (equalsNoCase(prefix, "host0:")) {
-		host0Mapped_ = false;
-	}
 	for (auto iter = fileSystems.begin(); iter != fileSystems.end(); iter++) {
 		if (iter->prefix == prefix) {
 			fileSystems.erase(iter);
@@ -329,8 +314,15 @@ void MetaFileSystem::Unmount(std::string_view prefix) {
 
 IFileSystem *MetaFileSystem::GetSystemFromFilename(std::string_view filename) {
 	size_t prefixPos = filename.find(':');
-	if (prefixPos == filename.npos)
-		return 0;
+	if (prefixPos == filename.npos) {
+		// Relative to the current directory, which names the device.
+		std::string path;
+		IFileSystem *system = nullptr;
+		if (MapFilePath(filename, &path, &system) == 0) {
+			return system;
+		}
+		return nullptr;
+	}
 	return GetSystem(filename.substr(0, prefixPos + 1));
 }
 
@@ -621,7 +613,7 @@ size_t MetaFileSystem::WriteFile(u32 handle, const u8 *pointer, s64 size, int &u
 		return 0;
 }
 
-size_t MetaFileSystem::SeekFile(u32 handle, s32 position, FileMove type)
+size_t MetaFileSystem::SeekFile(u32 handle, s64 position, FileMove type)
 {
 	std::lock_guard<std::recursive_mutex> guard(lock);
 	IFileSystem *sys = GetHandleOwner(handle);
@@ -761,10 +753,12 @@ void MetaFileSystem::DoStatePositionalMounts(PointerWrap &p) {
 	// sections for mounts that didn't exist yet, and we have to leave out exactly those to stay
 	// lined up. We only know how many are missing (n), not which, hence the list below.
 	//
-	// Mounts added before version 2, newest first: a state missing k mounts is missing the k most
-	// recently added ones. Mounts added since don't go here (version 2 states name their mounts),
-	// but old states still rely on the existing mounts keeping their relative order.
-	static const char * const mountsAddedOverTime[] = { "flash1:", "pfat0:" };
+	// Mounts added over time, newest first: a state missing k mounts is missing the k most recently
+	// added ones. A mount added since version 2 goes at the front too. Version 2 states name their
+	// mounts, but no version 1 state has it, and without an entry here it reads the section of the
+	// mount after it (msoem0: took flash0:'s, and the open files on flash0: were lost).
+	// Old states also rely on the existing mounts keeping their relative order.
+	static const char * const mountsAddedOverTime[] = { "msoem0:", "flash1:", "pfat0:" };
 
 	const size_t missing = n < (u32)fileSystems.size() ? fileSystems.size() - n : 0;
 	if (n > (u32)fileSystems.size() || missing > ARRAY_SIZE(mountsAddedOverTime)) {

@@ -339,6 +339,7 @@ typedef struct AdhocSocket {
 	u64 ptpLastSendAt; // the last PTP send
 	u64 ptpDeliveredAt; // when everything sent so far is in the peer's buffer, which is what PtpFlush waits for
 	u32 ptpUndelivered; // bytes sent that aren't there yet, until ptpDeliveredAt
+	bool ptpNoSendBuffer; // opened with a buffer size of 0, so no send fits (buffer_size is the host's then)
 	u64 ptpSendAfterPeerLeftAt; // the first PTP send after the peer left the group, which it never acknowledges
 	bool ptpRefused; // a connect was refused, and every later one is too
 	u64 ptpConnectToNobodySince; // the first connect to a MAC that isn't in the group

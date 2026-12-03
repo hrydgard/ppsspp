@@ -1,3 +1,6 @@
+#ifdef __SWITCH2__
+#include "Common/CodeBlock.h"
+#endif
 #include "ppsspp_config.h"
 #include "libretro/LibretroVR.h"
 #include "libretro/LibretroNetpacket.h"
@@ -1631,6 +1634,11 @@ bool retro_load_game(const struct retro_game_info *game) {
    // set cpuCore from libretro setting variable
    coreParam.cpuCore         =  (CPUCore)g_Config.iCpuCore;
    coreParam.bUseVertexDecoderJit = System_GetPropertyBool(SYSPROP_CAN_JIT);
+#if PPSSPP_PLATFORM(SWITCH)
+   // Only use the vertex decoder JIT together with the CPU JIT.
+   if (coreParam.cpuCore != CPUCore::JIT)
+      coreParam.bUseVertexDecoderJit = false;
+#endif
 
    g_pendingBoot = true;
 
@@ -2130,6 +2138,8 @@ bool System_GetPropertyBool(SystemProperty prop) {
 #if PPSSPP_PLATFORM(IOS)
       bool can_jit;
       return (environ_cb(RETRO_ENVIRONMENT_GET_JIT_CAPABLE, &can_jit) && can_jit);
+#elif defined(__SWITCH2__)
+      return Switch2JitAvailable();
 #else
       return true;
 #endif

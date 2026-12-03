@@ -204,12 +204,17 @@ private:
 
 		std::vector<std::string> recents = g_recentFiles.GetRecentFiles();
 
-		for (int index = lastIndex_ + 1; index != lastIndex_; ++index) {
-			if (index < 0 || index >= (int)recents.size()) {
-				if (lastIndex_ == -1)
-					break;
-				index = 0;
-			}
+		const int count = (int)recents.size();
+		if (count == 0) {
+			return;
+		}
+		// Look at each of the others once, starting after the last one shown. The list may
+		// have shrunk since, in which case we start over.
+		const bool lastValid = lastIndex_ >= 0 && lastIndex_ < count;
+		const int start = lastValid ? lastIndex_ + 1 : 0;
+		const int steps = lastValid ? count - 1 : count;
+		for (int i = 0; i < steps; i++) {
+			const int index = (start + i) % count;
 
 			std::shared_ptr<GameInfo> ginfo = GetInfo(dc, index);
 			if (ginfo && !ginfo->Ready(GameInfoFlags::PIC1)) {

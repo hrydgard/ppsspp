@@ -130,6 +130,10 @@ public:
 	int GetStack(int index, u32 stackPtr);
 	virtual bool GetMatrix24(GEMatrixType type, u32_le *result, u32 cmdbits);
 	virtual void ResetMatrices();
+	// Whether matrixVisible follows every matrix load. Only the software renderer's does; the others read
+	// gstate's matrices directly.
+	virtual bool TracksVisibleMatrices() const { return false; }
+	void CopyMatricesToVisible();
 	virtual void DoState(PointerWrap &p);
 	// Finishes drawing still queued for PSP memory (the software renderer can hold some past a stall).
 	virtual void FlushPendingDrawing() {}
@@ -169,6 +173,9 @@ public:
 	virtual bool PerformMemorySet(u32 dest, u8 v, int size);
 
 	virtual bool PerformReadbackToMemory(u32 dest, int size);
+	// Reads back the rows covering size bytes from the start of the framebuffer at dest, without waiting for the GPU:
+	// the data can be a frame or so old.
+	bool PerformDelayedReadbackToMemory(u32 dest, int size);
 	virtual bool PerformWriteColorFromMemory(u32 dest, int size);
 
 	// width is the stride. rectWidth, if set, is how many pixels of each row were written, which lets
@@ -245,7 +252,7 @@ public:
 		return videos_;
 	}
 
-	virtual void Flush();
+	void Flush();
 
 #ifdef USE_CRT_DBG
 #undef new

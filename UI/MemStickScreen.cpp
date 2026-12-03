@@ -500,9 +500,12 @@ ConfirmMemstickMoveScreen::ConfirmMemstickMoveScreen(const Path &newMemstickFold
 	}
 
 	newSpaceTask_ = Promise<SpaceResult *>::Spawn(&g_threadManager, [newMemstickFolder]() -> SpaceResult * {
-		int64_t freeSpaceNew;
+		// Stays negative if it can't be found out, which is shown as N/A.
+		int64_t freeSpaceNew = -1;
 		INFO_LOG(Log::System, "Computing free space in '%s'", newMemstickFolder.c_str());
-		free_disk_space(newMemstickFolder, freeSpaceNew);
+		if (!free_disk_space(newMemstickFolder, freeSpaceNew)) {
+			freeSpaceNew = -1;
+		}
 		return new SpaceResult{ freeSpaceNew };
 	}, TaskType::IO_BLOCKING, TaskPriority::HIGH);
 }
@@ -602,27 +605,31 @@ void ConfirmMemstickMoveScreen::CreateContentViews(UI::ViewGroup *parent) {
 	}
 
 	if (!error_.empty()) {
-		groups->Add(new NoticeView(NoticeLevel::ERROR, error_, ""));
+		groups->Add(new NoticeView(NoticeLevel::ERROR, error_, ""))->SetRoundCorners();
 	}
 
+	View *notice = nullptr;
 	switch (check_) {
 	case MemstickFolderCheck::INSIDE_CURRENT:
-		groups->Add(new NoticeView(NoticeLevel::ERROR, ms->T("The new folder is inside the previous one"), ""));
+		notice = groups->Add(new NoticeView(NoticeLevel::ERROR, ms->T("The new folder is inside the previous one"), ""));
 		break;
 	case MemstickFolderCheck::INSIDE_OTHER:
-		groups->Add(new NoticeView(NoticeLevel::ERROR, ms->T("InsideOtherMemstick", "This folder is inside the PSP folder of another memory stick. Choose that memory stick's folder instead."), ""));
+		notice = groups->Add(new NoticeView(NoticeLevel::ERROR, ms->T("InsideOtherMemstick", "This folder is inside the PSP folder of another memory stick. Choose that memory stick's folder instead."), ""));
 		break;
 	case MemstickFolderCheck::LOOKS_LIKE_PSP_FOLDER:
-		groups->Add(new NoticeView(NoticeLevel::ERROR, ms->T("LooksLikePSPFolder", "This looks like a PSP folder. Name it PSP if it isn't, and choose the folder that contains it instead."), ""));
+		notice = groups->Add(new NoticeView(NoticeLevel::ERROR, ms->T("LooksLikePSPFolder", "This looks like a PSP folder. Name it PSP if it isn't, and choose the folder that contains it instead."), ""));
 		break;
 	case MemstickFolderCheck::SAME_PSP_FOLDER:
-		groups->Add(new NoticeView(NoticeLevel::INFO, ms->T("SamePSPFolder", "Contains the same PSP folder as the current one. Nothing will be moved."), ""));
+		notice = groups->Add(new NoticeView(NoticeLevel::INFO, ms->T("SamePSPFolder", "Contains the same PSP folder as the current one. Nothing will be moved."), ""));
 		break;
 	case MemstickFolderCheck::CONTAINS_CURRENT:
-		groups->Add(new NoticeView(NoticeLevel::WARN, ms->T("ContainsCurrentMemstick", "The current folder is inside this one, so its data can't be moved here"), ""));
+		notice = groups->Add(new NoticeView(NoticeLevel::WARN, ms->T("ContainsCurrentMemstick", "The current folder is inside this one, so its data can't be moved here"), ""));
 		break;
 	case MemstickFolderCheck::OK:
 		break;
+	}
+	if (notice) {
+		notice->SetRoundCorners();
 	}
 
 	// Only while it can still be changed.
@@ -669,13 +676,11 @@ void ConfirmMemstickMoveScreen::CreateSettingsViews(UI::ViewGroup *parent, bool 
 	if (!canChooseMove && IsBlocked()) {
 		return;
 	}
-	ChoiceGroup *confirmGroup = groups->Add(new ChoiceGroup());
 	if (!IsBlocked()) {
-		confirmGroup->Add(new Choice(di->T("OK")))->OnClick.Handle(this, &ConfirmMemstickMoveScreen::OnConfirm);
+		groups->Add(new ChoiceGroup())->Add(new Choice(di->T("OK"), ImageID("I_CHECKMARK")))->OnClick.Handle(this, &ConfirmMemstickMoveScreen::OnConfirm);
 	}
-	ChoiceGroup *moveGroup = groups->Add(new ChoiceGroup());
 	if (canChooseMove) {
-		moveGroup->Add(new CheckBox(&moveData_, ms->T("Move Data")))->OnClick.Handle(this, &ConfirmMemstickMoveScreen::OnMoveDataClick);
+		groups->Add(new ChoiceGroup())->Add(new CheckBox(&moveData_, ms->T("Move Data")))->OnClick.Handle(this, &ConfirmMemstickMoveScreen::OnMoveDataClick);
 	}
 }
 
@@ -769,6 +774,7 @@ void ConfirmMemstickMoveScreen::update() {
 		if (result) {
 			freeSpace_ = result->bytesFree;
 			newFreeSpaceView_->SetRightText(FormatSpaceString(freeSpace_));
+			delete result;
 			delete newSpaceTask_;
 			newSpaceTask_ = nullptr;
 		}
@@ -839,18 +845,17 @@ void ConfirmMemstickMoveScreen::FinishFolderMove() {
 	// If the chosen folder already had a config, reload it! Otherwise keep the current settings, and
 	// write them there.
 	if (File::Exists(g_Config.IniFilename())) {
-		g_Config.Load();
+		ReloadConfigInPlace();
 	} else {
 		INFO_LOG(Log::System, "No config at '%s', keeping the current settings", g_Config.IniFilename().c_str());
 		g_Config.Save("MemstickPathChanged");
+		PostLoadConfig();
 	}
 
 	// If the current browser directory is the old memstick folder, drop it.
 	if (g_Config.currentDirectory == oldMemstickFolder) {
 		g_Config.currentDirectory = g_Config.defaultCurrentDirectory;
 	}
-
-	PostLoadConfig();
 
 	if (!initialSetup_) {
 		// We restart the app to get the new settings, once the user has seen that it worked.

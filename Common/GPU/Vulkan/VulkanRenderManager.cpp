@@ -323,14 +323,15 @@ VulkanRenderManager::VulkanRenderManager(VulkanContext *vulkan, bool useThread, 
 	useRenderThread_(useThread),
 	frameTimeHistory_(frameTimeHistory)
 {
-	inflightFramesAtStart_ = vulkan_->GetInflightFrames();
-
 	// For present timing experiments. Disabled for now.
 	measurePresentTime_ = false;
 
 	frameDataShared_.Init(vulkan, useThread, measurePresentTime_);
 
-	for (int i = 0; i < inflightFramesAtStart_; i++) {
+	// All of them, not just the current inflight frame count: that can go up later (on the next
+	// CreateBackbuffers after SetInflightFrames), and the VulkanContext keeps its count across render
+	// managers.
+	for (int i = 0; i < VulkanContext::MAX_INFLIGHT_FRAMES; i++) {
 		frameData_[i].Init(vulkan, i);
 	}
 
@@ -793,7 +794,7 @@ VulkanRenderManager::~VulkanRenderManager() {
 
 	VkDevice device = vulkan_->GetDevice();
 	frameDataShared_.Destroy(vulkan_);
-	for (int i = 0; i < inflightFramesAtStart_; i++) {
+	for (int i = 0; i < VulkanContext::MAX_INFLIGHT_FRAMES; i++) {
 		frameData_[i].Destroy(vulkan_);
 	}
 	queueRunner_.DestroyDeviceObjects();
@@ -1364,10 +1365,13 @@ void VulkanRenderManager::BindFramebufferAsRenderTarget(VKRFramebuffer *fb, VKRR
 		} else if (depthLoad == VKRRenderPassLoadAction::DONT_CARE) {
 			depthLoad = stencilLoad;
 		} else if (stencilLoad == VKRRenderPassLoadAction::CLEAR) {
-			depthLoad = stencilLoad;
+			// Depth is KEEP: keep both, and clear the stencil in the pass. Clearing both wiped the depth that the
+			// stencil upload (StencilFromAlpha) keeps, and Silent Hill: Shattered Memories' flashlight, an EQUAL
+			// redraw over it, then failed everywhere on Mali.
+			stencilLoad = depthLoad;
 			lateClearMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
 		} else if (depthLoad == VKRRenderPassLoadAction::CLEAR) {
-			stencilLoad = depthLoad;
+			depthLoad = stencilLoad;
 			lateClearMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
 		}
 	}
@@ -1431,7 +1435,7 @@ void VulkanRenderManager::BindFramebufferAsRenderTarget(VKRFramebuffer *fb, VKRR
 		}
 	}
 
-	if (colorLoad == VKRRenderPassLoadAction::CLEAR || depthLoad == VKRRenderPassLoadAction::CLEAR || stencilLoad == VKRRenderPassLoadAction::CLEAR) {
+	if (colorLoad == VKRRenderPassLoadAction::CLEAR || depthLoad == VKRRenderPassLoadAction::CLEAR || stencilLoad == VKRRenderPassLoadAction::CLEAR || lateClearMask != 0) {
 		curRenderArea_.SetRect(0, 0, curWidth_, curHeight_);
 	}
 

@@ -34,6 +34,7 @@ public:
 
 	void update() override;
 	bool key(const KeyInput &key) override;
+	void TriggerFinish(DialogResult result) override;
 
 	const char *tag() const override { return "InstallZip"; }
 
@@ -51,7 +52,6 @@ private:
 
 	UI::Choice *installChoice_ = nullptr;
 	UI::Choice *playChoice_ = nullptr;
-	UI::Choice *backChoice_ = nullptr;
 	NoticeView *doneView_ = nullptr;
 	NoticeView *overwriteWarning_ = nullptr;
 	SavedataView *existingSaveView_ = nullptr;

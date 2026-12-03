@@ -59,10 +59,31 @@ def run(args, name):
 		required = [["Accept: ok", "Received 20000 bytes, ok", "Burst of 50: received at least 40, in order"],
 			["Connect: 00000000", "Sent 20000 bytes", "Recv: 00000000, len 100, ok",
 			 "Recv after the host closed: 8041070c", "Connect to a closed port: 80410718"]]
-	else:
+	elif name == "gamemode":
 		common += ["2 members:", "Replica updates in 60 polls: 40 or more",
 			"Peer's counter only increases: yes, magic right, timestamps increase", "ExitGameMode: 00000000"]
 		required = [["CreateEnterGameMode: 00000000"], ["JoinEnterGameMode: 00000000"]]
+	else:
+		common += ["Non-blocking sends into a full buffer:", "Sends bigger than the buffer:",
+			"After the peer closes:", "Buffer size 0:", "Leave group: 00000000"]
+		# Netpacket has a larger receive window than the PSP. Check byte accounting
+		# and error lengths without requiring the same point of backpressure.
+		required = [["Send 3000: 00000000", "Close: 00000000"],
+			["Blocking 20000 while the host reads, 5 s: 00000000, len all of it",
+			 "Recv 1000: 00000000, len all of it", "Recv the rest: 00000000, len 2000",
+			 "Recv, nothing left, non-blocking: 8041070c, len all of it",
+			 "Recv, nothing left, 200 ms: 8041070c, len all of it",
+			 "Non-blocking send 1000: 8041070c, len 0",
+			 "Blocking send 1000, 200 ms: 8041070c, len 0",
+			 "Non-blocking 100: 80410709, len 0", "Blocking 100, 300 ms: 80410715, len 0"]]
+		stream = "Stream: ended with 80410715, pattern intact, matches what the sender counted"
+		if outputs[0].count(stream) != 3 or outputs[0].count("Accept: ok") != 4:
+			raise RuntimeError(f"{name}/host: stream accounting or accept failed; see {work}")
+		if outputs[1].count("Connect: 00000000") != 4:
+			raise RuntimeError(f"{name}/client: connection failed; see {work}")
+		zero = outputs[1].split("Buffer size 0:")[-1]
+		if "Non-blocking 4000: 80410709, len 0" not in zero:
+			raise RuntimeError(f"{name}/client: zero-buffer send failed; see {work}")
 	for role, output, extra in zip(("host", "client"), outputs, required):
 		missing = [text for text in common + extra if text not in output]
 		bad = re.search(r"\(sync \d+ timed out\)|data corrupt|bytes, corrupt|FAIL:", output)
@@ -76,7 +97,7 @@ if __name__ == "__main__":
 	parser.add_argument("core", type=Path)
 	parser.add_argument("--harness", type=Path, default=Path("build-netpacket-tests/NetpacketCoreSmoke"))
 	parser.add_argument("--work-dir", type=Path, default=Path("build-netpacket-tests/pair-results"))
-	parser.add_argument("--test", choices=("basic", "gamemode"), action="append")
+	parser.add_argument("--test", choices=("basic", "gamemode", "ptpsendlen"), action="append")
 	args = parser.parse_args()
-	for name in args.test or ["basic", "gamemode"]:
+	for name in args.test or ["basic", "gamemode", "ptpsendlen"]:
 		run(args, name)

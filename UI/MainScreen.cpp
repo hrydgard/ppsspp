@@ -258,9 +258,9 @@ void MainScreen::CreateRecentTab() {
 	tabRecentGames->OnHighlight.Handle(this, &MainScreen::OnGameHighlight);
 }
 
-GameBrowser *MainScreen::CreateBrowserTab(const Path &path, std::string_view title, std::string_view howToTitle, std::string_view howToUri, BrowseFlags browseFlags, int *viewMode, float *scrollPos) {
+GameBrowser *MainScreen::CreateBrowserTab(const Path &path, std::string_view title, std::string_view howToTitle, std::string_view howToUri, BrowseFlags browseFlags, int *viewMode, float *scrollPos, I18NCat titleCat) {
 	using namespace UI;
-	auto mm = GetI18NCategory(I18NCat::MAINMENU);
+	auto mm = GetI18NCategory(titleCat);
 
 	const bool portrait = GetDeviceOrientation() == DeviceOrientation::Portrait;
 
@@ -471,20 +471,26 @@ void MainScreen::CreateViews() {
 
 		if (g_Config.bRemoteTab && !g_Config.sLastRemoteISOServer.empty()) {
 			Path remotePath(FormatRemoteISOUrl(g_Config.sLastRemoteISOServer.c_str(), g_Config.iLastRemoteISOPort, RemoteSubdir().c_str()));
-			GameBrowser *remoteBrowser = CreateBrowserTab(remotePath, "Remote disc streaming", "Remote disc streaming", remoteGamesUri, BrowseFlags::NAVIGATE, &g_Config.iGameBrowserView4, &g_Config.fRemoteScrollPosition);
+			GameBrowser *remoteBrowser = CreateBrowserTab(remotePath, "Remote disc streaming", "Remote disc streaming", remoteGamesUri, BrowseFlags::NAVIGATE, &g_Config.iGameBrowserView4, &g_Config.fRemoteScrollPosition, I18NCat::REMOTEISO);
 			remoteBrowser->SetHomePath(remotePath);
 		}
 
 		if (g_lastMainScreenTab >= 0 && g_lastMainScreenHadRecent == showRecent) {
 			tabHolder_->SetCurrentTab(g_lastMainScreenTab, true);
-		} else if (g_recentFiles.HasAny()) {
-			tabHolder_->SetCurrentTab(std::clamp(g_Config.iDefaultTab, 0, g_Config.bRemoteTab ? 3 : 2), true);
-		} else if (g_Config.iMaxRecent > 0) {
-			tabHolder_->SetCurrentTab(1, true);	
+		} else {
+			// 0 is Recent, 1 is Games, 2 is Homebrew & Demos.
+			int defaultTab = std::clamp(g_Config.iDefaultTab, 0, 2);
+			if (defaultTab == 0 && (!showRecent || !g_recentFiles.HasAny())) {
+				// Nothing to show in Recent.
+				defaultTab = 1;
+			}
+			// Without the Recent tab, the others move down one.
+			tabHolder_->SetCurrentTab(showRecent ? defaultTab : defaultTab - 1, true);
 		}
 
 		if (backFromStore_ || showHomebrewTab) {
-			tabHolder_->SetCurrentTab(2, true);
+			// After Games, which is first if there's no Recent tab.
+			tabHolder_->SetCurrentTab(showRecent ? 2 : 1, true);
 			backFromStore_ = false;
 			showHomebrewTab = false;
 		}
@@ -674,6 +680,14 @@ bool MainScreen::key(const KeyInput &key) {
 	return true;
 }
 
+void MainScreen::RefreshGamesTab() {
+	// Games comes after Recent, when that's shown.
+	const size_t gamesTab = recentTabShown_ ? 1 : 0;
+	if (gamesTab < gameBrowsers_.size()) {
+		gameBrowsers_[gamesTab]->RequestRefresh();
+	}
+}
+
 void MainScreen::OnAllowStorage(UI::EventParams &e) {
 	System_AskForPermission(SYSTEM_PERMISSION_STORAGE);
 }
@@ -827,8 +841,10 @@ void MainScreen::OnGameHighlight(UI::EventParams &e) {
 			}
 		}
 		highlightedGamePath_.clear();
-		if ((focusFlags & FocusFlags::CAUSE_FOCUS_MOVE) || (focusFlags & FocusFlags::CAUSE_KB_FOCUS_DISABLED)) {
-			// Focus moved to another game, so we want to fade out so we can fade in the new one.
+		// Focus moved to another game or view, or the mouse or a touch took it (which focuses what was
+		// clicked before it turns keyboard focus off, so that's CAUSE_OTHER): fade the music out with
+		// the background. Not on a screen change, so it keeps playing on the game's details screen.
+		if (focusFlags & (FocusFlags::CAUSE_FOCUS_MOVE | FocusFlags::CAUSE_KB_FOCUS_DISABLED | FocusFlags::CAUSE_OTHER)) {
 			g_BackgroundAudio.SetGame(Path());
 		}
 		return;
@@ -867,21 +883,7 @@ void MainScreen::OnCredits(UI::EventParams &e) {
 }
 
 void LaunchBuyGold(ScreenManager *screenManager) {
-	if (System_GetPropertyBool(SYSPROP_USE_IAP)) {
-		screenManager->push(new IAPScreen(true));
-	} else if (System_GetPropertyBool(SYSPROP_USE_APP_STORE)) {
-#if PPSSPP_PLATFORM(ANDROID)
-		LaunchPlayStoreOrWebsiteGold();
-#else
-		screenManager->push(new IAPScreen(false));
-#endif
-	} else {
-#if PPSSPP_PLATFORM(IOS_APP_STORE)
-		System_LaunchUrl(LaunchUrlType::BROWSER_URL, "https://www.ppsspp.org/buygold_ios");
-#else
-		System_LaunchUrl(LaunchUrlType::BROWSER_URL, "https://www.ppsspp.org/buygold");
-#endif
-	}
+	screenManager->push(new IAPScreen(System_GetPropertyBool(SYSPROP_USE_IAP)));
 }
 
 void MainScreen::OnPPSSPPOrg(UI::EventParams &e) {
@@ -923,9 +925,7 @@ void MainScreen::dialogFinished(const Screen *dialog, DialogResult result) {
 		}
 	} else if (tag == "InstallZip") {
 		INFO_LOG(Log::System, "InstallZip finished, refreshing");
-		if (gameBrowsers_.size() >= 2) {
-			gameBrowsers_[1]->RequestRefresh();
-		}
+		RefreshGamesTab();
 	} else if (tag == "IAP") {
 		// Gold status may have changed.
 		RecreateViews();
@@ -934,9 +934,7 @@ void MainScreen::dialogFinished(const Screen *dialog, DialogResult result) {
 		RecreateViews();
 	} else if (tag == "SavedataPopup") {
 		// We must have come from the file browser tab.
-		if (gameBrowsers_.size() >= 2) {
-			gameBrowsers_[1]->RequestRefresh();
-		}
+		RefreshGamesTab();
 	}
 }
 

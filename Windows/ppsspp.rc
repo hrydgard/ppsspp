@@ -511,7 +511,7 @@ BEGIN
         MENUITEM "", 0, MFT_SEPARATOR
         MENUITEM "Open New Instance",                       ID_FILE_OPEN_NEW_INSTANCE
         MENUITEM "", 0, MFT_SEPARATOR
-        MENUITEM "Load XMB (VSH)",                          ID_FILE_LOAD_VSH
+        MENUITEM "Launch XMB",                              ID_FILE_LOAD_VSH
         MENUITEM "", 0, MFT_SEPARATOR
 
         POPUP "Savestate Slot",                             ID_FILE_SAVESTATE_SLOT_MENU
@@ -565,6 +565,8 @@ BEGIN
         MENUITEM "Save frame dump",                         ID_DEBUG_SAVEFRAMEDUMP
         MENUITEM "Show Debug Statistics",                   ID_DEBUG_SHOWDEBUGSTATISTICS
         MENUITEM "Restart Graphics",                        ID_DEBUG_RESTARTGRAPHICS
+        MENUITEM "", 0, MFT_SEPARATOR
+        MENUITEM "ImDebugger",                              ID_DEBUG_IMDEBUGGER
         MENUITEM "", 0, MFT_SEPARATOR
         MENUITEM "Disassembly",                             ID_DEBUG_DISASSEMBLY
         MENUITEM "GE Debugger...",                          ID_DEBUG_GEDEBUGGER

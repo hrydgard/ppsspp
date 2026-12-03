@@ -242,7 +242,7 @@ void OnScreenMessagesView::Draw(UIContext &dc) {
 			break;
 		}
 
-		float enterAlpha = saturatef((float)(now - entry.startTime) * fadeoutCoef);
+		float enterAlpha = saturatef((float)(now - entry.startTime) * fadeinCoef);
 		float leaveAlpha = saturatef((float)(entry.endTime - now) * fadeoutCoef);
 		float alpha = std::min(enterAlpha, leaveAlpha);
 		measuredEntry.alpha = alpha;
@@ -331,8 +331,11 @@ void OnScreenMessagesView::Draw(UIContext &dc) {
 					b.h *= scale;
 				}
 
-				float alpha = Clamp((float)(entry.endTime - now) * 4.0f, 0.0f, 1.0f);
-				RenderOSDEntry(dc, entry, b, measuredEntry.h1, measuredEntry.align, alpha, now);
+				// Fades in and out, but these show outside games too, so no typeAlpha.
+				RenderOSDEntry(dc, entry, b, measuredEntry.h1, measuredEntry.align, measuredEntry.alpha, now);
+				if (scale != 1.0f) {
+					dc.SetFontScale(1.0f, 1.0f);
+				}
 
 				switch (entry.type) {
 				case OSDType::MESSAGE_INFO:
@@ -435,6 +438,9 @@ NoticeView::NoticeView(NoticeLevel level, std::string_view text, std::string_vie
 		layoutParams_->width = UI::FILL_PARENT;
 		layoutParams_->height = UI::WRAP_CONTENT;
 	}
+	// A notice has its own background color, so it's rounded even where the parent layout never
+	// sets corners. A layout that does (like a ChoiceGroup) still overrides this.
+	roundCorners_ = RoundCorners::All;
 }
 
 void NoticeView::GetContentDimensionsBySpec(const UIContext &dc, UI::MeasureSpec horiz, UI::MeasureSpec vert, float &w, float &h) const {

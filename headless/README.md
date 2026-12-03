@@ -36,7 +36,7 @@ PPSSPPHeadless file.elf|file.prx|file.ppdmp [...] [options]
 | Argument                        | Description                                                |
 |---------------------------------|------------------------------------------------------------|
 | `file.elf` / `file.prx` / `file.ppdmp` | Executable or frame dump to run. Directories followed by `...` recurse for `.prx` files. |
-| `@file`                         | Read list of test filenames from a text file (`@-` for stdin). |
+| `@file`                         | Read list of test filenames from a text file, one per line (`@-` for stdin). |
 | `-m`, `--mount <file.cso>`      | Mount an ISO/CSO on `umd1:`.                               |
 | `-r`, `--root <path>`           | Mount a path on `host0:` (ELF/PRX files must be under this). |
 | `-l`, `--log`                   | Full emulator log output, on top of the program's own output (see Program Output below). |
@@ -45,6 +45,7 @@ PPSSPPHeadless file.elf|file.prx|file.ppdmp [...] [options]
 | `--screenshot=<file>`           | Compare the rendered output against a reference screenshot. |
 | `--screenshot-save=<file>`      | Save the rendered output to a file (PNG if the path ends in `.png`, BMP otherwise). |
 | `--screenshot-dir=<dir>`        | Save each test's output as `<dir>/<test path>.png`, so one run can render many dumps. |
+| `--results=<file>`              | Append a line per test as it finishes: name, status (`ok`, `failed`, `noscreenshot`, `bootfailed`, `missing`), milliseconds and shader compile errors (OpenGL only), tab-separated. A crash leaves the earlier lines, so a runner can start again with the rest. |
 | `--screenshot-diff=<file>`      | When comparing screenshots, save a visual comparison image to this file (always, regardless of pass/fail). |
 | `--screenshot-keep-alpha`       | Preserve the alpha channel when saving PNG screenshots (default: alpha is forced to 255, since games often use it for non-visual purposes). |
 | `--max-mse=<number>`            | Maximum allowed Mean Squared Error for screenshot comparison (default: 0 = exact). |

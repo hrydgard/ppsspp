@@ -58,6 +58,7 @@
 #endif
 #include "Core/CmdLine.h"
 #include "Common/Net/HTTPRequest.h"
+#include "Common/Net/URL.h"
 #include "Core/Config.h"
 #include "Core/Instance.h"
 #include "Core/ConfigValues.h"
@@ -65,6 +66,7 @@
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/CoreTiming.h"
 #include "Core/EmuThread.h"
+#include "Core/FrameTiming.h"
 #include "Core/HLE/HLE.h"
 #include "Core/HLE/__sceAudio.h"
 #include "Core/HLE/sceCtrl.h"
@@ -99,6 +101,7 @@ static Path g_comparisonScreenshot;
 static Path g_screenshotSavePath;
 static Path g_screenshotDir;
 static Path g_depthSavePath;
+static Path g_stencilSavePath;
 static bool g_screenshotRenderTarget = false;
 static Path g_screenshotDiffPath;
 static bool g_screenshotSaveKeepAlpha = false;
@@ -112,6 +115,10 @@ static bool g_configRefused = false;
 // Set when a test or game failed to boot. Like g_configRefused, this fails the process even when not comparing.
 static bool g_bootFailed = false;
 static bool g_writeFailureScreenshot = true;
+// --results: a line per test, flushed as each finishes, so a crash leaves the earlier ones.
+static FILE *g_resultsFile = nullptr;
+// Shader compiles the draw context reported as failed (only OpenGL reports them), counted per test.
+static std::atomic<int> g_shaderErrors{};
 static bool g_writeDebugOutput = true;
 // Whether the emulated program's stdout/stderr are forwarded to ours. On by default - just running
 // a homebrew and seeing what it prints is the most basic thing headless does. Off for test runs,
@@ -437,6 +444,30 @@ static void SaveDepthBuffer(const GPUDebugBuffer &depth, const Path &path) {
 	fclose(f);
 }
 
+// Writes u32 width, u32 height, then a u8 per PSP pixel.
+static void SaveStencilBuffer(const GPUDebugBuffer &stencil, const Path &path) {
+	const int scale = std::max(1, stencil.GetScaleFactor());
+	const u32 w = stencil.GetStride() / scale;
+	const u32 h = stencil.GetHeight() / scale;
+
+	std::vector<u8> values(w * h);
+	for (u32 y = 0; y < h; y++) {
+		const u32 srcY = stencil.GetFlipped() ? stencil.GetHeight() - 1 - y * scale : y * scale;
+		for (u32 x = 0; x < w; x++) {
+			values[y * w + x] = stencil.GetData()[srcY * stencil.GetStride() + x * scale];
+		}
+	}
+
+	FILE *f = File::OpenCFile(path, "wb");
+	if (!f) {
+		return;
+	}
+	const u32 header[2] = { w, h };
+	fwrite(header, sizeof(header), 1, f);
+	fwrite(values.data(), 1, values.size(), f);
+	fclose(f);
+}
+
 // At the render scale. pixels is the 1x readback, used when there's no scaling.
 static bool SaveDisplayScreenshot(const Path &path, const std::vector<u32> &pixels) {
 	const static u32 FRAME_STRIDE = 512;
@@ -487,6 +518,15 @@ void SendDebugScreenshot(const DebugScreenshotDesc &desc) {
 	if (!g_screenshotSavePath.empty()) {
 		bool saved = SaveDisplayScreenshot(g_screenshotSavePath, pixels);
 		g_screenshotSaved = g_screenshotSaved || saved;
+	}
+
+	if (!g_stencilSavePath.empty()) {
+		GPUDebugBuffer stencil;
+		if (gpu->GetCurrentStencilbuffer(stencil) && stencil.GetFormat() == GPU_DBG_FORMAT_8BIT) {
+			SaveStencilBuffer(stencil, g_stencilSavePath);
+		} else {
+			SendAndCollectOutput("Stencil buffer not saved: couldn't read it back\n");
+		}
 	}
 
 	if (!g_depthSavePath.empty()) {
@@ -603,6 +643,7 @@ struct AutoTestOptions {
 	};
 	std::vector<Press> presses;
 	std::vector<std::pair<double, Path>> screenshotsAt;
+	std::vector<std::pair<double, Path>> dumpsAt;
 };
 
 // Ends a frame of the draw context the way the app does, presenting it. Unpresented frames never
@@ -715,9 +756,14 @@ static bool RunAutoTest(GraphicsContext *graphicsContext, CoreParameter &corePar
 	double paceStart = startTime;
 	// --frame-stats: flips in each emulated second, starting once the state (if any) is loaded.
 	std::vector<int> flipsPerSecond;
+	// Switches to a different framebuffer, the game's own frame rate. The flips above are the vblanks
+	// that had something new to present, which is what the app's FPS counter shows.
+	std::vector<int> pageFlipsPerSecond;
 	double statsStart = -1.0;
 	int statsLastFlips = 0;
+	int statsLastPageFlips = 0;
 	std::vector<std::pair<double, Path>> screenshotsAt = opt.screenshotsAt;
+	std::vector<std::pair<double, Path>> dumpsAt = opt.dumpsAt;
 	// Hold the game until a --state has been applied. Otherwise it keeps booting while the state is
 	// read, which on a slow host can reach a different point (even a crash) before the state lands.
 	while (g_stateLoadPending && time_now_d() < wallDeadline) {
@@ -780,9 +826,12 @@ static bool RunAutoTest(GraphicsContext *graphicsContext, CoreParameter &corePar
 			if (statsStart < 0.0) {
 				statsStart = emulatedElapsed;
 				statsLastFlips = gpuStats.totals.numFlips;
+				statsLastPageFlips = __DisplayGetFramebufChanges();
 			} else if (emulatedElapsed - statsStart >= flipsPerSecond.size() + 1.0) {
 				flipsPerSecond.push_back(gpuStats.totals.numFlips - statsLastFlips);
 				statsLastFlips = gpuStats.totals.numFlips;
+				pageFlipsPerSecond.push_back(__DisplayGetFramebufChanges() - statsLastPageFlips);
+				statsLastPageFlips = __DisplayGetFramebufChanges();
 			}
 		}
 
@@ -823,6 +872,20 @@ static bool RunAutoTest(GraphicsContext *graphicsContext, CoreParameter &corePar
 			if (!shot.second.empty() && emulatedElapsed >= shot.first) {
 				SaveScreenshotNow(shot.second);
 				shot.second.clear();
+			}
+		}
+		// The recorder takes one dump at a time, so a later one waits until the previous is written.
+		for (auto &dump : dumpsAt) {
+			if (!dump.second.empty() && emulatedElapsed >= dump.first && gpu) {
+				const Path dest = dump.second;
+				if (gpu->GetRecorder()->RecordNextFrame([dest](const Path &dumpPath) {
+					if (!File::Copy(dumpPath, dest)) {
+						fprintf(stderr, "Failed to copy the frame dump to %s\n", dest.c_str());
+					}
+				})) {
+					dump.second.clear();
+				}
+				break;
 			}
 		}
 
@@ -876,6 +939,8 @@ static bool RunAutoTest(GraphicsContext *graphicsContext, CoreParameter &corePar
 				EndDrawFrame(draw);
 				draw->BeginFrame(Draw::DebugFlags::NONE);
 			}
+			// The frame throttle's wait, which DoFrameTiming defers to after the submit, as NativeFrame does.
+			g_frameTiming.PostSubmit();
 			if (gpu) {
 				gpu->BeginHostFrame(g_Config.GetDisplayLayoutConfig(DeviceOrientation::Landscape));
 			}
@@ -925,6 +990,13 @@ static bool RunAutoTest(GraphicsContext *graphicsContext, CoreParameter &corePar
 			perSecond += StringFromFormat(" %d", flips);
 		}
 		fprintf(stderr, "Frame stats: %d flips in %d emulated seconds, wall %.1fs, per second:%s\n", total, (int)flipsPerSecond.size(), time_now_d() - startTime, perSecond.c_str());
+		int pageTotal = 0;
+		std::string pagePerSecond;
+		for (int flips : pageFlipsPerSecond) {
+			pageTotal += flips;
+			pagePerSecond += StringFromFormat(" %d", flips);
+		}
+		fprintf(stderr, "Frame stats: %d switches to a different framebuffer, per second:%s\n", pageTotal, pagePerSecond.c_str());
 		if (g_Config.bForceLagSync) {
 			LagSyncStats lagSync;
 			__DisplayGetLagSyncStats(&lagSync);
@@ -982,27 +1054,28 @@ static bool RunAutoTest(GraphicsContext *graphicsContext, CoreParameter &corePar
 	return passed;
 }
 
+// One file name per line, so names can have spaces (most frame dumps do). Blank lines are skipped.
 std::vector<std::string> ReadFromListFile(const std::string &listFilename) {
 	std::vector<std::string> testFilenames;
-	char temp[2048]{};
-
-	if (listFilename == "-") {
-		// If you get stuck here in the debugger, you accidentally passed '@-' on the command line, meaning we expect
-		// a list of files on stdin.
-		while (scanf("%2047s", temp) == 1)
-			testFilenames.push_back(temp);
-	} else {
-		FILE *fp = File::OpenCFile(Path(listFilename), "rt");
+	FILE *fp = stdin;
+	if (listFilename != "-") {
+		fp = File::OpenCFile(Path(listFilename), "rt");
 		if (!fp) {
 			fprintf(stderr, "Unable to open '%s' as a list file\n", listFilename.c_str());
 			return testFilenames;
 		}
-
-		while (fscanf(fp, "%2047s", temp) == 1)
-			testFilenames.push_back(temp);
+	}
+	// If you get stuck here in the debugger reading stdin, you passed '@-' on the command line.
+	char temp[2048]{};
+	while (fgets(temp, sizeof(temp), fp)) {
+		std::string_view line = StripSpaces(std::string_view(temp));
+		if (!line.empty()) {
+			testFilenames.emplace_back(line);
+		}
+	}
+	if (fp != stdin) {
 		fclose(fp);
 	}
-
 	return testFilenames;
 }
 
@@ -1040,23 +1113,59 @@ int RunTests(GraphicsContext *graphicsContext, CoreParameter &coreParameter, con
 	std::vector<std::string> passedTests;
 	std::vector<std::string> missingTests;
 
+	if (g_resultsFile) {
+		Draw::DrawContext *draw = graphicsContext ? graphicsContext->GetDrawContext() : nullptr;
+		if (draw) {
+			draw->SetErrorCallback([](const char *shortDesc, const char *details, void *userdata) {
+				if (startsWith(shortDesc, "Shader compilation failed")) {
+					g_shaderErrors++;
+				}
+			}, nullptr);
+		}
+	}
+
 	for (size_t i = 0; i < testFilenames.size(); ++i) {
 		coreParameter.fileToStart = Path(testFilenames[i]);
 		// An http:// game is streamed by the loader (HTTPFileLoader), which reports its own errors.
 		if (coreParameter.fileToStart.Type() != PathType::HTTP && !File::Exists(coreParameter.fileToStart)) {
 			fprintf(stderr, "File not found: %s\n", coreParameter.fileToStart.c_str());
 			missingTests.push_back(testFilenames[i]);
+			if (g_resultsFile) {
+				fprintf(g_resultsFile, "%s\tmissing\t0\t0\n", testFilenames[i].c_str());
+				fflush(g_resultsFile);
+			}
 			continue;
 		}
 		if (!g_screenshotDir.empty()) {
-			const Path rel(coreParameter.fileToStart.IsAbsolute() ? coreParameter.fileToStart.GetFilename() : testFilenames[i]);
+			Path rel(coreParameter.fileToStart.IsAbsolute() ? coreParameter.fileToStart.GetFilename() : testFilenames[i]);
+			if (coreParameter.fileToStart.Type() == PathType::HTTP) {
+				// The file's own name (http://host:port/Some%20Game.ppdmp -> Some Game.ppdmp).
+				rel = Path(UriDecode(coreParameter.fileToStart.GetFilename()));
+			}
 			g_screenshotSavePath = g_screenshotDir / (rel.ToString() + ".png");
 			File::CreateFullPath(g_screenshotSavePath.NavigateUp());
 		}
 		if (testOptions.compare) {
 			printf("%s:\n", coreParameter.fileToStart.c_str());
 		}
+		const bool bootFailedBefore = g_bootFailed;
+		g_bootFailed = false;
+		g_shaderErrors = 0;
+		const double startTime = time_now_d();
 		const bool passed = RunAutoTest(graphicsContext, coreParameter, testOptions);
+		if (g_resultsFile) {
+			const char *status = "ok";
+			if (g_bootFailed) {
+				status = "bootfailed";
+			} else if (!g_screenshotSavePath.empty() && !g_screenshotSaved) {
+				status = "noscreenshot";
+			} else if ((testOptions.compare || !g_comparisonScreenshot.empty()) && !passed) {
+				status = "failed";
+			}
+			fprintf(g_resultsFile, "%s\t%s\t%d\t%d\n", testFilenames[i].c_str(), status, (int)((time_now_d() - startTime) * 1000.0), g_shaderErrors.load());
+			fflush(g_resultsFile);
+		}
+		g_bootFailed = g_bootFailed || bootFailedBefore;
 		if (testOptions.bench) {
 			double st = time_now_d();
 			// Benchmarking repeats the run, so budget it in real seconds regardless of what the run
@@ -1194,6 +1303,16 @@ int main(int argc, const char* argv[]) {
 			const size_t colon = item.find(':');
 			if (colon != std::string::npos) {
 				testOptions.screenshotsAt.emplace_back(atof(item.substr(0, colon).c_str()), Path(item.substr(colon + 1)));
+			}
+		}
+	}
+	if (cmdLineOptions.recordDumpAt.has_value()) {
+		std::vector<std::string> items;
+		SplitString(cmdLineOptions.recordDumpAt.value(), ',', items);
+		for (const std::string &item : items) {
+			const size_t colon = item.find(':');
+			if (colon != std::string::npos) {
+				testOptions.dumpsAt.emplace_back(atof(item.substr(0, colon).c_str()), Path(item.substr(colon + 1)));
 			}
 		}
 	}
@@ -1494,7 +1613,12 @@ int main(int argc, const char* argv[]) {
 #elif PPSSPP_PLATFORM(ANDROID)
 		} else if (gpuCore == GPUCORE_GLES) {
 			// Into an EGL pbuffer.
-			graphicsContext = new AndroidHeadlessGLContext(480, 272);
+			const int glVersion = cmdLineOptions.force_gl_version;
+			if (glVersion >= 0 && glVersion != 20) {
+				fprintf(stderr, "Only --graphics=gles2 can force a version on Android\n");
+				return 1;
+			}
+			graphicsContext = new AndroidHeadlessGLContext(480, 272, glVersion == 20);
 #endif
 		} else {
 #if PPSSPP_PLATFORM(ANDROID)
@@ -1531,6 +1655,7 @@ int main(int argc, const char* argv[]) {
 	coreParameter.graphicsContext = graphicsContext;
 	coreParameter.enableSound = false;
 	coreParameter.mountIso = mountIso.empty() ? Path() : Path(mountIso);
+	coreParameter.umdAutoboot = cmdLineOptions.UmdAutoboot();
 	coreParameter.mountRoot = mountRoot.empty() ? Path() : Path(mountRoot);
 	coreParameter.startBreak = false;
 	coreParameter.headLess = true;
@@ -1689,6 +1814,14 @@ int main(int argc, const char* argv[]) {
 	if (cmdLineOptions.screenshotDir.has_value()) {
 		g_screenshotDir = Path(cmdLineOptions.screenshotDir.value());
 	}
+	if (cmdLineOptions.resultsFile.has_value()) {
+		// Appended to, so a runner can restart after a crash with the tests that are left.
+		g_resultsFile = File::OpenCFile(Path(cmdLineOptions.resultsFile.value()), "a");
+		if (!g_resultsFile) {
+			fprintf(stderr, "Can't open %s for --results\n", cmdLineOptions.resultsFile.value().c_str());
+			return 1;
+		}
+	}
 	if (cmdLineOptions.screenshotFilenameSave.has_value()) {
 		SetScreenshotSavePath(Path(std::string(cmdLineOptions.screenshotFilenameSave.value())));
 	}
@@ -1711,6 +1844,9 @@ int main(int argc, const char* argv[]) {
 		GPURecord::SetReplayDrawLimit(cmdLineOptions.replayEnd.value());
 	}
 	g_screenshotRenderTarget = cmdLineOptions.screenshotRenderTarget.value_or(false);
+	if (cmdLineOptions.stencilFilenameSave.has_value()) {
+		g_stencilSavePath = Path(std::string(cmdLineOptions.stencilFilenameSave.value()));
+	}
 	if (cmdLineOptions.depthFilenameSave.has_value()) {
 		g_depthSavePath = Path(std::string(cmdLineOptions.depthFilenameSave.value()));
 	}

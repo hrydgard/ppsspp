@@ -65,6 +65,12 @@
 #include "GPU/Common/PostShader.h"
 #include "GPU/Debugger/Record.h"
 
+#if PPSSPP_PLATFORM(SWITCH)
+#include <switch.h>
+// Missing usleep in the toolchain
+#define usleep(n) svcSleepThread((_s64)n * 1000)
+#endif
+
 struct FrameBufferState {
 	u32 topaddr;
 	GEBufferFormat fmt;
@@ -107,6 +113,9 @@ static int lagSyncEvent = -1;
 static double lagSyncRealBase = 0.0;
 static u64 lagSyncEmuBase = 0;
 static float lagSyncScale = 1.0f;
+// Take the base at the next sync. Set where host time passes before emulation runs again (the rest
+// of a boot or of a state load), which isn't emulation falling behind and mustn't be caught up.
+static bool lagSyncRebase = false;
 static bool lagSyncScheduled = false;
 static const int LAG_SYNC_INTERVAL_US = 1000;
 // Further behind than this (a pause, or loading), start over from now instead of catching up. Like the
@@ -205,6 +214,10 @@ static u64 lastVblankTicks = 0;
 // When the GE was done with the last frame, paced or not. 0 when there's none yet.
 static u64 pacedFrameDoneTicks = 0;
 static bool flippedSincePacedFrame = false;
+// Times the game switched to a different framebuffer: its real frame rate, for headless's
+// --frame-stats. Setting the same buffer again (some games do it every vblank) doesn't count.
+static u32 lastSetTopaddr = 0;
+static int framebufChanges = 0;
 // How far past a vblank a paced frame is done.
 static const double PACE_MARGIN_MS = 1.0;
 
@@ -275,13 +288,19 @@ static void ScheduleLagSync() {
 	ResetLagSyncWindow(time_now_d());
 	lagSyncIdleWindows = 0;
 	if (lagSyncScheduled) {
-		ResetLagSyncBase();
+		lagSyncRebase = true;
 		CoreTiming::ScheduleEvent(usToCycles(LAG_SYNC_INTERVAL_US), lagSyncEvent, 0);
 	}
 }
 
+// wakeUs: the extra exit cost of the threads this vblank released.
+static void SetVblankHandlerCosts(int wakeUs) {
+	__SetIntrHandlerCosts(PSP_VBLANK_INTR, (int)usToCycles(VBLANK_HANDLER_ENTRY_US), (int)usToCycles(VBLANK_HANDLER_EXIT_US + wakeUs));
+}
+
 void __DisplayInit() {
 	__DisplaySetFramerate();
+	SetVblankHandlerCosts(0);
 	hasSetMode = false;
 	mode = 0;
 	resumeMode = 0;
@@ -350,6 +369,12 @@ void __DisplayDoState(PointerWrap &p) {
 	if (!s)
 		return;
 
+	if (p.mode == p.MODE_READ) {
+		// What a state from before the interrupt handlers saved their costs gets. A newer one
+		// overwrites this when the handlers are loaded, which comes later.
+		SetVblankHandlerCosts(0);
+	}
+
 	Do(p, framebuf);
 	Do(p, latchedFramebuf);
 	if (p.mode == p.MODE_READ) {
@@ -396,7 +421,7 @@ void __DisplayDoState(PointerWrap &p) {
 			if (lagSyncScheduled != WantLagSyncPacing()) {
 				ScheduleLagSync();
 			} else {
-				ResetLagSyncBase();
+				lagSyncRebase = true;
 			}
 		}
 	} else {
@@ -711,6 +736,10 @@ void __DisplayGetLagSyncStats(LagSyncStats *stats) {
 	stats->bursting = lagSyncBursting;
 }
 
+void __DisplayRestartLagSyncClock() {
+	lagSyncRebase = true;
+}
+
 double __DisplayGetLagSyncBehindPeak() {
 	return lagSyncBehindPeakUs.load(std::memory_order_relaxed) / 1000000.0;
 }
@@ -758,7 +787,7 @@ void hleEnterVblank(u64 userdata, int cyclesLate) {
 		}
 	}
 	const int wakeUs = released > 0 ? 7 + 3 * (released - 1) : 0;
-	__SetIntrHandlerCosts(PSP_VBLANK_INTR, (int)usToCycles(VBLANK_HANDLER_ENTRY_US), (int)usToCycles(VBLANK_HANDLER_EXIT_US + wakeUs));
+	SetVblankHandlerCosts(wakeUs);
 
 	const bool taken = __InterruptsEnabled() && !__IsInInterrupt();
 	const int handlers = __TriggerInterrupt(PSP_INTR_IMMEDIATE | PSP_INTR_ONLY_IF_ENABLED | PSP_INTR_ALWAYS_RESCHED, PSP_VBLANK_INTR, PSP_INTR_SUB_ALL);
@@ -1008,8 +1037,9 @@ void hleLagSync(u64 userdata, int cyclesLate) {
 		scale = (float)framerate / fpsLimit;
 	}
 
-	if (scale != lagSyncScale) {
+	if (scale != lagSyncScale || lagSyncRebase) {
 		lagSyncScale = scale;
+		lagSyncRebase = false;
 		ResetLagSyncBase();
 	}
 
@@ -1192,6 +1222,10 @@ int sceDisplaySetFramebuf(MIPSState *mips, u32 topaddr, int linesize, int pixelf
 
 	if (topaddr != 0) {
 		flippedSincePacedFrame = true;
+		if (topaddr != lastSetTopaddr) {
+			framebufChanges++;
+			lastSetTopaddr = topaddr;
+		}
 	}
 
 	// No delaying while inside an interrupt.  It'll cause idle threads to starve.
@@ -1214,6 +1248,10 @@ static s64 VblankAtOrBefore(u64 ticks, s64 frameCycles) {
 	s64 offset = (s64)(ticks - lastVblankTicks);
 	s64 frames = offset >= 0 ? offset / frameCycles : -((-offset + frameCycles - 1) / frameCycles);
 	return (s64)lastVblankTicks + frames * frameCycles;
+}
+
+int __DisplayGetFramebufChanges() {
+	return framebufChanges;
 }
 
 bool __DisplayLimitTo30FPS() {

@@ -1,6 +1,7 @@
 set(ARMIPS_REGEXP OFF CACHE BOOL "" FORCE)
 set(ARMIPS_LIBRARY_ONLY ON CACHE BOOL "" FORCE)
-if(WIN32)
+if(WIN32 OR USE_LIBNX)
+	# ghc::filesystem doesn't know the Switch.
 	set(ARMIPS_USE_STD_FILESYSTEM ON CACHE BOOL "" FORCE)
 endif()
 
@@ -35,7 +36,16 @@ endif()
 
 set(SKIP_GLSLANG_INSTALL ON CACHE BOOL "" FORCE)
 set(ENABLE_GLSLANG_INSTALL OFF)
+
+# When compiling for the Switch (libnx), fake UNIX for glslang to compile Unix's OSDependent
+if (USE_LIBNX)
+	set(UNIX ON CACHE BOOL "" FORCE)
+endif()
 add_subdirectory(glslang EXCLUDE_FROM_ALL)
+if (USE_LIBNX)
+	unset(UNIX CACHE)
+endif()
+
 add_subdirectory(snappy)
 add_subdirectory(lua-build)
 add_subdirectory(at3_standalone)
@@ -81,7 +91,7 @@ if(WIN32)
 	)
 endif()
 
-if(LINUX OR ANDROID OR MACOSX OR IOS OR BSD)
+if(LINUX OR ANDROID OR MACOSX OR IOS OR BSD OR USE_LIBNX)
 	list(APPEND aemu_postoffice_client_obj
 		aemu_postoffice/client/sock_impl_linux.c
 	)
@@ -107,7 +117,7 @@ if(WIN32)
 	)
 endif()
 
-if(LINUX OR ANDROID OR MACOSX OR IOS OR BSD)
+if(LINUX OR ANDROID OR MACOSX OR IOS OR BSD OR USE_LIBNX)
 	list(APPEND aemu_postoffice_server_obj
 		aemu_postoffice/server_cpp/native_socket_linux.cpp
 	)

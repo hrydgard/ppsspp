@@ -60,10 +60,19 @@ void TouchControlVisibilityScreen::CreateContextMenu(UI::ViewGroup *parent) {
 	Choice *toggleAll = parent->Add(new Choice(di->T("Toggle All")));
 	toggleAll->OnClick.Add([this](UI::EventParams &e) {
 		// TODO: Is this a meaningful operation to support?
-		for (auto toggle : toggles_) {
-			*toggle.show = nextToggleAll_;
+		// Shows them all, unless they all are already. Pause is left alone where it can't be hidden.
+		const bool lockedPause = !System_GetPropertyBool(SYSPROP_HAS_BACK_BUTTON);
+		bool allShown = true;
+		for (const auto &toggle : toggles_) {
+			if (!(lockedPause && toggle.key == "Pause") && !*toggle.show) {
+				allShown = false;
+			}
 		}
-		nextToggleAll_ = !nextToggleAll_;
+		for (const auto &toggle : toggles_) {
+			if (!(lockedPause && toggle.key == "Pause")) {
+				*toggle.show = !allShown;
+			}
+		}
 	});
 }
 

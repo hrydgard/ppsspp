@@ -25,10 +25,12 @@ wherever `--dir` says.
 
 What `start` sets up, and why:
 
-- **Each instance gets its own memory stick**, with a copy of the real one's savedata
-  (`~/.config/ppsspp/PSP/SAVEDATA`, or `--memstick`). Games autosave after a match, and instances
-  sharing one would write over each other's saves, and yours. The firmware still comes from the real
-  memory stick (`--nand`), so firmware modules run as LLE, like in any game run.
+- **Each instance gets its own memory stick, with no saves on it** unless `--savedata` or
+  `--savedata-dir` asks for some (see below). Games autosave after a match, and instances sharing one
+  would write over each other's saves, and yours. Whatever else is on the real one makes a script go
+  differently from one machine to the next: a save offers "Continue" on a title screen that has none
+  without it. The firmware still comes from the real memory stick (`~/.config/ppsspp`, or
+  `--memstick`) through `--nand`, so firmware modules run as LLE, like in any game run.
 - **`--realtime --lag-sync`.** Without lag sync, emulation runs each frame in a burst and then waits,
   and data that arrives in between waits for the next frame: a round trip between two instances took
   15-31 ms instead of about 3 ms. `--no-lag-sync` turns it off, to see what the app's default does.
@@ -108,10 +110,10 @@ if create_profile.png --box 100,14 :
 	press start
 ```
 
-To try a script with and without the game's save, `start --savedata ""` gives the instances an empty
-memory stick, `--savedata "ULUS10002*"` copies the game's folders from the real one, and
-`--savedata-dir DIR` copies in the folders of another SAVEDATA folder, like the one a run without a
-save left in the session's `memstickN/PSP/SAVEDATA`.
+A script that needs a save says which, so it doesn't depend on what's on whoever's memory stick runs
+it: `--savedata "ULUS10002*"` copies the game's folders from the real one, and `--savedata-dir DIR`
+copies in the folders of another SAVEDATA folder. That can be a save kept next to the script, or the
+one a run without a save left in the session's `memstickN/PSP/SAVEDATA`, to try the script with it.
 
 ### Driving the app, or a phone
 

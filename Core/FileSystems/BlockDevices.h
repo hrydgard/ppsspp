@@ -157,6 +157,25 @@ private:
 };
 
 
+// Block device from a second partition within a complete disc image.
+class PartitionBlockDevice : public BlockDevice {
+public:
+	PartitionBlockDevice(FileLoader *fileLoader, std::shared_ptr<BlockDevice> parent, u32 startBlock, u32 numBlocks)
+		: BlockDevice(fileLoader), parent_(std::move(parent)), startBlock_(startBlock), numBlocks_(numBlocks) {}
+	bool ReadBlock(int blockNumber, u8 *outPtr, bool uncached = false) override;
+	bool ReadBlocks(u32 minBlock, int count, u8 *outPtr) override;
+	u32 GetNumBlocks() const override { return numBlocks_; }
+	bool IsDisc() const override { return parent_->IsDisc(); }
+
+private:
+	std::shared_ptr<BlockDevice> parent_;
+	u32 startBlock_;
+	u32 numBlocks_;
+};
+
+// Finds the media volume of a disc image, returning its location and size in blocks.
+bool FindMediaVolume(BlockDevice *bd, u32 *startBlock, u32 *numBlocks);
+
 // For encrypted ISOs in PBP files.
 
 struct table_info {

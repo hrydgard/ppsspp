@@ -263,6 +263,9 @@ static int DefaultUIScaleFactor() {
 // All relative to g_Config.
 static constexpr const char *autoLoadSaveStateNames[] = { "Off", "Oldest Save", "Newest Save", "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5" };
 
+static constexpr const char *uiSoundStyleNames[] = { "PPSSPP", "PSP sounds" };
+static constexpr const char *homeScreenStyleNames[] = { "PPSSPP", "PSP firmware" };
+
 static constexpr const char *backgroundAnimationNames[] = { "No animation", "Floating symbols", "Recent games", "Waves", "Moving background", "Bouncing icon", "Colored floating symbols" };
 
 static constexpr const char *notificationPosNames[] = { "None", "Bottom Left", "Bottom Center", "Bottom Right", "Top Left", "Top Center", "Top Right", "Center Left", "Center Right" };
@@ -365,6 +368,12 @@ static constexpr ConfigSetting generalSettings[] = {
 		.Label(I18NCat::NETWORKING, "Send Discord Presence information"),
 	ConfigSetting("UISound", SETTING(g_Config, bUISound), false, CfgFlag::DEFAULT)
 		.Label(I18NCat::AUDIO, "UI sound"),
+	ConfigSetting("UISoundTheme", SETTING(g_Config, iUISoundStyle), (int)UISoundStyle::BUILTIN, CfgFlag::DEFAULT)
+		.Label(I18NCat::AUDIO, "UI sound theme").Choices(uiSoundStyleNames),
+	ConfigSetting("HomeScreenStyle", SETTING(g_Config, iHomeScreenStyle), (int)HomeScreenStyle::FIRMWARE, CfgFlag::DEFAULT)
+		.Label(I18NCat::SYSTEM, "HOME button screen").Choices(homeScreenStyleNames),
+	ConfigSetting("GameBootAnimation", SETTING(g_Config, bGameBootAnimation), false, CfgFlag::DEFAULT)
+		.Label(I18NCat::SYSTEM, "Play game launch animation like the PSP"),
 
 	ConfigSetting("DisableHTTPS", SETTING(g_Config, bDisableHTTPS), false, CfgFlag::DONT_SAVE),
 	ConfigSetting("AutoLoadSaveState", SETTING(g_Config, iAutoLoadSaveState), 0, CfgFlag::PER_GAME)
@@ -384,6 +393,8 @@ static constexpr ConfigSetting generalSettings[] = {
 	ConfigSetting("DefaultTab", SETTING(g_Config, iDefaultTab), 0, CfgFlag::DEFAULT),
 	ConfigSetting("DisableHLEFlags", SETTING(g_Config, iDisableHLE), 0, CfgFlag::PER_GAME | CfgFlag::REPORT),
 	ConfigSetting("ForceEnableHLEFlags", SETTING(g_Config, iForceEnableHLE), 0, CfgFlag::PER_GAME | CfgFlag::REPORT),
+	ConfigSetting("LLEUtilityDialogs", SETTING(g_Config, bLLEUtilityDialogs), false, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::DEVELOPER, "Use the firmware's utility dialogs (experimental, partial)"),
 
 	ConfigSetting("ScreenshotMode", SETTING(g_Config, iScreenshotMode), 0, CfgFlag::DEFAULT)
 		.Label(I18NCat::SYSTEM, "Screenshot mode").Choices(screenshotModeNames),
@@ -759,10 +770,12 @@ bool Config::IsBackendEnabled(GPUBackend backend) {
 	// VR is Vulkan only.
 	if (backend == GPUBackend::OPENGL && IsVREnabled())
 		return false;
+#if !PPSSPP_PLATFORM(SWITCH)
 	// On normal boots, this is where the Vulkan driver gets loaded the first time, in this check.
 	// That's a bit weird actually. But at least the config is loaded.
 	if (backend == GPUBackend::VULKAN && !VulkanMayBeAvailable())
 		return false;
+#endif
 	return true;
 }
 
@@ -863,6 +876,19 @@ std::unique_ptr<ConfigBlock> GestureControlConfig::NewDefault(std::string_view b
 	return block;
 }
 
+// AnalogGesture used to be a bool, and true meant the left stick.
+static int AnalogGestureFromString(const std::string &value) {
+	if (equalsNoCase(value, "True")) {
+		return (int)AnalogGestureStick::LEFT;
+	}
+	const int stick = atoi(value.c_str());
+	return (stick >= (int)AnalogGestureStick::OFF && stick <= (int)AnalogGestureStick::RIGHT) ? stick : (int)AnalogGestureStick::OFF;
+}
+
+static std::string AnalogGestureToString(int value) {
+	return StringFromInt(value);
+}
+
 // These were previously mostly part of General (which was wrong).
 static constexpr ConfigSetting gestureControlSettings[] = {
 	ConfigSetting("SwipeUp", SETTING(g_Config.gestureControls[0], iSwipeUp), 0, CfgFlag::PER_GAME),
@@ -873,7 +899,7 @@ static constexpr ConfigSetting gestureControlSettings[] = {
 	ConfigSetting("SwipeSmoothing", SETTING(g_Config.gestureControls[0], fSwipeSmoothing), 0.3f, CfgFlag::PER_GAME),
 	ConfigSetting("DoubleTapGesture", SETTING(g_Config.gestureControls[0], iDoubleTapGesture), 0, CfgFlag::PER_GAME),
 	ConfigSetting("GestureControlEnabled", SETTING(g_Config.gestureControls[0], bGestureControlEnabled), false, CfgFlag::PER_GAME),
-	ConfigSetting("AnalogGesture", SETTING(g_Config.gestureControls[0], bAnalogGesture), false, CfgFlag::PER_GAME),
+	ConfigSetting("AnalogGesture", SETTING(g_Config.gestureControls[0], iAnalogGesture), (int)AnalogGestureStick::OFF, &AnalogGestureToString, &AnalogGestureFromString, CfgFlag::PER_GAME),
 	ConfigSetting("AnalogGestureSensibility", SETTING(g_Config.gestureControls[0], fAnalogGestureSensitivity), 1.0f, CfgFlag::PER_GAME),
 };
 
@@ -894,7 +920,7 @@ static int DefaultAnalogAltSpeedPercent() {
 	return LegacyFpsLimitToPercent(g_Config.iLegacyAnalogFpsLimit);
 }
 
-static constexpr const char *externalDisplayNames[] = { "Show the game", "Mirror the screen" };
+static constexpr const char *externalDisplayNames[] = { "Show the game", "Mirror / Off" };
 static constexpr const char *gpuBackendNames[] = { "OpenGL", "Direct3D 9", "Direct3D 11", "Vulkan", "Metal" };
 static constexpr const char *internalResolutionNames[] = { "Auto (1:1)", "1x PSP", "2x PSP", "3x PSP", "4x PSP", "5x PSP", "6x PSP", "7x PSP", "8x PSP", "9x PSP", "10x PSP" };
 static constexpr const char *msaaLevelNames[] = { "Off", "2x", "4x", "8x", "16x" };
@@ -1170,6 +1196,10 @@ static constexpr ConfigSetting soundSettings[] = {
 		.Label(I18NCat::AUDIO, "Respect silent mode").OnChanged(&OnAudioModeChanged),
 	ConfigSetting("UseOldAtrac", SETTING(g_Config, bUseOldAtrac), false, CfgFlag::DEFAULT)
 		.Label(I18NCat::DEVELOPER, "Use the old sceAtrac implementation"),
+#if (PPSSPP_PLATFORM(WINDOWS) && !PPSSPP_PLATFORM(UWP)) || (defined(SDL) && !defined(MOBILE_DEVICE))
+	ConfigSetting("MuteOnLostFocus", SETTING(g_Config, bMuteOnLostFocus), false, CfgFlag::DEFAULT)
+		.Label(I18NCat::AUDIO, "Mute when window not focused"),
+#endif
 };
 
 static bool DefaultShowTouchControls() {
@@ -1750,9 +1780,11 @@ void Config::UpdateIniLocation(const char *iniFileName, const char *controllerIn
 	const char *ppssppIniFilename = IsVREnabled() ? "ppssppvr.ini" : "ppsspp.ini";
 	const char *controlsIniFilename = IsVREnabled() ? "controlsvr.ini" : "controls.ini";
 
+	// The default files go straight in the search path. FindConfigFile would also check that they exist, which
+	// nothing here uses, and with a memory stick on a content URI each check is a slow call at startup.
 	bool exists;
-	iniFilename_ = FindConfigFile(searchPath_, useIniFilename ? iniFileName : ppssppIniFilename, &exists);
-	controllerIniFilename_ = FindConfigFile(searchPath_, useControllerIniFilename ? controllerIniFilename : controlsIniFilename, &exists);
+	iniFilename_ = useIniFilename ? FindConfigFile(searchPath_, iniFileName, &exists) : searchPath_ / ppssppIniFilename;
+	controllerIniFilename_ = useControllerIniFilename ? FindConfigFile(searchPath_, controllerIniFilename, &exists) : searchPath_ / controlsIniFilename;
 }
 
 bool Config::LoadAppendedConfig(bool save) {
@@ -2128,9 +2160,11 @@ void Config::PostLoadCleanup() {
 
 	// IsBackendEnabled below triggers a Vulkan driver load. So we must first apply the environment vars for custom drivers,
 	// so the environment variables are set on load. Not super pretty.
+#if !PPSSPP_PLATFORM(SWITCH)
 	if (!g_Config.sCustomDriver.empty()) {
 		VulkanApplyCustomDriverEnvVars((AdrenoEnvVar)g_Config.iAdrenoEnvVars);
 	}
+#endif
 
 	if (!IsBackendEnabled((GPUBackend)iGPUBackend)) {
 		ERROR_LOG(Log::G3D, "Backend %d not enabled - switching to platform default", iGPUBackend);
@@ -2209,7 +2243,7 @@ bool Config::SupportsUpgradeCheck() const {
 
 #if 0  // DO NOT COMMIT WITH THIS SET TO 1.
 // Use for debugging the version check without messing with the server
-#define NEW_VERSION_OVERRIDE "v1.100.3-gaaaaaaaaa"
+#define NEW_VERSION_OVERRIDE "v3.100.3-gaaaaaaaaa"
 constexpr int UPDATE_CHECK_FREQ = 1;
 #else
 constexpr int UPDATE_CHECK_FREQ = 5;
@@ -2578,17 +2612,22 @@ void Config::GetReportingInfo(UrlEncoder &data) const {
 	}
 }
 
+// Longer than any frame, even while loading.
+static constexpr double PLAYTIME_MAX_GAP = 10.0;
+
 void PlayTimeTracker::Start(std::string_view gameId) {
 	if (gameId.empty()) {
 		return;
 	}
 	VERBOSE_LOG(Log::Config, "GameTimeTracker::Start(%.*s)", STR_VIEW(gameId));
+	activeGameId_ = gameId;
 
 	auto iter = tracker_.find(gameId);
 	if (iter != tracker_.end()) {
 		if (iter->second.startTime == 0.0) {
 			iter->second.lastTimePlayed = time_now_unix_utc();
 			iter->second.startTime = time_now_d();
+			iter->second.lastUpdateTime = iter->second.startTime;
 		}
 		return;
 	}
@@ -2597,7 +2636,26 @@ void PlayTimeTracker::Start(std::string_view gameId) {
 	playTime.lastTimePlayed = time_now_unix_utc();
 	playTime.totalTimePlayed = 0.0;
 	playTime.startTime = time_now_d();
+	playTime.lastUpdateTime = playTime.startTime;
 	tracker_[std::string(gameId)] = playTime;
+}
+
+void PlayTimeTracker::Update() {
+	if (activeGameId_.empty()) {
+		return;
+	}
+	auto iter = tracker_.find(activeGameId_);
+	if (iter == tracker_.end() || iter->second.startTime == 0.0) {
+		return;
+	}
+	PlayTime &playTime = iter->second;
+	const double now = time_now_d();
+	if (now - playTime.lastUpdateTime > PLAYTIME_MAX_GAP) {
+		// Count up to the last update, and start over from now.
+		playTime.totalTimePlayed += playTime.lastUpdateTime - playTime.startTime;
+		playTime.startTime = now;
+	}
+	playTime.lastUpdateTime = now;
 }
 
 void PlayTimeTracker::Stop(std::string_view gameId) {
@@ -2606,11 +2664,17 @@ void PlayTimeTracker::Stop(std::string_view gameId) {
 	}
 
 	VERBOSE_LOG(Log::Config, "GameTimeTracker::Stop(%.*s)", STR_VIEW(gameId));
+	if (activeGameId_ == gameId) {
+		activeGameId_.clear();
+	}
 
 	auto iter = tracker_.find(gameId);
 	if (iter != tracker_.end()) {
 		if (iter->second.startTime != 0.0) {
-			iter->second.totalTimePlayed += time_now_d() - iter->second.startTime;
+			const double now = time_now_d();
+			// Stopped after a long gap, like waking from sleep onto the pause menu: count up to the last update.
+			const double end = now - iter->second.lastUpdateTime > PLAYTIME_MAX_GAP ? iter->second.lastUpdateTime : now;
+			iter->second.totalTimePlayed += end - iter->second.startTime;
 			iter->second.startTime = 0.0;
 		}
 		iter->second.lastTimePlayed = time_now_unix_utc();

@@ -25,8 +25,8 @@ RetroArch relay separately after the direct connection works.
 
 `NetpacketTransport` implements the upstream `AdhocTransport` interface from
 #22855. The shared PSP HLE continues to own socket validation, blocking waits,
-PDP receive queues, GameMode and matching. The new transport owns its endpoint
-handles, PTP listener backlogs and paced receive blocks. Connections are
+PDP receive queues, PTP partial-send accounting, GameMode and matching. The new
+transport owns its endpoint handles, PTP listener backlogs and paced receive blocks. Connections are
 nonblocking; no PSP-side operation waits for a frontend packet callback.
 
 `AdhocControlTransport` supplies discovery, login and the session MAC address.
@@ -87,8 +87,8 @@ build-netpacket-tests/NetpacketCoreSmoke /absolute/path/ppsspp_libretro.so \
 Append `disabled` or `unsupported` to test those frontend paths. The harness
 also builds on Windows and accepts a DLL instead of a `.so`.
 
-On POSIX, run the public `basic` and `gamemode` pair programs in two separate
-core processes, with frontend callbacks carrying packets between them:
+On POSIX, run the public `basic`, `gamemode` and `ptpsendlen` pair programs in
+two separate core processes, with frontend callbacks carrying packets between them:
 
 ```sh
 python3 libretro/tests/core_pair.py /absolute/path/ppsspp_libretro.so
@@ -96,11 +96,14 @@ python3 libretro/tests/core_pair.py /absolute/path/ppsspp_libretro.so
 
 Each process has its own memory stick. Assertions inspect the PSP programs'
 output: group discovery, PDP payloads, PTP connect/send/receive/close/refusal,
-and GameMode replica data. This tests the real HLE and the Netpacket adapter;
+GameMode replica data, and PTP send lengths on disconnect and zero-buffer sockets.
+The send-length test also verifies that each received stream matches the byte
+count reported to the sender. This tests the real HLE and the Netpacket adapter;
 it does not run RetroArch itself or compare every timing with hardware.
 Logs are kept in `build-netpacket-tests/pair-results`. These are targeted payload
 and lifecycle assertions, not full `.expected` comparisons: for example, the
-PSP GameMode scan mode flag is not yet represented by this discovery protocol.
+PSP GameMode scan mode flag is not yet represented by this discovery protocol,
+and the point of PTP backpressure differs with Netpacket's larger receive window.
 
 Run the normal repository regression suites as well:
 

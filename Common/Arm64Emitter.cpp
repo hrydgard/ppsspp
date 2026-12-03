@@ -363,6 +363,11 @@ void ARM64XEmitter::FlushIcacheSections(const u8 *const *starts, const u8 *const
 		dsize = std::min<size_t>(64, 4 << ((ctr_el0 >> 16) & 0xf));
 	}
 
+#ifdef __SWITCH2__
+	for (int i = 0; i < count; i++)
+		Switch2JitPublish(starts[i], ends[i]);
+#endif
+
 	for (int i = 0; i < count; i++) {
 		u64 addr = (u64)starts[i] & ~(u64)(dsize - 1);
 		for (; addr < (u64)ends[i]; addr += dsize)
@@ -4464,12 +4469,12 @@ void ARM64XEmitter::SUBSI2R(ARM64Reg Rd, ARM64Reg Rn, u64 imm, ARM64Reg scratch)
 	}
 }
 
-void ARM64CodeBlock::PoisonMemory(int offset) {
+void ARM64CodeBlock::PoisonMemory(int offset, int end) {
 	// So we can adjust region to writable space.  Might be zero.
 	ptrdiff_t writable = m_writable - m_code;
 
 	u32 *ptr = (u32 *)(region + offset + writable);
-	u32 *maxptr = (u32 *)(region + region_size - offset + writable);
+	u32 *maxptr = (u32 *)(region + end + writable);
 	// If our memory isn't a multiple of u32 then this won't write the last remaining bytes with anything
 	// Less than optimal, but there would be nothing we could do but throw a runtime warning anyway.
 	// AArch64: 0xD4200000 = BRK 0

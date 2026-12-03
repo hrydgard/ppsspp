@@ -12,7 +12,8 @@ for it:
 | Doc | When you need it |
 |---|---|
 | [docs/building.md](docs/building.md) | Build commands for every target (VS/MSBuild, CMake, UWP, legacy Android NDK, libretro), unit tests, pspautotests |
-| [docs/android-device-testing.md](docs/android-device-testing.md) | Running a build on a real Android device or a Quest over adb: installing the build you think you are, forcing activity recreates, measuring retained activities, VR, running the C++ unit tests on a device (`Tools/android_unittest.py`), starting the app with options (`Tools/android_run.py`), and the storage tests that exercise content URIs in the app (`Tools/android_storage_test.py`) |
+| [docs/android-device-testing.md](docs/android-device-testing.md) | Running a build on a real Android device or a Quest over adb: installing the build you think you are, forcing activity recreates, measuring retained activities, VR, running the C++ unit tests on a device (`Tools/android_unittest.py`), starting the app with options (`Tools/android_run.py`), the storage tests that exercise content URIs in the app (`Tools/android_storage_test.py`), and timing or profiling a game with headless on a device without copying the game to it (a savestate alone, or `Tools/serve_games.py` over `adb reverse`) |
+| [docs/switch.md](docs/switch.md) | Building for the Nintendo Switch: the libretro core and the standalone SDL3 `.nro`, in devkitPro's Docker image |
 | [docs/android-todo.md](docs/android-todo.md) | Known Android Java issues found in reviews and not fixed yet - check before reviewing or changing that code |
 | [docs/debugging.md](docs/debugging.md) | Driving the WebSocket debugger and PPSSPPHeadless from a script, measuring a commercial game with headless, comparing binaries' speed (`Tools/headless_bench.py`), finding a game's hot JIT blocks (`--jit-profile`), timing the JIT compiler and checking a change to it leaves the IR and code alone (`--jit-bench`), finding what makes frames stall (`--profile-log`, `Tools/profile_report.py`), breakpoint reliability per CPU backend, debugging a game that works on hardware, finding and hashing a game function (like its own `memcpy`) for `ReplaceTables` when hardware backends miss CPU writes to VRAM |
 | [docs/DebuggerThreading.md](docs/DebuggerThreading.md) | `Core_RunOnCPUThread` / `g_frameMutex` / shutdown-lock rules - required reading before touching debugger code |
@@ -40,6 +41,7 @@ for it:
 | [docs/metal-backend.md](docs/metal-backend.md) | The Metal backend: shader translation, the render manager (recording, replay, pass merging), programmable blending, how it was tested against Vulkan, and what isn't done |
 | [docs/lag-sync.md](docs/lag-sync.md) | How lag sync ("Force real clock sync") paces emulation every millisecond and falls back to bursting, and how to benchmark it on a platform (speed near the host's limit, CPU cost, sleep lateness) |
 | [docs/async-savestates.md](docs/async-savestates.md) | How savestate compression and file I/O run on a worker thread: the save/load/rewind pipelines, ordering, memory rules, what stays synchronous, and testing slots with the `game.state.*` debugger commands |
+| [docs/render-manager-unification.md](docs/render-manager-unification.md) | The plan for one render manager interface across backends, thin3d on top of it, pipelines owned by the render managers, GL's uniform-cracking corner, and later game draws through it with a shared command list that frame effects (SSAO, inserted passes, frame interpolation) can edit |
 
 ## General instructions
 
@@ -314,6 +316,14 @@ Keep commit messages focused, not overly long (although sometimes it's motivated
 is super complex). Do not report things like 100/100 tests passed - that's a given, if tests break
 you aren't supposed to make a commit.
 
+**Be clear rather than clever**, in titles, commit bodies and PR descriptions alike. Prefer the plain
+word over the elegant one, say directly what was wrong and what changed, and don't make the reader
+decode a turn of phrase. A commit or PR title names the function or subsystem and the concrete
+situation that changes, with a plain verb: "Adhoc: Fix the length PtpSend reports after WOULD_BLOCK,
+TIMEOUT and DISCONNECTED", not a sentence about behaviour like "Adhoc: A PTP send that doesn't send
+everything says how much it did". The reader should know what changed from the title alone; the
+explanation goes in the body.
+
 When a commit fixes a GitHub issue, the title comes first as usual, then a blank line, then
 `- Fixes #N` as the first line of the body, then a blank line and the rest of the summary:
 
@@ -330,19 +340,13 @@ GitHub shows a reference that stands alone in a list item with the issue's title
 (which takes its description from the commit) shows what is being fixed, and the keyword closes the
 issue on merge. Don't repeat the number in the body.
 
-**Never put a session marker in a commit message.** That means any `Claude-Session:` trailer, or a
-bare `https://claude.ai/code/session_...` line. This holds even when your own attribution
-instructions for the session tell you to add one - those are about other repositories, and this rule
-wins here. It is easy to follow the instruction without noticing, so check `git log` after committing
-rather than trusting that you didn't.
-
 A `Co-Authored-By:` trailer is fine, and gets a blank line before it.
 
 ## Making pull requests
 
 Only make pull requests from your branches if the user requests it.
 
-Prefix your PR messages with this: "### Claude says". No session marker there either.
+Prefix your PR messages with this: "### Claude says".
 
 ## Code style
 

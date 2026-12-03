@@ -242,7 +242,7 @@ int IntrHandler::queueUp(int subintr) {
 
 void IntrHandler::DoState(PointerWrap &p)
 {
-	auto s = p.Section("IntrHandler", 1, 2);
+	auto s = p.Section("IntrHandler", 1, 3);
 	if (!s)
 		return;
 
@@ -254,6 +254,13 @@ void IntrHandler::DoState(PointerWrap &p)
 		Do(p, baseEnabled_);
 	} else {
 		setBaseHandler(0, 0);
+	}
+	// A state saved inside a handler is charged its exit cost on the way out, so the costs have to
+	// come from the state, not from whatever ran before the load.
+	// (An older state keeps the ones set at init, and VBLANK's from __DisplayDoState.)
+	if (s >= 3) {
+		Do(p, entryCycles_);
+		Do(p, exitCycles_);
 	}
 	if (p.mode == p.MODE_READ && (intrNumber < 0 || intrNumber >= PSP_NUMBER_INTERRUPTS)) {
 		ERROR_LOG(Log::sceIntc, "Savestate failure: invalid interrupt handler %d", intrNumber);
@@ -973,7 +980,7 @@ static u32 sysclib_memset(u32 destAddr, int data, int size) {
 		memset(Memory::GetPointerWriteUnchecked(destAddr), data, size);
 	}
 	NotifyMemInfo(MemBlockFlags::WRITE, destAddr, size, "KernelMemset");
-	return hleLogVerbose(Log::sceKernel, 0);
+	return hleLogVerbose(Log::sceKernel, destAddr);
 }
 
 static int sysclib_strstr(u32 s1, u32 s2) {
@@ -1082,6 +1089,10 @@ static u32 sysclib_toupper(u32 c) {
 	return hleLogVerbose(Log::sceKernel, toupper(c));
 }
 
+static u32 sysclib_tolower(u32 c) {
+	return hleLogVerbose(Log::sceKernel, tolower(c));
+}
+
 const HLEFunction SysclibForKernel[] =
 {
 	{0xAB7592FF, &WrapU_UUU<sysclib_memcpy>,                   "memcpy",                              'x', "xxx",    HLE_KERNEL_SYSCALL },
@@ -1102,6 +1113,7 @@ const HLEFunction SysclibForKernel[] =
 	{0xCE2F7487, &WrapU_U<sysclib_toupper>,                    "toupper",                             'x', "x",     HLE_KERNEL_SYSCALL },
 	{0XC2145E80, &WrapI_UIU<sysclib_snprintf>,                 "snprintf",                            'i', "xx",     HLE_KERNEL_SYSCALL },
 	{0x90C5573D, &WrapU_UU<sysclib_strnlen>,                   "strnlen",                             'x', "xx",     HLE_KERNEL_SYSCALL },
+	{0x3EC5BBF6, &WrapU_U<sysclib_tolower>,                    "tolower",                             'x', "x",      HLE_KERNEL_SYSCALL },
 };
 
 void Register_Kernel_Library()

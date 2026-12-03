@@ -180,6 +180,7 @@ option(USING_EGL "Set to ON if target environment uses EGL" ${USING_EGL})
 option(USING_FBDEV "Set to ON if target environment uses fbdev (eg. Pandora)" ${USING_FBDEV})
 option(USING_GLES2 "Set to ON if target device uses OpenGL ES 2.0" ${USING_GLES2})
 option(USING_X11_VULKAN "Set to OFF if target environment doesn't use X11 for Vulkan" ON)
+option(PPSSPP_NO_X11 "Set to ON if target environment has no X11 headers (SDL/EGL)" OFF)
 option(USE_WAYLAND_WSI "Enable or disable Wayland WSI support for Vulkan" ON)
 option(USE_VULKAN_DISPLAY_KHR "Enable or disable full screen display of Vulkan" ${USE_VULKAN_DISPLAY_KHR})
 # :: Frontends
@@ -279,6 +280,29 @@ if(LIBRETRO)
 	add_compile_definitions(HAVE_LIBRETRO_VFS)
 endif()
 
+if(USE_LIBNX)
+	# The guards spread through Common and Core have always been spelled
+	# HAVE_LIBNX; nothing in-tree defined it, so they only ever fired for
+	# out-of-tree Switch builds that passed it themselves. There is no GLU
+	# on the Switch either.
+	add_compile_definitions(HAVE_LIBNX GLEW_NO_GLU)
+	# The same two stand-ins as the libretro core's libnx build (libretro/Makefile):
+	# ext/aemu_postoffice only includes <netinet/in.h> under __unix, and its enet's
+	# IPv6 constants don't compile against the Switch's struct in6_addr.
+	add_compile_definitions(__unix ENET_IPV4_ONLY)
+	# The generated glsym headers GLSwitch.h includes, ahead of libretro-common's own.
+	include_directories(BEFORE libretro)
+	set(MOBILE_DEVICE ON)
+	# SDL creates the GL context through libnx's EGL itself.
+	set(USING_EGL OFF)
+	set(USE_DISCORD OFF)
+	set(USE_MINIUPNPC OFF)
+	# No dynamic loading on the Switch, but its CMake platform file still says -ldl.
+	set(CMAKE_DL_LIBS "")
+	# switch-mesa. The GL entry points come from eglGetProcAddress, so no libGL.
+	set(OPENGL_LIBRARIES EGL glapi drm_nouveau)
+endif()
+
 if(ANDROID)
 	set(MOBILE_DEVICE ON)
 	set(USING_GLES2 ON)
@@ -359,6 +383,10 @@ if(NOT LIBRETRO AND NOT IOS AND NOT HEADLESS_CROSS AND NOT ANDROID)
 		endif()
 	endif()
 	set(SDL_LIB_TARGET SDL3::SDL3)
+endif()
+
+# The Switch has no SDL3_ttf, and the UI falls back to the font atlas without it.
+if(SDL_LIB_TARGET AND NOT USE_LIBNX)
 	find_package(SDL3_ttf QUIET)
 	if(NOT SDL3_ttf_FOUND)
 		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND (EXISTS "/usr/bin/apt" OR EXISTS "/usr/bin/apt-get" OR EXISTS "/etc/debian_version"))
@@ -410,6 +438,9 @@ if(USING_EGL)
 endif()
 if(USING_FBDEV)
 	add_compile_definitions(USING_FBDEV EGL_NO_X11)
+endif()
+if(PPSSPP_NO_X11)
+	add_compile_definitions(PPSSPP_NO_X11)
 endif()
 if(USING_GLES2)
 	add_compile_definitions(USING_GLES2)
@@ -613,7 +644,8 @@ include_directories(ext/OpenXR-SDK/include)
 include_directories(ext)
 
 include_directories(Common)
-if(USING_GLES2 OR (USING_EGL AND NOT USING_FBDEV))
+# libnx has no X11 to find, and GLES there comes from the Switch's own EGL.
+if((USING_GLES2 OR (USING_EGL AND NOT USING_FBDEV)) AND NOT USE_LIBNX)
 	find_package(X11)
 endif()
 
@@ -1539,6 +1571,20 @@ if(TargetBin)
 		target_link_libraries(${TargetBin} ${CMAKE_THREAD_LIBS_INIT} ${targetExtraLibs} ppsspp_ui)
 	else()
 		target_link_libraries(${TargetBin} ${CMAKE_THREAD_LIBS_INIT} ${targetExtraLibs} Core)
+	endif()
+	if(USE_LIBNX)
+		# The homebrew package. It reads its assets from /switch/ppsspp/assets on the SD card.
+		execute_process(COMMAND git describe --always
+			WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+			OUTPUT_VARIABLE NRO_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+		# The NACP has 16 bytes for it, so v1.20.4-5532-gaf92105e81 becomes 1.20.4-5532.
+		string(REGEX REPLACE "^v" "" NRO_VERSION "${NRO_VERSION}")
+		string(REGEX REPLACE "-g[0-9a-f]+$" "" NRO_VERSION "${NRO_VERSION}")
+		if(NOT NRO_VERSION)
+			set(NRO_VERSION "unknown")
+		endif()
+		nx_generate_nacp(${TargetBin}.nacp NAME "PPSSPP" AUTHOR "PPSSPP Team" VERSION "${NRO_VERSION}")
+		nx_create_nro(${TargetBin} NACP ${TargetBin}.nacp ICON ${CMAKE_SOURCE_DIR}/icons/icon-256.jpg)
 	endif()
 endif()
 

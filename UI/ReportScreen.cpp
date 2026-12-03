@@ -58,7 +58,7 @@ protected:
 		return static_cast<UI::StickyChoice *>(group_->GetViewByIndex(i));
 	}
 
-	LinearLayout *group_;
+	UI::FlowLayout *group_;
 
 private:
 	void OnChoiceClick(UI::EventParams &e);
@@ -71,12 +71,13 @@ RatingChoice::RatingChoice(std::string_view captionKey, int *value, UI::LayoutPa
 	SetSpacing(0.0f);
 
 	auto rp = GetI18NCategory(I18NCat::REPORTING);
-	group_ = new LinearLayout(ORIENT_HORIZONTAL);
+	group_ = new UI::FlowLayout();
 	Add(new UI::TextView(rp->T(captionKey), FLAG_WRAP_TEXT, false))->SetShadow(true);
 	Add(group_);
 
 	group_->SetSpacing(0.0f);
 	RatingChoice::SetupChoices();
+	group_->SetRoundCorners();
 }
 
 void RatingChoice::Update() {
@@ -156,6 +157,7 @@ void CompatRatingChoice::SetupChoices() {
 	AddChoice(2, rp->T("In-game"));
 	AddChoice(3, rp->T("Menu/Intro"));
 	AddChoice(4, rp->T("Nothing"));
+	group_->SetRoundCorners();
 }
 
 ReportScreen::ReportScreen(const Path &gamePath)
@@ -256,10 +258,15 @@ void ReportScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 	auto rp = GetI18NCategory(I18NCat::REPORTING);
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 
-	parent->Add(new Choice(rp->T("Open Browser"), ImageID("I_LINK_OUT")))->OnClick.Handle(this, &ReportScreen::HandleBrowser);
-	submit_ = new Choice(rp->T("Submit Feedback"), ImageID("I_CHECKMARK"));
-	parent->Add(submit_)->OnClick.Handle(this, &ReportScreen::HandleSubmit);
+	ChoiceGroupList *list = parent->Add(new ChoiceGroupList());
+
+	list->SetSpacing(12);
+
+	submit_ = list->Add(new ChoiceGroup())->Add(new Choice(rp->T("Submit Feedback"), ImageID("I_CHECKMARK")));
+	submit_->OnClick.Handle(this, &ReportScreen::HandleSubmit);
 	submit_->SetEnabled(false); // Waiting for CRC
+
+	list->Add(new ChoiceGroup())->Add(new Choice(rp->T("Open Browser"), ImageID("I_LINK_OUT")))->OnClick.Handle(this, &ReportScreen::HandleBrowser);
 
 	UpdateSubmit();
 }
@@ -267,21 +274,18 @@ void ReportScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 void ReportScreen::CreateContentViews(UI::ViewGroup *parent) {
 	using namespace UI;
 
-	UI::ScrollView *scroll = new UI::ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(1.0f));
-	UI::LinearLayout *leftColumnItems = new UI::LinearLayout(ORIENT_VERTICAL, new UI::LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT));
-
-	scroll->Add(leftColumnItems);
-	parent->Add(scroll);
+	UI::ScrollView *scroll = parent->Add(new UI::ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(1.0f)));
+	UI::ChoiceGroupList *leftColumnItems = scroll->Add(new ChoiceGroupList());
 
 	auto rp = GetI18NCategory(I18NCat::REPORTING);
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 
 	bool portrait = GetDeviceOrientation() == DeviceOrientation::Portrait;
 
-	leftColumnItems->Add(new TextView(rp->T("FeedbackDesc", "How's the emulation? Let us and the community know!"), FLAG_WRAP_TEXT, false, new LinearLayoutParams(Margins(12, 5, 0, 5))))->SetShadow(true);
+	leftColumnItems->Add(new TextView(rp->T("FeedbackDesc", "How's the emulation? Let us and the community know!"), FLAG_WRAP_TEXT, false))->SetShadow(true);
 	if (!Reporting::IsEnabled()) {
 		auto sy = GetI18NCategory(I18NCat::SYSTEM);
-		reportingNotice_ = leftColumnItems->Add(new TextView(rp->T("FeedbackDisabled", "Compatibility server reports must be enabled."), FLAG_WRAP_TEXT, false, new LinearLayoutParams(Margins(12, 5, 0, 5))));
+		reportingNotice_ = leftColumnItems->Add(new TextView(rp->T("FeedbackDisabled", "Compatibility server reports must be enabled."), FLAG_WRAP_TEXT, false));
 		reportingNotice_->SetShadow(true);
 		reportingNotice_->SetTextColor(0xFF3030FF);
 		CheckBox *reporting = leftColumnItems->Add(new CheckBox(&enableReporting_, sy->T("Enable Compatibility Server Reports")));
@@ -293,21 +297,20 @@ void ReportScreen::CreateContentViews(UI::ViewGroup *parent) {
 
 #ifdef MOBILE_DEVICE
 	if (!Core_GetPowerSaving() && !Reporting::HasCRC(gamePath_)) {
-		auto crcWarning = new TextView(rp->T("FeedbackIncludeCRC", "Note: Battery will be used to send a disc CRC"), FLAG_WRAP_TEXT, false, new LinearLayoutParams(Margins(12, 5, 0, 5)));
+		auto crcWarning = new TextView(rp->T("FeedbackIncludeCRC", "Note: Battery will be used to send a disc CRC"), FLAG_WRAP_TEXT, false);
 		crcWarning->SetShadow(true);
 		crcWarning->SetEnabledPtr(&enableReporting_);
 		leftColumnItems->Add(crcWarning);
 	}
 #endif
 
-	crcInfo_ = new TextView("", FLAG_WRAP_TEXT, false, new LinearLayoutParams(Margins(12, 5, 0, 5)));
+	crcInfo_ = leftColumnItems->Add(new TextView("", FLAG_WRAP_TEXT, false));
 	crcInfo_->SetShadow(true);
 	crcInfo_->SetVisibility(V_GONE);
-	leftColumnItems->Add(crcInfo_);
 
 	if (tookScreenshot_ && !screenshotFilename_.empty()) {
-		leftColumnItems->Add(new CheckBox(&includeScreenshot_, rp->T("FeedbackIncludeScreen", "Include a screenshot")))->SetEnabledPtr(&enableReporting_);
-		screenshot_ = leftColumnItems->Add(new AsyncImageFileView(screenshotFilename_, IS_KEEP_ASPECT, new LinearLayoutParams(300, WRAP_CONTENT, Margins(12, 0))));
+		leftColumnItems->Add(new ChoiceGroup())->Add(new CheckBox(&includeScreenshot_, rp->T("FeedbackIncludeScreen", "Include a screenshot")))->SetEnabledPtr(&enableReporting_);
+		screenshot_ = leftColumnItems->Add(new AsyncImageFileView(screenshotFilename_, IS_KEEP_ASPECT, new LinearLayoutParams(300, WRAP_CONTENT)));
 	} else {
 		if (tookScreenshot_) {
 			includeScreenshot_ = false;
@@ -316,7 +319,7 @@ void ReportScreen::CreateContentViews(UI::ViewGroup *parent) {
 	}
 
 	leftColumnItems->Add(new CompatRatingChoice("Overall", (int *)&overall_))->SetEnabledPtrs(&enableReporting_)->OnChoice.Handle(this, &ReportScreen::HandleChoice);
-	overallDescription_ = leftColumnItems->Add(new TextView("", FLAG_WRAP_TEXT, false, new LinearLayoutParams(Margins(10, 0))));
+	overallDescription_ = leftColumnItems->Add(new TextView("", FLAG_WRAP_TEXT, false));
 	overallDescription_->SetShadow(true);
 
 	LinearLayout *ratingsHolder = new LinearLayoutList(ORIENT_VERTICAL, new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT));
@@ -433,6 +436,9 @@ void ReportFinishScreen::CreateDialogViews(UI::ViewGroup *parent) {
 	parent->Add(new Spacer(20.0f));
 
 	parent->Add(new Choice(rp->T("View Feedback"), ImageID("I_LINK_OUT"), new LayoutParams(WRAP_CONTENT, ITEM_HEIGHT)))->OnClick.Handle(this, &ReportFinishScreen::HandleViewFeedback);
+
+	// The new views start out with the waiting text, so update() has to fill in the result again.
+	setStatus_ = false;
 }
 
 void ReportFinishScreen::update() {

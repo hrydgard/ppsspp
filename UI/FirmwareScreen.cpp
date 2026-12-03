@@ -16,6 +16,7 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include "Common/Data/Text/I18n.h"
+#include "Common/System/OSD.h"
 #include "Common/Data/Text/Parsers.h"
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
@@ -33,6 +34,7 @@
 #include "Core/System.h"
 #include "Core/Util/PathUtil.h"
 
+#include "UI/BackgroundAudio.h"
 #include "UI/FirmwareScreen.h"
 #include "UI/GameInfoCache.h"
 #include "UI/InstallUpdateScreen.h"
@@ -61,6 +63,7 @@ void FirmwareScreen::StartScan(bool eraseFirst) {
 		[state = scan_, nandRoot = nandRoot_, eraseFirst]() {
 		if (eraseFirst) {
 			EraseInstalledFirmware(nandRoot, &state->eraseError);
+			state->erased = true;
 		}
 		ReadInstalledFirmwareInfo(nandRoot, &state->info);
 		// Everything above is published by this store.
@@ -77,6 +80,12 @@ void FirmwareScreen::update() {
 	}
 	if (!scan_->eraseError.empty()) {
 		ERROR_LOG(Log::Loader, "Failed to erase the firmware: %s", scan_->eraseError.c_str());
+		// Otherwise the firmware just stays listed, with no word on why.
+		g_OSD.Show(OSDType::MESSAGE_ERROR, T(I18NCat::SYSTEM, "Failed"), scan_->eraseError);
+	}
+	if (scan_->erased) {
+		// Back to our own UI sounds.
+		g_BackgroundAudio.SFX().ReloadSamples();
 	}
 	info_ = scan_->info;
 	scan_.reset();
@@ -147,14 +156,8 @@ void FirmwareScreen::CreateContentViews(UI::ViewGroup *parent) {
 
 	ChoiceGroup *content = list->Add(new ChoiceGroup(sy->T("Contents")));
 	content->Add(new InfoItem(sy->T("Fonts"), info_.fontCount));
-	if (fullFirmware) {
-		content->Add(new InfoItem(sy->T("Kernel modules"), info_.kernelModuleCount));
-	}
 	if (fullFirmware || info_.hasVsh) {
 		content->Add(new InfoItem(sy->T("XMB (VSH)"), info_.hasVsh ? di->T("Yes") : di->T("No")));
-	}
-	if (fullFirmware) {
-		content->Add(new InfoItem(sy->T("Files"), info_.fileCount));
 	}
 	content->Add(new InfoItem(st->T("Size"), NiceSizeFormat(info_.totalSize)));
 }
@@ -179,7 +182,8 @@ void FirmwareScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 	ChoiceGroup *launchGroup = groups->Add(new ChoiceGroup());
 	Choice *launch = launchGroup->Add(new Choice(sy->T("Launch XMB"), ImageID("I_PLAY")));
 
-	ChoiceGroup *actions = groups->Add(new ChoiceGroup());
+	// Only added if something ends up in it.
+	ChoiceGroup *actions = new ChoiceGroup();
 	launch->OnClick.Add([this](UI::EventParams &) {
 		LaunchVSH();
 	});
@@ -205,6 +209,11 @@ void FirmwareScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 		actions->Add(new Choice(sy->T("Show firmware folder")))->OnClick.Add([this](UI::EventParams &) {
 			System_LaunchUrl(LaunchUrlType::LOCAL_FOLDER, nandRoot_.ToString());
 		});
+	}
+	if (actions->GetNumSubviews() > 0) {
+		groups->Add(actions);
+	} else {
+		delete actions;
 	}
 
 	auto di = GetI18NCategory(I18NCat::DIALOG);

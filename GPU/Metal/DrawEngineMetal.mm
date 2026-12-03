@@ -509,7 +509,7 @@ void DrawEngineMetal::ConvertStateToKeys(int prim) {
 		} else {
 			if (!IsDepthTestEffectivelyDisabled()) {
 				key.depthTestEnable = true;
-				key.depthCompare = gstate.getDepthTestFunction();
+				key.depthCompare = DepthTestFunctionForDraw();
 				key.depthWriteEnable = gstate.isDepthWriteEnabled();
 				UpdateEverUsedEqualDepth(gstate.getDepthTestFunction());
 			}
@@ -676,6 +676,9 @@ void DrawEngineMetal::Flush() {
 		ClipInfoFlags changed = (ClipInfoFlags)((u32)clipInfoFlags_ ^ (u32)lastClipInfoFlags_);
 		if (changed & (ClipInfoFlags::DepthClampFragment | ClipInfoFlags::MinMaxZDiscard)) {
 			gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE);
+		}
+		if (changed & ClipInfoFlags::NoNearClip) {
+			gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE);
 		}
 		if (changed & ClipInfoFlags::FlatZ) {
 			gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);

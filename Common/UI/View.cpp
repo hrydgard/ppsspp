@@ -204,6 +204,10 @@ Clickable::Clickable(LayoutParams *layoutParams)
 	bgColor_->Persist();
 }
 
+void View::DrawFocusOutline(UIContext &dc, float radius) const {
+	dc.Draw()->DrawRoundRect(bounds_, radius, dc.GetTheme().itemFocusedStyle.background.color, RoundRectStyle::OutlineThin, roundCorners_);
+}
+
 void Clickable::DrawBG(UIContext &dc, const Style &style, float radius) {
 	if (style.background.type == DRAW_SOLID_COLOR) {
 		if (time_now_d() - bgColorLast_ >= 0.25f) {
@@ -220,9 +224,8 @@ void Clickable::DrawBG(UIContext &dc, const Style &style, float radius) {
 		dc.Draw()->DrawRoundRect(bounds_, radius, 0xFFFFFFFF, RoundRectStyle::OutlineThin, roundCorners_);
 	}
 	// Disabled items can be focused (to read them), but keep their disabled background.
-	// Outline them in the focus color instead.
 	if (HasFocus() && !IsEnabled()) {
-		dc.Draw()->DrawRoundRect(bounds_, radius, dc.GetTheme().itemFocusedStyle.background.color, RoundRectStyle::OutlineThin, roundCorners_);
+		DrawFocusOutline(dc, radius);
 	}
 }
 
@@ -375,6 +378,11 @@ bool StickyChoice::Touch(const TouchInput &touch) {
 		return contains;
 	}
 
+	// Ignore buttons other than the left one.
+	if ((touch.flags & TouchInputFlags::MOUSE) && (touch.buttons & 1) == 0) {
+		return contains;
+	}
+
 	if (touch.flags & TouchInputFlags::DOWN) {
 		if (contains) {
 			dragging_ = true;
@@ -405,7 +413,7 @@ bool StickyChoice::Key(const KeyInput &key) {
 	if (key.flags & KeyInputFlags::DOWN) {
 		if (IsAcceptKey(key)) {
 			down_ = true;
-			UI::PlayUISound(UI::UISound::TOGGLE_ON);
+			// Choice::ClickInternal plays the sound.
 			ClickInternal();
 			return true;
 		}
@@ -501,18 +509,30 @@ void Choice::ClickInternal() {
 }
 
 void Choice::GetContentDimensionsBySpec(const UIContext &dc, MeasureSpec horiz, MeasureSpec vert, float &w, float &h) const {
+	MeasureWithTextPadding(dc, horiz, textPadding_, w, h);
+}
+
+// The text's left and right padding, the same in measuring and drawing so the text wraps the same.
+void Choice::GetTextPadding(const UIContext &dc, float *left, float *right) const {
+	// An image goes in a square slot on the left. It's ITEM_HEIGHT wide, rather than as wide as the
+	// choice is tall, since the height isn't known yet when measuring.
+	*left = image_.isValid() ? ITEM_HEIGHT : 12.0f;
+	*right = 12.0f;
+	if (rightIconImage_.isValid()) {
+		float imgW, imgH;
+		dc.Draw()->GetAtlas()->measureImage(rightIconImage_, &imgW, &imgH);
+		*right = std::max(ITEM_HEIGHT, imgW);
+	}
+}
+
+void Choice::MeasureWithTextPadding(const UIContext &dc, MeasureSpec horiz, const Padding &textPadding, float &w, float &h) const {
 	float totalW = 0.0f;
 	float totalH = 0.0f;
 	if (!text_.empty() && !hideTitle_) {
-		int paddingLeft = 12;
-		int paddingRight = 12;
-		if (rightIconImage_.isValid()) {
-			float imgW, imgH;
-			dc.Draw()->GetAtlas()->measureImage(rightIconImage_, &imgW, &imgH);
-			paddingRight = std::max(ITEM_HEIGHT, imgW);
-		}
+		float paddingLeft, paddingRight;
+		GetTextPadding(dc, &paddingLeft, &paddingRight);
 
-		float availWidth = horiz.size - paddingLeft - paddingRight - textPadding_.horiz() - totalW;
+		float availWidth = horiz.size - paddingLeft - paddingRight - textPadding.horiz();
 		if (availWidth < 0.0f) {
 			// Let it have as much space as it needs.
 			availWidth = MAX_ITEM_SIZE;
@@ -524,11 +544,8 @@ void Choice::GetContentDimensionsBySpec(const UIContext &dc, MeasureSpec horiz, 
 		dc.MeasureTextRect(dc.GetTheme().uiFont, scale, scale, text_, availWidth, &textW, &textH, FLAG_WRAP_TEXT);
 		textW += 4;  // We need a small fudge factor here, not sure why yet.
 		totalH = std::max(totalH, textH);
-		totalW += textW;
-		if (image_.isValid()) {
-			totalW += 12;
-			totalW += totalH;
-		}
+		// The 24 added below covers 12 of padding on each side, so only add what the image slot takes beyond that.
+		totalW += textW + paddingLeft - 12.0f;
 	} else {
 		if (image_.isValid()) {
 			dc.Draw()->GetAtlas()->measureImage(image_, &w, &h);
@@ -559,31 +576,20 @@ void Choice::Draw(UIContext &dc) {
 			DrawIconShine(dc, b.Inset(5.0f, 5.0f), 0.65f, false);
 		}
 	} else if (!text_.empty() && !hideTitle_) {
-		int paddingLeft = 12;
-		int paddingRight = 12;
+		float paddingLeft, paddingRight;
+		GetTextPadding(dc, &paddingLeft, &paddingRight);
 
 		if (image_.isValid()) {
-			paddingLeft = 0;
-			const AtlasImage *image = dc.Draw()->GetAtlas()->getImage(image_);
-			if (image) {
-				_dbg_assert_(image);
-				// TODO: Use scale rotation and flip here as well (DrawImageRotated is always ALIGN_CENTER for now)
-				dc.Draw()->DrawImage(image_, bounds.x + bounds.h * 0.5f + paddingLeft, bounds.centerY(), 1.0f, style.fgColor, ALIGN_CENTER);
-
-				paddingLeft += bounds.h;
-			}
-		}
-
-		if (rightIconImage_.isValid()) {
-			float imgW, imgH;
-			dc.Draw()->GetAtlas()->measureImage(rightIconImage_, &imgW, &imgH);
-			paddingRight = std::max(ITEM_HEIGHT, imgW);
+			// TODO: Use scale rotation and flip here as well (DrawImageRotated is always ALIGN_CENTER for now)
+			dc.Draw()->DrawImage(image_, bounds.x + paddingLeft * 0.5f, bounds.centerY(), 1.0f, style.fgColor, ALIGN_CENTER);
 		}
 
 		float availWidth = bounds.w - (paddingLeft + paddingRight + textPadding_.horiz());
+		Bounds textBounds(bounds.x + paddingLeft + textPadding_.left, bounds.y, availWidth, bounds.h);
 
 		if (centered_) {
-			dc.DrawTextRectSqueeze(dc.GetTheme().uiFont, text_, bounds, style.fgColor, ALIGN_CENTER | FLAG_WRAP_TEXT | drawTextFlags_);
+			// Centered in the same space it was measured in.
+			dc.DrawTextRectSqueeze(dc.GetTheme().uiFont, text_, textBounds, style.fgColor, ALIGN_CENTER | FLAG_WRAP_TEXT | drawTextFlags_);
 		} else {
 			if (rightIconImage_.isValid()) {
 				uint32_t col = rightIconKeepColor_ ? 0xffffffff : style.fgColor; // Don't apply theme to gold icon
@@ -596,7 +602,6 @@ void Choice::Draw(UIContext &dc) {
 				}
 				dc.Draw()->DrawImageRotated(rightIconImage_, iconX, bounds.centerY(), rightIconScale_, rightIconRot_, col, rightIconFlipH_);
 			}
-			Bounds textBounds(bounds.x + paddingLeft + textPadding_.left, bounds.y, availWidth, bounds.h);
 			dc.DrawTextRectSqueeze(dc.GetTheme().uiFont, text_, textBounds, style.fgColor, ALIGN_VCENTER | FLAG_WRAP_TEXT | drawTextFlags_);
 		}
 		dc.SetFontScale(1.0f, 1.0f);
@@ -626,8 +631,8 @@ void InfoItem::GetContentDimensionsBySpec(const UIContext &dc, MeasureSpec horiz
 	float w1, h1, w2, h2;
 
 	if (rightText_.empty()) {
-		// There's only one text, and that should wrap.
-		if (horiz.type == MeasureSpecType::AT_MOST) {
+		// There's only one text, and that should wrap. Draw wraps it to any width we get, exact ones too.
+		if (horiz.type != MeasureSpecType::UNSPECIFIED) {
 			float availableWidth = horiz.size - 24;
 			dc.MeasureTextRect(dc.GetTheme().uiFont, 1.0f, 1.0f, text_, availableWidth, &w, &h, FLAG_WRAP_TEXT);
 		} else {
@@ -639,7 +644,7 @@ void InfoItem::GetContentDimensionsBySpec(const UIContext &dc, MeasureSpec horiz
 
 	dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, text_, &w1, &h1, 0);
 
-	if (horiz.type == MeasureSpecType::AT_MOST) {
+	if (horiz.type != MeasureSpecType::UNSPECIFIED) {
 		float availableWidth = horiz.size - w1 - 24;
 		dc.MeasureTextRect(dc.GetTheme().uiFont, 1.0f, 1.0f, rightText_, availableWidth, &w2, &h2, FLAG_WRAP_TEXT);
 	} else {
@@ -654,14 +659,12 @@ void InfoItem::GetContentDimensionsBySpec(const UIContext &dc, MeasureSpec horiz
 void InfoItem::Draw(UIContext &dc) {
 	Item::Draw(dc);
 
-	UI::Style style;
-	if (HasFocus()) {
-		style = dc.GetTheme().itemFocusedStyle;
-	} else {
-		style = dc.GetTheme().itemStyle;
-	}
+	const UI::Style &style = dc.GetTheme().itemStyle;
 
 	dc.FillRoundRect(style.background, bounds_, dc.GetTheme().choiceRoundRadius, roundCorners_);
+	if (HasFocus()) {
+		DrawFocusOutline(dc, dc.GetTheme().choiceRoundRadius);
+	}
 
 	if (rightText_.empty()) {
 		int paddingX = 12;
@@ -928,6 +931,10 @@ std::string CheckBox::DescribeText() const {
 }
 
 void CheckBox::GetContentDimensions(const UIContext &dc, float &w, float &h) const {
+	GetContentDimensionsBySpec(dc, MeasureSpec(UNSPECIFIED), MeasureSpec(UNSPECIFIED), w, h);
+}
+
+void CheckBox::GetContentDimensionsBySpec(const UIContext &dc, MeasureSpec horiz, MeasureSpec vert, float &w, float &h) const {
 	ImageID image = Toggled() ? dc.GetTheme().checkOn : dc.GetTheme().checkOff;
 	if (imageID_.isValid()) {
 		image = imageID_;
@@ -944,25 +951,33 @@ void CheckBox::GetContentDimensions(const UIContext &dc, float &w, float &h) con
 		return;
 	}
 
-	// The below code is kinda wacky, we shouldn't involve bounds_ here.
+	// The width we'll be laid out, and so drawn, with. Measuring against bounds_ instead used the previous
+	// layout's width, which is 0 before the first one.
+	float width = layoutParams_->width;
+	if (width < 0.0f) {
+		width = horiz.type == UNSPECIFIED ? 0.0f : horiz.size;
+	} else {
+		ApplyBoundBySpec(width, horiz);
+	}
 
-	// Padding right of the checkbox image too.
-	float availWidth = bounds_.w - paddingX * 2 - imageW - paddingX;
-	if (availWidth < 0.0f) {
+	// Padding right of the checkbox image too. Same as in Draw.
+	float availWidth = width - paddingX * 2 - imageW - paddingX;
+	if (availWidth <= 0.0f) {
 		// Let it have as much space as it needs.
 		availWidth = MAX_ITEM_SIZE;
 	}
 
+	float textW = 0.0f;
 	if (!text_.empty()) {
 		float scale = dc.CalculateTextScale(dc.GetTheme().uiFont, text_, availWidth);
 
-		float actualWidth, actualHeight;
-		dc.MeasureTextRect(dc.GetTheme().uiFont, scale, scale, text_, availWidth, &actualWidth, &actualHeight, ALIGN_VCENTER | FLAG_WRAP_TEXT);
+		float actualHeight;
+		dc.MeasureTextRect(dc.GetTheme().uiFont, scale, scale, text_, availWidth, &textW, &actualHeight, ALIGN_VCENTER | FLAG_WRAP_TEXT);
 		h = std::max(actualHeight, ITEM_HEIGHT);
 	} else {
 		h = std::max(imageH, ITEM_HEIGHT);
 	}
-	w = bounds_.w;
+	w = width > 0.0f ? width : textW + paddingX * 3 + imageW;
 }
 
 BitCheckBox::BitCheckBox(uint32_t *bitfield, uint32_t bit, std::string_view text, std::string_view smallText, LayoutParams *layoutParams)
@@ -1242,14 +1257,12 @@ void TextView::Draw(UIContext &dc) {
 		dc.Flush();
 		dc.PushScissor(bounds_);
 	}
-	// In case it's been made focusable.
-	if (HasFocus()) {
-		UI::Style style = dc.GetTheme().itemFocusedStyle;
-		style.background.color &= 0x7fffffff;
-		dc.FillRect(style.background, bounds_);
-	}
 	if (frame_) {
 		dc.Draw()->DrawRoundRect(bounds_, dc.GetTheme().choiceRoundRadius, textColor, RoundRectStyle::OutlineThin);
+	}
+	// In case it's been made focusable.
+	if (HasFocus()) {
+		DrawFocusOutline(dc, dc.GetTheme().choiceRoundRadius);
 	}
 
 	const FontStyle *style = GetTextStyle(dc, textSize_);
@@ -1379,12 +1392,18 @@ void TextEdit::Draw(UIContext &dc) {
 
 	textBounds.x = textX - scrollPos_;
 
-	std::string textToDisplay = text_;
-	if (passwordMasking_) {
-		for (int i = 0; i < textToDisplay.size(); i++) {
-			textToDisplay[i] = '*';
+	// What's shown of the text up to a byte offset. Masked, that's one star per character, not per byte.
+	auto displayPrefix = [this](int end) {
+		if (!passwordMasking_) {
+			return text_.substr(0, end);
 		}
-	}
+		int numChars = 0;
+		for (int i = 0; i < end; u8_inc(text_.c_str(), &i)) {
+			numChars++;
+		}
+		return std::string(numChars, '*');
+	};
+	const std::string textToDisplay = displayPrefix((int)text_.size());
 
 	if (text_.empty()) {
 		if (placeholderText_.size()) {
@@ -1396,7 +1415,7 @@ void TextEdit::Draw(UIContext &dc) {
 	}
 
 	// Hack to find the caret position. Might want to find a better way...
-	dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, textToDisplay.substr(0, caret_), &w, &h, ALIGN_VCENTER | ALIGN_LEFT | align_);
+	dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, displayPrefix(caret_), &w, &h, ALIGN_VCENTER | ALIGN_LEFT | align_);
 	float caretX = w - scrollPos_;
 	if (caretX > origTextBounds.w) {
 		scrollPos_ += caretX - origTextBounds.w;
@@ -1410,7 +1429,7 @@ void TextEdit::Draw(UIContext &dc) {
 	if (selectAtX_ >= 0) {
 		caret_ = -1;
 		for (int i = 0; i <= text_.size(); ) {
-			dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, textToDisplay.substr(0, i), &w, &h, ALIGN_VCENTER | ALIGN_LEFT | align_);
+			dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, displayPrefix(i), &w, &h, ALIGN_VCENTER | ALIGN_LEFT | align_);
 			float charX = w - scrollPos_;
 			if (charX >= selectAtX_ - 3) {
 				caret_ = i;
@@ -1491,10 +1510,29 @@ bool TextEdit::Backspace() {
 		u8_dec(text_.c_str(), &begCaret);
 		undo_ = text_;
 		text_.erase(text_.begin() + begCaret, text_.begin() + caret_);
-		caret_--;
+		caret_ = begCaret;
 		return true;
 	}
 	return false;
+}
+
+// Deletes back to the start of the previous word, skipping any spaces in front of the caret first.
+bool TextEdit::BackspaceWord() {
+	if (caret_ <= 0) {
+		return false;
+	}
+	int begCaret = caret_;
+	// UTF-8 continuation bytes are never spaces, so checking single bytes is safe.
+	while (begCaret > 0 && text_[begCaret - 1] == ' ') {
+		begCaret--;
+	}
+	while (begCaret > 0 && text_[begCaret - 1] != ' ') {
+		begCaret--;
+	}
+	undo_ = text_;
+	text_.erase(text_.begin() + begCaret, text_.begin() + caret_);
+	caret_ = begCaret;
+	return true;
 }
 
 bool TextEdit::Key(const KeyInput &input) {
@@ -1528,10 +1566,18 @@ bool TextEdit::Key(const KeyInput &input) {
 			}
 			break;
 		case NKCODE_DEL:
-			if (Backspace()) {
+		{
+			// Ctrl+Backspace deletes a word, or Option+Backspace on Apple platforms.
+#if PPSSPP_PLATFORM(MAC) || PPSSPP_PLATFORM(IOS)
+			const KeyInputFlags wordMod = KeyInputFlags::ModAlt;
+#else
+			const KeyInputFlags wordMod = KeyInputFlags::ModCtrl;
+#endif
+			if ((input.flags & wordMod) ? BackspaceWord() : Backspace()) {
 				textChanged = true;
 			}
 			break;
+		}
 		case NKCODE_ENTER:
 		case NKCODE_NUMPAD_ENTER:
 			{
@@ -1566,12 +1612,15 @@ bool TextEdit::Key(const KeyInput &input) {
 
 						size_t maxPaste = maxLen_ - text_.size();
 						if (clipText.size() > maxPaste) {
+							// Keep the whole characters that fit.
 							int end = 0;
-							while ((size_t)end < maxPaste) {
-								u8_inc(clipText.c_str(), &end);
-							}
-							if (end > 0) {
-								u8_dec(clipText.c_str(), &end);
+							while (true) {
+								int next = end;
+								u8_inc(clipText.c_str(), &next);
+								if ((size_t)next > maxPaste) {
+									break;
+								}
+								end = next;
 							}
 							clipText = clipText.substr(0, end);
 						}
@@ -1581,7 +1630,10 @@ bool TextEdit::Key(const KeyInput &input) {
 				}
 				break;
 			case NKCODE_Z:
-				text_ = undo_;
+				if (text_ != undo_) {
+					text_ = undo_;
+					textChanged = true;
+				}
 				break;
 			default:
 				break;
@@ -1622,6 +1674,10 @@ bool TextEdit::Key(const KeyInput &input) {
 void TextEdit::InsertAtCaret(const char *text) {
 	_dbg_assert_(caret_ >= 0 && caret_ <= (int)text_.size());
 	size_t len = strlen(text);
+	// The on-screen keyboard comes straight here.
+	if (text_.size() + len > maxLen_) {
+		return;
+	}
 	for (size_t i = 0; i < len; i++) {
 		text_.insert(text_.begin() + caret_, text[i]);
 		caret_++;
@@ -1720,17 +1776,51 @@ void TriggerButton::GetContentDimensions(const UIContext &dc, float &w, float &h
 	dc.Draw()->GetAtlas()->measureImage(imageBackground_, &w, &h);
 }
 
+void SliderKeyRepeat::Start(InputKeyCode key) {
+	key_ = key;
+	startTime_ = time_now_d();
+	lastTime_ = startTime_;
+	accum_ = 0.0;
+}
+
+int SliderKeyRepeat::Update(int numSteps) {
+	if (key_ == NKCODE_UNKNOWN) {
+		return 0;
+	}
+	// Starts at startRate steps per second and doubles every doublingTime seconds, up to a rate
+	// that crosses the whole range in two seconds.
+	const double delay = 0.3;
+	const double startRate = 6.0;
+	const double doublingTime = 0.6;
+	const double now = time_now_d();
+	const double held = now - startTime_ - delay;
+	if (held <= 0.0) {
+		lastTime_ = now;
+		return 0;
+	}
+	const double maxRate = std::max(startRate, numSteps * 0.5);
+	const double rate = std::min(maxRate, startRate * pow(2.0, held / doublingTime));
+	accum_ += rate * (now - lastTime_);
+	lastTime_ = now;
+	const int steps = (int)accum_;
+	accum_ -= steps;
+	return steps;
+}
+
 bool Slider::Key(const KeyInput &input) {
 	if (HasFocus() && (input.flags & KeyInputFlags::DOWN) && !(input.flags & KeyInputFlags::IS_REPEAT)) {
+		// The focus code sends its own repeats of a held key (without IS_REPEAT). We repeat it ourselves.
+		if (repeat_.IsHeld(input.keyCode)) {
+			return true;
+		}
 		if (ApplyKey(input.keyCode)) {
 			Clamp();
-			repeat_ = 0;
-			repeatCode_ = input.keyCode;
+			repeat_.Start(input.keyCode);
 			return true;
 		}
 		return false;
-	} else if ((input.flags & KeyInputFlags::UP) && input.keyCode == repeatCode_) {
-		repeat_ = -1;
+	} else if ((input.flags & KeyInputFlags::UP) && repeat_.IsHeld(input.keyCode)) {
+		repeat_.Stop();
 		return false;
 	} else {
 		return false;
@@ -1752,7 +1842,7 @@ bool Slider::ApplyKey(InputKeyCode keyCode) {
 		case NKCODE_DPAD_LEFT:
 		case NKCODE_MINUS:
 		case NKCODE_NUMPAD_SUBTRACT:
-		case NKCODE_PAGE_DOWN:
+		case NKCODE_PAGE_UP:
 			if (curIndex >= 1) {
 				*value_ = fixedChoices_[curIndex - 1];
 			}
@@ -1760,7 +1850,7 @@ bool Slider::ApplyKey(InputKeyCode keyCode) {
 		case NKCODE_DPAD_RIGHT:
 		case NKCODE_PLUS:
 		case NKCODE_NUMPAD_ADD:
-		case NKCODE_PAGE_UP:
+		case NKCODE_PAGE_DOWN:
 			if (curIndex < numFixedChoices_ - 1) {
 				*value_ = fixedChoices_[curIndex + 1];
 			}
@@ -1803,6 +1893,8 @@ bool Slider::ApplyKey(InputKeyCode keyCode) {
 		}
 	}
 
+	// So the handler doesn't see a value past the ends.
+	Clamp();
 	EventParams params{};
 	params.v = this;
 	params.a = (uint32_t)(*value_);
@@ -1827,7 +1919,7 @@ bool Slider::Touch(const TouchInput &input) {
 	}
 
 	// Cancel any key repeat.
-	repeat_ = -1;
+	repeat_.Stop();
 	return contains;
 }
 
@@ -1874,18 +1966,10 @@ std::string Slider::DescribeText() const {
 
 void Slider::Update() {
 	View::Update();
-	if (repeat_ >= 0) {
-		repeat_++;
-	}
-
-	if (repeat_ >= 47) {
-		ApplyKey(repeatCode_);
-		if ((maxValue_ - minValue_) / step_ >= 300) {
-			ApplyKey(repeatCode_);
-		}
-		Clamp();
-	} else if (repeat_ >= 12 && (repeat_ & 1) == 1) {
-		ApplyKey(repeatCode_);
+	const int numSteps = numFixedChoices_ ? (int)numFixedChoices_ : (maxValue_ - minValue_) / step_;
+	const int steps = repeat_.Update(numSteps);
+	for (int i = 0; i < steps; i++) {
+		ApplyKey(repeat_.Key());
 		Clamp();
 	}
 }
@@ -1922,15 +2006,18 @@ void Slider::GetContentDimensions(const UIContext &dc, float &w, float &h) const
 
 bool SliderFloat::Key(const KeyInput &input) {
 	if (HasFocus() && (input.flags & KeyInputFlags::DOWN) && !(input.flags & KeyInputFlags::IS_REPEAT)) {
+		// See Slider::Key.
+		if (repeat_.IsHeld(input.keyCode)) {
+			return true;
+		}
 		if (ApplyKey(input.keyCode)) {
 			Clamp();
-			repeat_ = 0;
-			repeatCode_ = input.keyCode;
+			repeat_.Start(input.keyCode);
 			return true;
 		}
 		return false;
-	} else if ((input.flags & KeyInputFlags::UP) && input.keyCode == repeatCode_) {
-		repeat_ = -1;
+	} else if ((input.flags & KeyInputFlags::UP) && repeat_.IsHeld(input.keyCode)) {
+		repeat_.Stop();
 		return false;
 	} else {
 		return false;
@@ -1967,6 +2054,7 @@ bool SliderFloat::ApplyKey(InputKeyCode keyCode) {
 
 	_dbg_assert_(!my_isnanorinf(*value_));
 
+	Clamp();
 	EventParams params{};
 	params.v = this;
 	params.a = (uint32_t)(*value_);
@@ -1989,7 +2077,7 @@ bool SliderFloat::Touch(const TouchInput &input) {
 	}
 
 	// Cancel any key repeat.
-	repeat_ = -1;
+	repeat_.Stop();
 	return contains;
 }
 
@@ -2028,15 +2116,10 @@ std::string SliderFloat::DescribeText() const {
 
 void SliderFloat::Update() {
 	View::Update();
-	if (repeat_ >= 0) {
-		repeat_++;
-	}
-
-	if (repeat_ >= 47) {
-		ApplyKey(repeatCode_);
-		Clamp();
-	} else if (repeat_ >= 12 && (repeat_ & 1) == 1) {
-		ApplyKey(repeatCode_);
+	// ApplyKey steps by a 50th of the range.
+	const int steps = repeat_.Update(50);
+	for (int i = 0; i < steps; i++) {
+		ApplyKey(repeat_.Key());
 		Clamp();
 	}
 }

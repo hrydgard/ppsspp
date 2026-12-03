@@ -200,6 +200,48 @@ else ifeq ($(platform), tvos-arm64)
 	PLATFORM_EXT = darwin
 	TARGET_ARCH = arm
 
+# Nintendo Switch
+else ifeq ($(platform), libnx)
+   include $(DEVKITPRO)/libnx/switch_rules
+   PIC = 1
+   TARGET := $(TARGET_NAME)_libretro_$(platform).a
+   CPUOPTS := -g -march=armv8-a -mtune=cortex-a57 -mtp=soft -mcpu=cortex-a57+crc+fp+simd
+   PLATCFLAGS = -D__aarch64__ -fPIE -I$(PORTLIBS)/include/ -I$(LIBNX)/include/ -ffunction-sections -fdata-sections -ftls-model=local-exec -DEGL
+   PLATCFLAGS += $(INCLUDE) -D__SWITCH__=1 -DMOBILE_DEVICE -DHAVE_LIBNX
+   # ext/aemu_postoffice's sock_impl.h only reaches for <netinet/in.h> under
+   # __unix/__APPLE__/__PSP__, so on the Switch sockaddr_in stays incomplete.
+   # Stand-in until that submodule learns about __SWITCH__; nothing else in the
+   # compiled set tests __unix (the two libretro-common users spell it __unix__).
+   PLATCFLAGS += -D__unix
+   # The Switch's struct in6_addr starts with its 16-bit words, so the
+   # IPv6 constants of ext/aemu_postoffice's enet don't compile; its sockets
+   # are IPv4 only anyway, as the postoffice client already builds enet
+   PLATCFLAGS += -DENET_IPV4_ONLY
+   WITH_DYNAREC = 1
+   STATIC_LINKING = 1
+   HAVE_NEON = 1
+   TARGET_ARCH = arm64
+
+# Nintendo Switch 2 (libounce): a dynamic core, a shared object turned into an NRO by elf2nro
+else ifeq ($(platform), libounce)
+   .DEFAULT_GOAL := all
+   include $(DEVKITPRO)/libounce/switch2_rules
+   CC := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-gcc
+   CXX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-g++
+   AS := $(CC)
+   TARGET := $(TARGET_NAME)_libretro_$(platform).nro
+   fpic := $(SWITCH2_SHARED_ARCH)
+   PLATCFLAGS = $(CPPFLAGS) -I$(LIBNX)/include -D_GNU_SOURCE -D__SWITCH__=1 -D__SWITCH2__ -DNO_MMAP -DMASKED_PSP_MEMORY -DMOBILE_DEVICE -DHAVE_LIBNX -DEGL
+   PLATCFLAGS += -D__unix -DENET_IPV4_ONLY
+   # switch2vars.sh with OUNCE_SHARED=1 (the buildbot) has the specs in LDFLAGS already; given
+   # twice, the linker script is an error
+   LDFLAGS := $(if $(findstring switch_shared.specs,$(LDFLAGS)),$(LDFLAGS),$(LDFLAGS) -specs=$(SWITCH2_SHARED_SPECS)) \
+      $(SWITCH2_SHARED_LIBPATHS) -shared -Wl,-soname,$(TARGET) -Wl,--version-script=link.T -Wl,-Bsymbolic
+   GL_LIB := $(LIBS)
+   WITH_DYNAREC = 1
+   HAVE_NEON = 1
+   TARGET_ARCH = arm64
+
 # Android
 else ifneq (,$(findstring android,$(platform)))
 	fpic = -fPIC
@@ -394,9 +436,19 @@ else
 	GLFLAGS += -DHAVE_OPENGL
 endif
 
-COREFLAGS += -D__LIBRETRO__ -DPPSSPP -DWITH_UPNP -DGLEW_STATIC -DGLEW_NO_GLU -DMINIUPNP_STATICLIB
-ifneq ($(platform), emscripten)
-	# ffmpeg does not work with emscripten
+COREFLAGS += -D__LIBRETRO__ -DPPSSPP
+
+# The Switch builds neither miniupnp nor glew (see Makefile.common), so the
+# defines that go with them would only promise something that is not there.
+ifeq (,$(filter libnx libounce,$(platform)))
+	COREFLAGS += -DWITH_UPNP -DGLEW_STATIC -DGLEW_NO_GLU -DMINIUPNP_STATICLIB
+endif
+
+# ffmpeg does not work with emscripten. On the Switch it is left out: the
+# sources in ext/ffmpeg have not been built or tested for it yet, and the
+# portlibs one is far newer than the media code here expects -
+# avcodec_find_decoder returns const AVCodec* there, for one.
+ifeq (,$(filter emscripten libnx libounce,$(platform)))
 	COREFLAGS += -DUSE_FFMPEG
 	BUILD_FFMPEG := 1
 endif
@@ -441,7 +493,7 @@ else
 endif
 
 ifeq (,$(findstring msvc,$(platform)))
-   CXXFLAGS += -std=c++17
+   CXXFLAGS += -std=gnu++17
 else
    CXXFLAGS += -std:c++17
 endif
@@ -511,6 +563,9 @@ $(FFMPEGDIR)/libffmpeg.a: $(FFMPEG_OBJECTS)
 $(TARGET): $(OBJECTS) $(FFMPEG_LIB)
 ifeq ($(STATIC_LINKING), 1)
 	$(AR) rcs $(TARGET) $(OBJECTS)
+else ifeq ($(platform), libounce)
+	$(LD) $(LINKOUT)$(@:.nro=.elf) $(OBJECTS) $(FFMPEG_LIB) $(LDFLAGS) $(GL_LIB)
+	$(DEVKITPRO)/tools/bin/elf2nro $(@:.nro=.elf) $@
 else
 	$(LD) $(LINKOUT)$@ $(OBJECTS) $(FFMPEG_LIB) $(LDFLAGS) $(GL_LIB)
 endif

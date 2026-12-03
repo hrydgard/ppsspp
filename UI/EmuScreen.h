@@ -38,6 +38,7 @@ struct DisplayLayoutConfig;
 
 class AsyncImageFileView;
 class ImposeHomeScreen;
+class GameBootAnimation;
 class ChatMenu;
 class ImDebugger;
 struct ImCommand;
@@ -90,6 +91,8 @@ private:
 	void UpdateGameOutput();
 	DeviceOrientation GameLayoutOrientation() const;
 	const DisplayLayoutConfig &GameLayoutConfig() const;
+	// Where the PSP's 480x272 screen is drawn, in UI coordinates.
+	Bounds PSPScreenBounds() const;
 	void OnDevTools(UI::EventParams &params);
 	void OpenChat(bool focus);
 
@@ -160,6 +163,11 @@ private:
 	// Set when the chat opens. Stick movements don't reach the control mapper while it's open (key
 	// releases do), so what's held is let go up front.
 	bool releaseMapperInput_ = false;
+	// OpenChat() was called while the chat menu didn't exist yet.
+	bool openChatAfterCreate_ = false;
+	bool openChatFocus_ = false;
+	// Character input is dropped until then, see VIRTKEY_OPENCHAT.
+	double ignoreCharsUntil_ = 0.0;
 
 	UI::Button *cardboardDisableButton_ = nullptr;
 
@@ -183,6 +191,8 @@ private:
 
 	// The HOME button's quit screen (as impose draws it on a PSP).
 	std::unique_ptr<ImposeHomeScreen> imposeHome_;
+	// The PSP's game start intro, while a game boots (see GameBootAnimation).
+	std::unique_ptr<GameBootAnimation> gameBoot_;
 };
 
 bool MustRunBehind();

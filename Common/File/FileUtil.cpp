@@ -434,7 +434,7 @@ std::string ResolvePath(std::string_view path) {
 	delete [] buf;
 	return output;
 
-#elif PPSSPP_PLATFORM(IOS)
+#elif PPSSPP_PLATFORM(IOS) || PPSSPP_PLATFORM(SWITCH)
 	// Resolving has wacky effects on documents paths.
 	return std::string(path);
 #else
@@ -585,13 +585,13 @@ bool Delete(const Path &filename, bool quiet) {
 		return false;
 	}
 
-	// Return true because we care about the file no
-	// being there, not the actual delete.
+	// A failure, like for content URIs. Callers that retry with another spelling of the name
+	// (DirectoryFileSystem::RemoveFile) depend on it.
 	if (!Exists(filename)) {
 		if (!quiet) {
-			WARN_LOG(Log::IO, "Delete: '%s' already does not exist", filename.c_str());
+			WARN_LOG(Log::IO, "Delete: '%s' does not exist", filename.c_str());
 		}
-		return true;
+		return false;
 	}
 
 	// We can't delete a directory

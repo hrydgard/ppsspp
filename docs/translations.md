@@ -47,6 +47,40 @@ from `Tools/langtool`:
 5. `cargo run -- validate` at the end, always. It checks that placeholders survived and exits
    non-zero if anything is off.
 
+## Writing a good translation
+
+Advice from a zh_CN translator who reviewed a batch of our AI translations (PR #23162; the verdict was
+that the work was decent but skipped the context):
+
+- **Respect the target language's own expression and grammar.** Write what a native UI would say,
+  not the English word order in other words. "Play game launch animation like the PSP" became
+  "播放 PSP 风格的游戏启动动画" (play a PSP-style launch animation), not "像PSP一样播放…".
+- **Interpret where a literal rendering wouldn't be understood.** Translate what the setting does,
+  which the call site tells you - the English key can be narrower or broader than its words:
+  - "Playing on TV" is drawn whenever the game is on another output, so it became "external screen".
+  - "Prevent loading overlays" is `bVulkanDisableImplicitLayers` - Steam/OBS-style screen overlays.
+    The old "防止加载重叠" (prevent loading overlap) was meaningless.
+  - "Load overlay image..." loads a bezel/border image, and says so in the new translation.
+  - "Rotate controls" rotates the direction the controls act in, not "the controls".
+- **Balance accuracy and comprehension.** Hints can be rephrased for the reader ("Keep this enabled
+  if you don't know what that means" → "if unsure what it does, keep it enabled"), and a checkbox
+  label can drop "instead of TCP" when unchecked already means TCP. Facts can't move: numbers, ranges,
+  defaults and which option is which stay exactly as in English.
+- **Use the current word for recent computer terms**, the one that language's users and its own
+  OS/app UIs use now, not a literal coinage: "deep link" is 直达链接 in zh_CN, a window "not focused"
+  is 失去焦点, and the file already calls the gesture bar 小白条.
+- **Be consistent within the file.** Use the term the file has settled on (zh_CN says 即时存档 for
+  savestate, so not 保存状态). A key that appears in more than one section gets the same translation
+  in each - "Rewind Snapshot Interval" had two different ones.
+- **Names are names.** Theme names describe the look: read `assets/themes/<name>.ini` and name the
+  colors (Strawberry → 草莓红, Vinewood → 橄榄藤绿) rather than translating the noun.
+- **Write for the widget.** A string shown as the body of a Delete/Cancel popup can end with the
+  question the language would naturally ask ("确定要继续？"), even where English just states the
+  consequence.
+
+This applies to every key in a batch. When filling in many strings at once, the temptation is to
+skip the call-site lookup for the "obvious" ones; those were most of what the PR had to fix.
+
 The other mechanical jobs (renaming and moving keys, sorting sections) are langtool commands too -
 prefer them over editing the ini files by hand.
 

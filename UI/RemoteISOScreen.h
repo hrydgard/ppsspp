@@ -99,6 +99,10 @@ public:
 
 	const char *tag() const override { return "RemoteISOBrowse"; }
 
+	// Unlike the main screen it's built on, this one is pushed, and Back leaves it.
+	bool isTopLevel() const override { return false; }
+	bool key(const KeyInput &key) override;
+
 protected:
 	void CreateViews() override;
 

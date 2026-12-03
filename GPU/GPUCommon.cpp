@@ -42,7 +42,9 @@
 bool __KernelIsDispatchEnabled();
 
 void GPUCommon::Flush() {
-	drawEngineCommon_->Flush();
+	if (drawEngineCommon_->HasQueuedDraws()) {
+		drawEngineCommon_->Flush();
+	}
 }
 
 GPUCommon::GPUCommon(GraphicsContext *gfxCtx, Draw::DrawContext *draw) :
@@ -523,6 +525,13 @@ bool GPUCommon::GetMatrix24(GEMatrixType type, u32_le *result, u32 cmdbits) {
 
 void GPUCommon::ResetMatrices() {
 	// This means we restored a context, so update the visible matrix data.
+	CopyMatricesToVisible();
+
+	// Assume all the matrices changed, so dirty things related to them.
+	gstate_c.Dirty(DIRTY_WORLDMATRIX | DIRTY_VIEWMATRIX | DIRTY_PROJMATRIX | DIRTY_TEXMATRIX | DIRTY_FRAGMENTSHADER_STATE);
+}
+
+void GPUCommon::CopyMatricesToVisible() {
 	for (size_t i = 0; i < ARRAY_SIZE(gstate.boneMatrix); ++i)
 		matrixVisible.bone[i] = toFloat24(gstate.boneMatrix[i]);
 	for (size_t i = 0; i < ARRAY_SIZE(gstate.worldMatrix); ++i)
@@ -533,9 +542,6 @@ void GPUCommon::ResetMatrices() {
 		matrixVisible.proj[i] = toFloat24(gstate.projMatrix[i]);
 	for (size_t i = 0; i < ARRAY_SIZE(gstate.tgenMatrix); ++i)
 		matrixVisible.tgen[i] = toFloat24(gstate.tgenMatrix[i]);
-
-	// Assume all the matrices changed, so dirty things related to them.
-	gstate_c.Dirty(DIRTY_WORLDMATRIX | DIRTY_VIEWMATRIX | DIRTY_PROJMATRIX | DIRTY_TEXMATRIX | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 u32 GPUCommon::EnqueueList(u32 listpc, u32 stall, int subIntrBase, PSPPointer<PspGeListArgs> args, bool head, bool *runList) {
@@ -600,7 +606,7 @@ u32 GPUCommon::EnqueueList(u32 listpc, u32 stall, int subIntrBase, PSPPointer<Ps
 		}
 	}
 	if (id < 0) {
-		ERROR_LOG_REPORT(Log::G3D, "No DL ID available to enqueue");
+		ERROR_LOG_REPORT_ONCE(dlidnotavailable, Log::G3D, "No DL ID available to enqueue");
 		for (int i : dlQueue) {
 			DisplayList &dl = dls[i];
 			DEBUG_LOG(Log::G3D, "DisplayList %d status %d pc %08x stall %08x", i, dl.state, dl.pc, dl.stall);
@@ -783,30 +789,23 @@ u32 GPUCommon::Break(int mode) {
 		return -1;
 	}
 
-	if (currentList->state == PSP_GE_DL_STATE_PAUSED)
-	{
-		if (sceKernelGetCompiledSdkVersion() > 0x02000010)
-		{
-			if (currentList->signal == PSP_GE_SIGNAL_HANDLER_PAUSE)
-			{
-				ERROR_LOG_REPORT(Log::G3D, "sceGeBreak: can't break signal-pausing list");
-			}
-			else
+	if (currentList->state == PSP_GE_DL_STATE_PAUSED) {
+		if (sceKernelGetCompiledSdkVersion() > 0x02000010) {
+			if (currentList->signal == PSP_GE_SIGNAL_HANDLER_PAUSE) {
+				ERROR_LOG_REPORT_ONCE(signalpause, Log::G3D, "sceGeBreak: can't break signal-pausing list");
+			} else {
 				return SCE_KERNEL_ERROR_ALREADY;
+			}
 		}
 		return SCE_KERNEL_ERROR_BUSY;
 	}
 
-	if (currentList->state == PSP_GE_DL_STATE_QUEUED)
+	if (currentList->state == PSP_GE_DL_STATE_QUEUED) 
 	{
 		currentList->state = PSP_GE_DL_STATE_PAUSED;
 		return currentList->id;
 	}
 
-	// TODO Save BASE
-	// TODO Adjust pc to be just before SIGNAL/END
-
-	// TODO: Is this right?
 	if (currentList->signal == PSP_GE_SIGNAL_SYNC)
 		currentList->pc += 8;
 
@@ -1993,7 +1992,7 @@ struct DisplayList_v2 {
 };
 
 void GPUCommon::DoState(PointerWrap &p) {
-	auto s = p.Section("GPUCommon", 1, 8);
+	auto s = p.Section("GPUCommon", 1, 9);
 	if (!s)
 		return;
 
@@ -2097,9 +2096,17 @@ void GPUCommon::DoState(PointerWrap &p) {
 		paceListStartTicks_ = 0;
 	}
 
+	// A renderer that doesn't track the visible matrices saves the ones it uses, so the software renderer
+	// gets the game's matrices from its state. Older states may have come from one with stale values: the
+	// context a utility dialog saved and restored then had zeros for them, and Phantasy Star Portable 2
+	// Infinity drew nothing after "Connecting".
+	if (p.mode != PointerWrap::MODE_READ && !TracksVisibleMatrices()) {
+		CopyMatricesToVisible();
+	}
 	if (s >= 5) {
 		Do(p, matrixVisible.all);
-	} else if (p.mode == PointerWrap::MODE_READ) {
+	}
+	if (s < 9 && p.mode == PointerWrap::MODE_READ) {
 		ResetMatrices();
 	}
 	if (s >= 6) {
@@ -2636,7 +2643,9 @@ bool GPUCommon::PerformMemoryCopy(u32 dest, u32 src, int size, GPUCopyFlag flags
 			// Since they're identical we don't need to copy.
 			if (dest != src) {
 				if (Memory::IsValidRange(dest, size) && Memory::IsValidRange(src, size)) {
-					memcpy(Memory::GetPointerWriteUnchecked(dest), Memory::GetPointerUnchecked(src), size);
+					// The game's memmove ends up here too, and memcpy of an overlapping range depends on the
+					// host's C library: Spider-Man 3 shifting an array in VRAM lost an element on Android.
+					memmove(Memory::GetPointerWriteUnchecked(dest), Memory::GetPointerUnchecked(src), size);
 				}
 				if (MemBlockInfoDetailed(size)) {
 					NotifyMemInfoCopy(dest, src, size, "GPUMemcpy/");
@@ -2691,6 +2700,14 @@ bool GPUCommon::PerformMemorySet(u32 dest, u8 v, int size) {
 	return false;
 }
 
+bool GPUCommon::PerformDelayedReadbackToMemory(u32 dest, int size) {
+	if (!framebufferManager_) {
+		// The software renderer draws to memory.
+		return PerformReadbackToMemory(dest, size);
+	}
+	return framebufferManager_->ReadbackFramebufferRows(dest, size, Draw::ReadbackMode::OLD_DATA_OK);
+}
+
 bool GPUCommon::PerformReadbackToMemory(u32 dest, int size) {
 	if (Memory::IsVRAMAddress(dest)) {
 		return PerformMemoryCopy(dest, dest, size, GPUCopyFlag::FORCE_DST_MATCH_MEM);
@@ -2709,10 +2726,13 @@ bool GPUCommon::PerformWriteColorFromMemory(u32 dest, int size) {
 
 void GPUCommon::PerformWriteFormattedFromMemory(u32 addr, int size, int frameWidth, GEBufferFormat format, int rectWidth) {
 	NoteVideoRange(addr, (u32)size, (u32)(rectWidth * BufferFormatBytesPerPixel(format)));
+	bool rectWritten = false;
 	if (Memory::IsVRAMAddress(addr)) {
-		framebufferManager_->PerformWriteFormattedFromMemory(addr, size, frameWidth, format, rectWidth);
+		rectWritten = framebufferManager_->PerformWriteFormattedFromMemory(addr, size, frameWidth, format, rectWidth);
 	}
-	InvalidateCache(addr, size, GPU_INVALIDATE_SAFE);
+	// SAFE also uploads a whole framebuffer starting at addr from memory, which a written rectangle
+	// makes unnecessary. FORCE invalidates the textures the same way without it.
+	InvalidateCache(addr, size, rectWritten ? GPU_INVALIDATE_FORCE : GPU_INVALIDATE_SAFE);
 }
 
 void GPUCommon::PerformWriteRectFromMemory(u32 addr, int stride, int width, int height, GEBufferFormat format) {

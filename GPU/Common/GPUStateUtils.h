@@ -63,6 +63,9 @@ inline bool CanForceBilinear(const GEState &gstate) {
 	return ((!gstate.isColorTestEnabled() || IsColorTestTriviallyTrue()) && (!gstate.isAlphaTestEnabled() || IsAlphaTestTriviallyTrue()));
 }
 
+// The texture filtering setting (a TextureFiltering), or TEX_FILTER_AUTO for a game that needs exact filtering.
+int GetTextureFilteringSetting();
+
 StencilValueType ReplaceAlphaWithStencilType();
 int ClearModeChannelMask();
 ReplaceAlphaType ReplaceAlphaWithStencil(ReplaceBlendType replaceBlend);
@@ -282,4 +285,12 @@ inline bool SpongebobDepthInverseConditions(const GenericStencilFuncState &stenc
 
 	// Okay, color is most likely being used if we didn't hit the above.
 	return false;
+}
+
+// TolerantDepthEqual (see compat.ini) does EQUAL as GEQUAL, with the draw's Z raised by this much.
+constexpr float tolerantDepthEqualOffset = 0.25f;
+
+// The depth test to set up for the draw.
+inline GEComparison DepthTestFunctionForDraw() {
+	return (gstate_c.tolerantDepthEqual || gstate_c.shaderDepthEqual) ? GE_COMP_GEQUAL : gstate.getDepthTestFunction();
 }

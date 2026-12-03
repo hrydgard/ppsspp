@@ -75,6 +75,7 @@ bool Arm64JitBackend::CompileBlock(int block_num, u32 startPC, const IRInst *ins
 		switch (instructions[i].op) {
 		case IROp::Vec4VfpuDot:
 		case IROp::Vec4VfpuMultiDot:
+		case IROp::Vec4VfpuCross:
 		// The jump to a register looks up the block itself.
 		case IROp::ExitToReg:
 			sizeEstimate += 96;
@@ -372,10 +373,10 @@ bool Arm64JitBackend::DescribeCodePtr(const u8 *ptr, std::string &name) const {
 }
 
 void Arm64JitBackend::ClearAllBlocks() {
-	ClearCodeSpace(jitStartOffset_);
+	const size_t end = ClearCodeSpace(jitStartOffset_);
 	// Whatever was pending is in there.
 	numPendingFlushes_ = 0;
-	FlushIcacheSection(region + jitStartOffset_, region + region_size - jitStartOffset_);
+	FlushIcacheSection(region + jitStartOffset_, region + end);
 	EraseAllLinks(-1);
 }
 

@@ -290,6 +290,66 @@ BlockDevice *ConstructBlockDevice(FileLoader *fileLoader, std::string *errorStri
 	return device;
 }
 
+bool PartitionBlockDevice::ReadBlock(int blockNumber, u8 *outPtr, bool uncached) {
+	if (blockNumber < 0 || (u32)blockNumber >= numBlocks_) {
+		memset(outPtr, 0, GetBlockSize());
+		return false;
+	}
+	if (!parent_->ReadBlock((int)(startBlock_ + blockNumber), outPtr, uncached)) {
+		memset(outPtr, 0, GetBlockSize());
+		return false;
+	}
+	return true;
+}
+
+bool PartitionBlockDevice::ReadBlocks(u32 minBlock, int count, u8 *outPtr) {
+	if (count < 0 || minBlock > numBlocks_ || (u32)count > numBlocks_ - minBlock) {
+		return false;
+	}
+	return parent_->ReadBlocks(startBlock_ + minBlock, count, outPtr);
+}
+
+static bool ReadVolumeSize(BlockDevice *bd, u32 startBlock, u32 *volumeSize) {
+	const u32 minVolumeBlocks = 18;
+	const u32 totalBlocks = bd->GetNumBlocks();
+	if (startBlock >= totalBlocks || totalBlocks - startBlock < minVolumeBlocks) {
+		return false;
+	}
+	u8 sector[2048];
+	if (!bd->ReadBlock((int)(startBlock + 16), sector)) {
+		return false;
+	}
+	if (sector[0] != 1 || memcmp(sector + 1, "CD001", 5) != 0) {
+		return false;
+	}
+	const u32 size = ReadLE32(sector + 80);
+	if (size < minVolumeBlocks || size > totalBlocks - startBlock) {
+		return false;
+	}
+	*volumeSize = size;
+	return true;
+}
+
+bool FindMediaVolume(BlockDevice *bd, u32 *startBlock, u32 *numBlocks) {
+	// Get the size of first volume.
+	u32 firstSize;
+	if (!ReadVolumeSize(bd, 0, &firstSize)) {
+		return false;
+	}
+	// Check for media volume directly after first volume.
+	if (ReadVolumeSize(bd, firstSize, numBlocks)) {
+		*startBlock = firstSize;
+		return true;
+	}
+	// Check for a media volume at the fixed UMD-Video location.
+	const u32 umdVideoVolumeBlock = 0x5400;
+	if (firstSize < umdVideoVolumeBlock && ReadVolumeSize(bd, umdVideoVolumeBlock, numBlocks)) {
+		*startBlock = umdVideoVolumeBlock;
+		return true;
+	}
+	return false;
+}
+
 void BlockDevice::NotifyReadError(std::string_view reason) {
 	if (!reportedError_) {
 		auto err = GetI18NCategory(I18NCat::ERRORS);
@@ -651,13 +711,12 @@ CISOFileBlockDevice::CISOFileBlockDevice(FileLoader *fileLoader)
 		return;
 	}
 
-	// Index entries must be monotonically non-decreasing, otherwise ReadBlock()
-	// would compute a negative (underflowed) compressed read size from two
-	// adjacent entries.  Reject such files rather than reading into a fixed buffer.
+	// Some modded CSOs have index entries that go backwards, in frames the game never reads (#22921).
+	// So don't reject the file: the read functions return zeroes for such frames.
 	for (u32 i = 0; i < indexSize - 1; i++) {
 		if ((index[i] & 0x7FFFFFFF) > (index[i + 1] & 0x7FFFFFFF)) {
-			errorString_ = StringFromFormat("CSO index is not monotonic at entry %d", i);
-			return;
+			WARN_LOG(Log::Loader, "CSO index is not monotonic at entry %d, that frame is unreadable", i);
+			break;
 		}
 	}
 
@@ -685,6 +744,13 @@ bool CISOFileBlockDevice::ReadBlock(int blockNumber, u8 *outPtr, bool uncached)
 	const u32 indexPos = idx & 0x7FFFFFFF;
 	const u32 nextIndexPos = index[frameNumber + 1] & 0x7FFFFFFF;
 	z_stream z{};
+
+	if (nextIndexPos < indexPos) {
+		ERROR_LOG(Log::Loader, "CSO frame %d has a negative size in the index", frameNumber);
+		NotifyReadError("CSO index is corrupt");
+		memset(outPtr, 0, GetBlockSize());
+		return false;
+	}
 
 	const u64 compressedReadPos = (u64)indexPos << indexShift;
 	const u64 compressedReadEnd = (u64)nextIndexPos << indexShift;
@@ -791,9 +857,19 @@ bool CISOFileBlockDevice::ReadBlocks(u32 minBlock, int count, u8 *outPtr) {
 		const u32 frameBlockOffset = block & ((1 << blockShift) - 1);
 		const u32 frameBlocks = std::min(lastBlock - block + 1, blocksPerFrame - frameBlockOffset);
 
-		if (frameReadEnd > readBufferEnd) {
-			const s64 maxNeeded = totalReadEnd - frameReadPos;
-			const size_t chunkSize = (size_t)std::min<s64>(std::min(maxNeeded, (s64)std::max(frameReadSize, CSO_READ_BUFFER_SIZE)), (s64)readBufferSize);
+		if (nextIndexPos < indexPos) {
+			ERROR_LOG(Log::Loader, "CSO frame %d has a negative size in the index", frame);
+			NotifyReadError("CSO index is corrupt");
+			memset(outPtr, 0, frameBlocks * GetBlockSize());
+			block += frameBlocks;
+			outPtr += frameBlocks * GetBlockSize();
+			continue;
+		}
+
+		// After a corrupt entry, a frame can start before what's buffered.
+		if (frameReadPos < readBufferStart || frameReadEnd > readBufferEnd) {
+			const u64 maxNeeded = std::max<u64>(totalReadEnd > frameReadPos ? totalReadEnd - frameReadPos : 0, frameReadSize);
+			const size_t chunkSize = (size_t)std::min<u64>(std::min<u64>(maxNeeded, std::max(frameReadSize, CSO_READ_BUFFER_SIZE)), readBufferSize);
 
 			const u32 readSize = (u32)fileLoader_->ReadAt(frameReadPos, 1, chunkSize, readBuffer);
 			if (readSize < chunkSize) {
