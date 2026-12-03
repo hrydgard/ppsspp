@@ -1164,6 +1164,10 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		// GREATER_OR_EQUAL passes the same ones. Seen on a GE8320 (Redmi 9A) in the flashlight lighting of Silent Hill:
 		// Origins and Shattered Memories.
 		bugs_.Infest(Bugs::EQUAL_DEPTH_TEST_BROKEN);
+		// Depth drawn from a depth texture into another framebuffer comes out slightly off, so an EQUAL test against
+		// it fails. Seen on a GE8320 (Galaxy A21) in Colin McRae Rally and Sega Rally, which lost the passes they draw
+		// over the ground. Copying depth is exact.
+		bugs_.Infest(Bugs::RASTER_DEPTH_COPY_INEXACT);
 	}
 
 	if (!vulkan->Extensions().KHR_depth_stencil_resolve) {
