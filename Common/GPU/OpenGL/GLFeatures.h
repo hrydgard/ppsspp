@@ -43,9 +43,8 @@ struct GLExtensions {
 	bool IsGLES;
 	bool IsCoreContext;
 	bool GLES3;  // true if the full OpenGL ES 3.0 is supported
-	// The context is ES 3.x even where GLES3 is off (older ARM Mali drivers, forced 2.0), so ES 3.0 calls and
-	// enums that need nothing from the shaders work.
-	bool GLES3Context;
+	// glBlitFramebuffer is callable (ES 3.0 core, or ARB_framebuffer_object). The NV variant is NV_framebuffer_blit.
+	bool blitFramebuffer;
 
 	int maxTextureSize;
 	int maxClipDistances;
