@@ -92,6 +92,7 @@ SDLJoystick *joystick = NULL;
 #endif
 
 #if PPSSPP_PLATFORM(SWITCH)
+#include <sys/iosupport.h>  // devoptab_list
 #define LIBNX_SWKBD_LIMIT 500 // enforced by HOS
 extern u32 __nx_applet_type; // Not exposed through a header?
 #endif
@@ -2066,7 +2067,13 @@ int main(int argc, char *argv[]) {
 
 #ifdef HAVE_LIBNX
 	socketInitializeDefault();
-	nxlinkStdio();
+	if (nxlinkStdio() < 0) {
+		// No nxlink host to log to. svcOutputDebugString reaches a debugger, and emulators
+		// (Ryujinx) put it in their own log.
+		consoleDebugInit(debugDevice_SVC);
+		devoptab_list[STD_OUT] = devoptab_list[STD_ERR];
+		setvbuf(stdout, nullptr, _IOLBF, 0);
+	}
 #else // HAVE_LIBNX
 	// Ignore sigpipe.
 	if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
