@@ -23,7 +23,10 @@ SDLJoystick *joystick = NULL;
 #include <thread>
 #include <locale>
 
+#if !PPSSPP_PLATFORM(SWITCH)
+// It runs an external program (zenity, kdialog...), and the Switch has none.
 #include "ext/portable-file-dialogs/portable-file-dialogs.h"
+#endif
 
 #include "ext/imgui/imgui.h"
 #include "ext/imgui/imgui_impl_platform.h"
@@ -888,7 +891,7 @@ bool System_MakeRequest(SystemRequestType type, int requestId, const std::string
 		DarwinFileSystemServices::presentDirectoryPanel(callback, /* allowFiles = */ false, /* allowDirectories = */ true);
 		return true;
 	}
-#else
+#elif !PPSSPP_PLATFORM(SWITCH)
 	case SystemRequestType::BROWSE_FOR_IMAGE:
 	{
 		// TODO: Add non-blocking support.
@@ -1363,6 +1366,8 @@ case SYSPROP_HAS_FOLDER_BROWSER:
 case SYSPROP_HAS_FILE_BROWSER:
 #if PPSSPP_PLATFORM(MAC)
 		return true;
+#elif PPSSPP_PLATFORM(SWITCH)
+		return false;
 #else
 		return pfd::settings::available();
 #endif

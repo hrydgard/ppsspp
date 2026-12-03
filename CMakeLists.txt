@@ -286,6 +286,21 @@ if(USE_LIBNX)
 	# out-of-tree Switch builds that passed it themselves. There is no GLU
 	# on the Switch either.
 	add_compile_definitions(HAVE_LIBNX GLEW_NO_GLU)
+	# The same two stand-ins as the libretro core's libnx build (libretro/Makefile):
+	# ext/aemu_postoffice only includes <netinet/in.h> under __unix, and its enet's
+	# IPv6 constants don't compile against the Switch's struct in6_addr.
+	add_compile_definitions(__unix ENET_IPV4_ONLY)
+	# The generated glsym headers GLSwitch.h includes, ahead of libretro-common's own.
+	include_directories(BEFORE libretro)
+	set(MOBILE_DEVICE ON)
+	# SDL creates the GL context through libnx's EGL itself.
+	set(USING_EGL OFF)
+	set(USE_DISCORD OFF)
+	set(USE_MINIUPNPC OFF)
+	# No dynamic loading on the Switch, but its CMake platform file still says -ldl.
+	set(CMAKE_DL_LIBS "")
+	# switch-mesa. The GL entry points come from eglGetProcAddress, so no libGL.
+	set(OPENGL_LIBRARIES EGL glapi drm_nouveau)
 endif()
 
 if(ANDROID)
@@ -368,6 +383,10 @@ if(NOT LIBRETRO AND NOT IOS AND NOT HEADLESS_CROSS AND NOT ANDROID)
 		endif()
 	endif()
 	set(SDL_LIB_TARGET SDL3::SDL3)
+endif()
+
+# The Switch has no SDL3_ttf, and the UI falls back to the font atlas without it.
+if(SDL_LIB_TARGET AND NOT USE_LIBNX)
 	find_package(SDL3_ttf QUIET)
 	if(NOT SDL3_ttf_FOUND)
 		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND (EXISTS "/usr/bin/apt" OR EXISTS "/usr/bin/apt-get" OR EXISTS "/etc/debian_version"))
@@ -1552,6 +1571,20 @@ if(TargetBin)
 		target_link_libraries(${TargetBin} ${CMAKE_THREAD_LIBS_INIT} ${targetExtraLibs} ppsspp_ui)
 	else()
 		target_link_libraries(${TargetBin} ${CMAKE_THREAD_LIBS_INIT} ${targetExtraLibs} Core)
+	endif()
+	if(USE_LIBNX)
+		# The homebrew package. It reads its assets from /switch/ppsspp/assets on the SD card.
+		execute_process(COMMAND git describe --always
+			WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+			OUTPUT_VARIABLE NRO_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+		# The NACP has 16 bytes for it, so v1.20.4-5532-gaf92105e81 becomes 1.20.4-5532.
+		string(REGEX REPLACE "^v" "" NRO_VERSION "${NRO_VERSION}")
+		string(REGEX REPLACE "-g[0-9a-f]+$" "" NRO_VERSION "${NRO_VERSION}")
+		if(NOT NRO_VERSION)
+			set(NRO_VERSION "unknown")
+		endif()
+		nx_generate_nacp(${TargetBin}.nacp NAME "PPSSPP" AUTHOR "PPSSPP Team" VERSION "${NRO_VERSION}")
+		nx_create_nro(${TargetBin} NACP ${TargetBin}.nacp ICON ${CMAKE_SOURCE_DIR}/icons/icon-256.jpg)
 	endif()
 endif()
 
