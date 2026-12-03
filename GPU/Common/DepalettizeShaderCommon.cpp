@@ -343,7 +343,8 @@ void GenerateDepalSmoothed(ShaderWriter &writer, const DepalConfig &config) {
 
 	writer.C("  float index = ").SampleTexture2D("tex", "v_texcoord").F(".%s * %0.1f;\n", sourceChannel, indexMultiplier);
 	float texturePixels = 512.f;
-	writer.F("  float coord = (index + 0.5) * %f;\n", 1.0 / texturePixels);
+	// CanUseSmoothDepal only picks this for a ramp that starts at startPos, so adding it is the same as the '|'.
+	writer.F("  float coord = (index + %0.1f) * %f;\n", config.startPos + 0.5f, 1.0 / texturePixels);
 	writer.C("  vec4 outColor = ").SampleTexture2D("pal", "vec2(coord, 0.0)").C(";\n");
 }
 
