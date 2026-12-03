@@ -114,6 +114,10 @@ static bool g_configRefused = false;
 // Set when a test or game failed to boot. Like g_configRefused, this fails the process even when not comparing.
 static bool g_bootFailed = false;
 static bool g_writeFailureScreenshot = true;
+// --results: a line per test, flushed as each finishes, so a crash leaves the earlier ones.
+static FILE *g_resultsFile = nullptr;
+// Shader compiles the draw context reported as failed (only OpenGL reports them), counted per test.
+static std::atomic<int> g_shaderErrors{};
 static bool g_writeDebugOutput = true;
 // Whether the emulated program's stdout/stderr are forwarded to ours. On by default - just running
 // a homebrew and seeing what it prints is the most basic thing headless does. Off for test runs,
@@ -1049,27 +1053,28 @@ static bool RunAutoTest(GraphicsContext *graphicsContext, CoreParameter &corePar
 	return passed;
 }
 
+// One file name per line, so names can have spaces (most frame dumps do). Blank lines are skipped.
 std::vector<std::string> ReadFromListFile(const std::string &listFilename) {
 	std::vector<std::string> testFilenames;
-	char temp[2048]{};
-
-	if (listFilename == "-") {
-		// If you get stuck here in the debugger, you accidentally passed '@-' on the command line, meaning we expect
-		// a list of files on stdin.
-		while (scanf("%2047s", temp) == 1)
-			testFilenames.push_back(temp);
-	} else {
-		FILE *fp = File::OpenCFile(Path(listFilename), "rt");
+	FILE *fp = stdin;
+	if (listFilename != "-") {
+		fp = File::OpenCFile(Path(listFilename), "rt");
 		if (!fp) {
 			fprintf(stderr, "Unable to open '%s' as a list file\n", listFilename.c_str());
 			return testFilenames;
 		}
-
-		while (fscanf(fp, "%2047s", temp) == 1)
-			testFilenames.push_back(temp);
+	}
+	// If you get stuck here in the debugger reading stdin, you passed '@-' on the command line.
+	char temp[2048]{};
+	while (fgets(temp, sizeof(temp), fp)) {
+		std::string_view line = StripSpaces(std::string_view(temp));
+		if (!line.empty()) {
+			testFilenames.emplace_back(line);
+		}
+	}
+	if (fp != stdin) {
 		fclose(fp);
 	}
-
 	return testFilenames;
 }
 
@@ -1107,12 +1112,27 @@ int RunTests(GraphicsContext *graphicsContext, CoreParameter &coreParameter, con
 	std::vector<std::string> passedTests;
 	std::vector<std::string> missingTests;
 
+	if (g_resultsFile) {
+		Draw::DrawContext *draw = graphicsContext ? graphicsContext->GetDrawContext() : nullptr;
+		if (draw) {
+			draw->SetErrorCallback([](const char *shortDesc, const char *details, void *userdata) {
+				if (startsWith(shortDesc, "Shader compilation failed")) {
+					g_shaderErrors++;
+				}
+			}, nullptr);
+		}
+	}
+
 	for (size_t i = 0; i < testFilenames.size(); ++i) {
 		coreParameter.fileToStart = Path(testFilenames[i]);
 		// An http:// game is streamed by the loader (HTTPFileLoader), which reports its own errors.
 		if (coreParameter.fileToStart.Type() != PathType::HTTP && !File::Exists(coreParameter.fileToStart)) {
 			fprintf(stderr, "File not found: %s\n", coreParameter.fileToStart.c_str());
 			missingTests.push_back(testFilenames[i]);
+			if (g_resultsFile) {
+				fprintf(g_resultsFile, "%s\tmissing\t0\t0\n", testFilenames[i].c_str());
+				fflush(g_resultsFile);
+			}
 			continue;
 		}
 		if (!g_screenshotDir.empty()) {
@@ -1123,7 +1143,24 @@ int RunTests(GraphicsContext *graphicsContext, CoreParameter &coreParameter, con
 		if (testOptions.compare) {
 			printf("%s:\n", coreParameter.fileToStart.c_str());
 		}
+		const bool bootFailedBefore = g_bootFailed;
+		g_bootFailed = false;
+		g_shaderErrors = 0;
+		const double startTime = time_now_d();
 		const bool passed = RunAutoTest(graphicsContext, coreParameter, testOptions);
+		if (g_resultsFile) {
+			const char *status = "ok";
+			if (g_bootFailed) {
+				status = "bootfailed";
+			} else if (!g_screenshotSavePath.empty() && !g_screenshotSaved) {
+				status = "noscreenshot";
+			} else if ((testOptions.compare || !g_comparisonScreenshot.empty()) && !passed) {
+				status = "failed";
+			}
+			fprintf(g_resultsFile, "%s\t%s\t%d\t%d\n", testFilenames[i].c_str(), status, (int)((time_now_d() - startTime) * 1000.0), g_shaderErrors.load());
+			fflush(g_resultsFile);
+		}
+		g_bootFailed = g_bootFailed || bootFailedBefore;
 		if (testOptions.bench) {
 			double st = time_now_d();
 			// Benchmarking repeats the run, so budget it in real seconds regardless of what the run
@@ -1771,6 +1808,14 @@ int main(int argc, const char* argv[]) {
 	}
 	if (cmdLineOptions.screenshotDir.has_value()) {
 		g_screenshotDir = Path(cmdLineOptions.screenshotDir.value());
+	}
+	if (cmdLineOptions.resultsFile.has_value()) {
+		// Appended to, so a runner can restart after a crash with the tests that are left.
+		g_resultsFile = File::OpenCFile(Path(cmdLineOptions.resultsFile.value()), "a");
+		if (!g_resultsFile) {
+			fprintf(stderr, "Can't open %s for --results\n", cmdLineOptions.resultsFile.value().c_str());
+			return 1;
+		}
 	}
 	if (cmdLineOptions.screenshotFilenameSave.has_value()) {
 		SetScreenshotSavePath(Path(std::string(cmdLineOptions.screenshotFilenameSave.value())));

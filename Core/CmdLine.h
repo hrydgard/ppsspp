@@ -244,6 +244,8 @@ struct CommandLineOptions {
 	std::optional<std::string> screenshotFilenameSave;
 	// Headless: save each test's screenshot as DIR/<test path>.png, for many dumps in one run.
 	std::optional<std::string> screenshotDir;
+	// Headless: append a line per test to this file as each one finishes (see headless/README.md).
+	std::optional<std::string> resultsFile;
 	std::optional<std::string> depthFilenameSave;
 	std::optional<std::string> stencilFilenameSave;
 	std::optional<std::string> dumpAudioFilename;
