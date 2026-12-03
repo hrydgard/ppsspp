@@ -26,11 +26,11 @@ build directories on the WSL filesystem rather than under `/mnt/c`.
 ## SDL3
 
 devkitPro only packages SDL2 for the Switch, so the standalone build needs an SDL3 port built
-separately. Use p-sam's, with two fixes on top, from the `switch-sdl-3.4.12-audout-fixes` branch of
-https://github.com/hrydgard/switch-SDL:
+separately. Use p-sam's, from the `switch-sdl-3.4.12-audout` branch of https://github.com/p-sam/SDL.
+CI pins a commit of it (`SWITCH_SDL_SHA` in `.github/workflows/build.yml`).
 
 ```bash
-git clone -b switch-sdl-3.4.12-audout-fixes https://github.com/hrydgard/switch-SDL SDL-switch
+git clone -b switch-sdl-3.4.12-audout https://github.com/p-sam/SDL SDL-switch
 docker run --rm -v "$PWD":/work -u $(id -u):$(id -g) devkitpro/devkita64 bash -c '
   cmake -S /work/SDL-switch -B /work/build-sdl -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/work/prefix \
@@ -40,13 +40,8 @@ docker run --rm -v "$PWD":/work -u $(id -u):$(id -g) devkitpro/devkita64 bash -c
 
 Its configure summary should list `switch` among the video, audio and joystick drivers.
 
-The two fixes, against p-sam's `switch-sdl-3.4.12-audout` (also on that fork):
-
-- Touch: `SDL_SendTouch()` was passed `false` where SDL3 takes the event type, and the
-  finger-matching loops never marked a finger as found. No finger-down ever arrived, and every
-  held finger got a finger-up on every poll.
-- Audio: opening the device didn't report audout's sample rate and channel count, so SDL didn't
-  resample, and PPSSPP's 44.1 kHz audio played at audout's 48 kHz.
+Use commit `656b5a7` or later: the touch and audio fixes PPSSPP needs went in there. Before them,
+no finger-down ever arrived, and audio played about 9% sharp.
 
 The GL context comes from SDL's generic EGL code, which honours the profile and version PPSSPP asks
 for. There's no SDL3_ttf for the Switch, and the UI uses the font atlas without it.
