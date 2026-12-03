@@ -58,6 +58,7 @@
 #endif
 #include "Core/CmdLine.h"
 #include "Common/Net/HTTPRequest.h"
+#include "Common/Net/URL.h"
 #include "Core/Config.h"
 #include "Core/Instance.h"
 #include "Core/ConfigValues.h"
@@ -1136,7 +1137,11 @@ int RunTests(GraphicsContext *graphicsContext, CoreParameter &coreParameter, con
 			continue;
 		}
 		if (!g_screenshotDir.empty()) {
-			const Path rel(coreParameter.fileToStart.IsAbsolute() ? coreParameter.fileToStart.GetFilename() : testFilenames[i]);
+			Path rel(coreParameter.fileToStart.IsAbsolute() ? coreParameter.fileToStart.GetFilename() : testFilenames[i]);
+			if (coreParameter.fileToStart.Type() == PathType::HTTP) {
+				// The file's own name (http://host:port/Some%20Game.ppdmp -> Some Game.ppdmp).
+				rel = Path(UriDecode(coreParameter.fileToStart.GetFilename()));
+			}
 			g_screenshotSavePath = g_screenshotDir / (rel.ToString() + ".png");
 			File::CreateFullPath(g_screenshotSavePath.NavigateUp());
 		}
