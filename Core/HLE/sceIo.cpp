@@ -2120,8 +2120,11 @@ static u32 sceIoDevctl(const char *name, int cmd, u32 argAddr, int argLen, u32 o
 			return hleLogError(Log::sceIo, SCE_ERROR_MEMSTICK_DEVCTL_BAD_PARAMS);
 		}
 		break;
-	// TODO: What do these do?  Seem to require a u32 in, no output.
 	case 0x01F100A6:
+		// The UMD file seek ioctl (see sceIoIoctl), sent to the device. LocoRoco does this on umd1:
+		// with a 4-byte argument and runs fine with a 0, so don't report it.
+		return hleLogWarning(Log::sceIo, 0, "UNIMPL sceIoDevctl(\"%s\", %08x, %08x, %i, %08x, %i)", name, cmd, argAddr, argLen, outPtr, outLen);
+	// TODO: What do these do?  Seem to require a u32 in, no output.
 	case 0x01F100A8:
 	case 0x01F100A9:
 		return hleReportError(Log::sceIo, 0, "UNIMPL sceIoDevctl(\"%s\", %08x, %08x, %i, %08x, %i)", name, cmd, argAddr, argLen, outPtr, outLen);
