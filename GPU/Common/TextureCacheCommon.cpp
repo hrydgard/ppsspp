@@ -583,7 +583,9 @@ TextureApplyResult TextureCacheCommon::ApplyTexture(bool doBind) {
 		// A texture with an indexed replacement for the GPU gets its colors in the shader too.
 		const bool gpuIndexed = isClut8Or4 && !gpuIndexedKeys_.empty() && clutRenderAddress_ == 0xFFFFFFFF &&
 			gpuIndexedKeys_.count(TexCacheEntry::CacheKey(texaddr, texFormat, dim, 0)) != 0;
-		if (isClut8Or4 && ((PSP_CoreParameter().compat.flags().TextureCLUTInShader && !replacer_.Enabled()) || gpuIndexed)) {
+		// The shader looks the index up with integer ops, which GLSL 1.00 doesn't have.
+		const bool shaderCanLookUp = draw_->GetShaderLanguageDesc().bitwiseOps;
+		if (isClut8Or4 && shaderCanLookUp && ((PSP_CoreParameter().compat.flags().TextureCLUTInShader && !replacer_.Enabled()) || gpuIndexed)) {
 			if (clutLastFormat_ != gstate.clutformat) {
 				// We update here because the clut format can be specified after the load.
 				// TODO: Unify this as far as possible (I think only GLES backend really needs its own implementation due to different component order).
