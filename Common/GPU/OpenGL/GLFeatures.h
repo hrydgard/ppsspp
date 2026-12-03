@@ -162,6 +162,8 @@ extern std::string g_all_egl_extensions;
 bool CheckGLExtensions();
 
 void SetGLCoreContext(bool flag);
+// Treat an OpenGL ES context as 2.0 whatever its version, to test the ES 2 paths on newer devices.
+void SetForceGLES2(bool flag);
 void ResetGLExtensions();
 
 std::string ApplyGLSLPrelude(const std::string &source, uint32_t stage);

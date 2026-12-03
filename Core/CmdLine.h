@@ -173,6 +173,7 @@ struct CommandLineOptions {
 	// SDL only: Option to force a specific OpenGL version (42="4.2",
 	// etc.; -1 means "try them all").
 	// Implemented as a workaround for https://github.com/hrydgard/ppsspp/issues/20687
+	// Headless on Android takes 20 (--graphics=gles2), for testing the ES 2.0 paths.
 	// NOTE: this is currently not persistent (doesn't
 	// go to config), even though --graphics=openglX.Y
 	// also sets the GPU backend which does persist.
@@ -243,6 +244,8 @@ struct CommandLineOptions {
 	std::optional<std::string> screenshotFilenameSave;
 	// Headless: save each test's screenshot as DIR/<test path>.png, for many dumps in one run.
 	std::optional<std::string> screenshotDir;
+	// Headless: append a line per test to this file as each one finishes (see headless/README.md).
+	std::optional<std::string> resultsFile;
 	std::optional<std::string> depthFilenameSave;
 	std::optional<std::string> stencilFilenameSave;
 	std::optional<std::string> dumpAudioFilename;
