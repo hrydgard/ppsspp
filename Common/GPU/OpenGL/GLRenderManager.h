@@ -219,6 +219,13 @@ enum class GLRRunType {
 class GLRenderManager;
 class GLPushBuffer;
 
+// What a texture slot was last bound to: a texture, or a framebuffer's color or depth.
+struct GLRTextureBinding {
+	GLRTexture *texture;
+	GLRFramebuffer *framebuffer;
+	int aspect;
+};
+
 // These are enqueued from the main thread, and the render thread pops them off
 struct GLRRenderThreadTask {
 	GLRRenderThreadTask(GLRRunType _runType) : runType(_runType) {}
@@ -517,6 +524,20 @@ public:
 		data.cmd = GLRRenderCommand::BINDTEXTURE;
 		data.texture.slot = slot;
 		data.texture.texture = tex;
+		textureBindings_[slot] = { tex, nullptr, 0 };
+	}
+
+	// GL texture bindings carry over from one render pass to the next, so a pass recorded in between
+	// (like a copy drawn with Draw2D) leaves its own texture bound. These let a caller put back what it had.
+	GLRTextureBinding GetTextureBinding(int slot) const {
+		return textureBindings_[slot];
+	}
+	void RestoreTextureBinding(int slot, const GLRTextureBinding &binding) {
+		if (binding.framebuffer) {
+			BindFramebufferAsTexture(binding.framebuffer, slot, binding.aspect);
+		} else {
+			BindTexture(slot, binding.texture);
+		}
 	}
 
 	void BindProgram(GLRProgram *program) {
@@ -898,6 +919,7 @@ private:
 	bool insideFrame_ = false;
 
 	GLRStep *curRenderStep_ = nullptr;
+	GLRTextureBinding textureBindings_[MAX_GL_TEXTURE_SLOTS]{};
 	std::vector<GLRStep *> steps_;
 	// Guards initSteps_. Recorded into from the emu thread, but also from the loader thread during
 	// boot (InitGPU runs there, and GL has to record device object creation rather than just doing
