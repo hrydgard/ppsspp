@@ -26,10 +26,11 @@ build directories on the WSL filesystem rather than under `/mnt/c`.
 ## SDL3
 
 devkitPro only packages SDL2 for the Switch, so the standalone build needs an SDL3 port built
-separately. Use p-sam's:
+separately. Use p-sam's, with two fixes on top, from the `switch-sdl-3.4.12-audout-fixes` branch of
+https://github.com/hrydgard/switch-SDL:
 
 ```bash
-git clone -b switch-sdl-3.4.12-audout https://github.com/p-sam/SDL SDL-switch
+git clone -b switch-sdl-3.4.12-audout-fixes https://github.com/hrydgard/switch-SDL SDL-switch
 docker run --rm -v "$PWD":/work -u $(id -u):$(id -g) devkitpro/devkita64 bash -c '
   cmake -S /work/SDL-switch -B /work/build-sdl -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/work/prefix \
@@ -39,19 +40,16 @@ docker run --rm -v "$PWD":/work -u $(id -u):$(id -g) devkitpro/devkita64 bash -c
 
 Its configure summary should list `switch` among the video, audio and joystick drivers.
 
-The port needs three fixes before touch and audio work:
+The two fixes, against p-sam's `switch-sdl-3.4.12-audout` (also on that fork):
 
-- In `src/video/switch/SDL_switchtouch.c`, the `found = false;` inside both finger-matching loops
-  should be `found = true;`, and the two `SDL_SendTouch()` calls should pass `SDL_EVENT_FINGER_DOWN`
-  and `SDL_EVENT_FINGER_UP` where they pass `false` (SDL2 took a "down" bool there, SDL3 takes the
-  event type). Without them no finger-down ever arrives, and every held finger gets a finger-up on
-  every poll.
-- In `src/audio/switch/SDL_switchaudio.c`, `SWITCHAUDIO_OpenDevice()` sets the sample format from
-  audout but not the rate or channel count. Set `device->spec.freq = audoutGetSampleRate();` and
-  `device->spec.channels = audoutGetChannelCount();` before `SDL_UpdatedAudioDeviceFormat()`.
-  Without that SDL doesn't resample, and PPSSPP's 44.1 kHz audio plays at audout's 48 kHz. Its GL
-context comes from SDL's generic EGL code, which honours the profile and version PPSSPP asks for.
-There's no SDL3_ttf for the Switch, and the UI uses the font atlas without it.
+- Touch: `SDL_SendTouch()` was passed `false` where SDL3 takes the event type, and the
+  finger-matching loops never marked a finger as found. No finger-down ever arrived, and every
+  held finger got a finger-up on every poll.
+- Audio: opening the device didn't report audout's sample rate and channel count, so SDL didn't
+  resample, and PPSSPP's 44.1 kHz audio played at audout's 48 kHz.
+
+The GL context comes from SDL's generic EGL code, which honours the profile and version PPSSPP asks
+for. There's no SDL3_ttf for the Switch, and the UI uses the font atlas without it.
 
 ## PPSSPP
 
