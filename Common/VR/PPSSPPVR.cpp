@@ -867,8 +867,10 @@ void UpdateVRViewMatrices() {
 	}
 
 	for (int matrix = VR_VIEW_MATRIX_LEFT_EYE; matrix <= VR_VIEW_MATRIX_RIGHT_EYE; matrix++) {
+		float eyeM[16];
+		memcpy(eyeM, M, sizeof(eyeM));
 
-		// Stereoscopy
+		// Stereoscopy: each eye half the IPD from the center, on opposite sides.
 		bool vrStereo = !PSP_CoreParameter().compat.vrCompat().ForceMono && g_Config.bEnableStereo;
 		if (vrStereo && IsVREnabled()) {
 			bool mirrored = vrMirroring[VR_MIRRORING_AXIS_Z] ^ (matrix == VR_VIEW_MATRIX_RIGHT_EYE);
@@ -878,12 +880,12 @@ void UpdateVRViewMatrices() {
 			float ipd = sqrt(dx * dx + dy * dy + dz * dz);
 			XrVector3f separation = {ipd * scale * 0.5f, 0.0f, 0.0f};
 			separation = XrQuaternionf_Rotate(invView.orientation, separation);
-			separation = XrVector3f_ScalarMultiply(separation, mirrored ? -1.0f : 2.0f);
-			M[3] += separation.x;
-			M[7] += separation.y;
-			M[11] += separation.z;
+			separation = XrVector3f_ScalarMultiply(separation, mirrored ? -1.0f : 1.0f);
+			eyeM[3] += separation.x;
+			eyeM[7] += separation.y;
+			eyeM[11] += separation.z;
 		}
 
-		memcpy(vrMatrix[matrix], M, sizeof(float) * 16);
+		memcpy(vrMatrix[matrix], eyeM, sizeof(float) * 16);
 	}
 }
