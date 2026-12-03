@@ -354,18 +354,18 @@ void UpdateVRInput(bool haptics, float dp_xscale, float dp_yscale) {
 		bool pressed = IN_VRGetButtonState(mouseController) & ovrButton_Trigger;
 		if (mousePressed != pressed) {
 			if (pressed) {
-				touch.flags = TouchInputFlags::DOWN | TouchInputFlags::MOUSE;
+				touch.flags = TouchInputFlags::DOWN | TouchInputFlags::MOUSE | TouchInputFlags::VR_POINTER;
 				touch.buttons = 1;
 				cbNativeTouch(touch);
 			} else {
-				touch.flags = TouchInputFlags::UP | TouchInputFlags::MOUSE;
+				touch.flags = TouchInputFlags::UP | TouchInputFlags::MOUSE | TouchInputFlags::VR_POINTER;
 				touch.buttons = 1;
 				cbNativeTouch(touch);
 			}
 			mousePressed = pressed;
 		} else {
 			// Simulate mouse move. This allows for dragging stuff in the UI and scrolling without using the mousewheel emulation.
-			touch.flags = TouchInputFlags::MOVE | TouchInputFlags::MOUSE;
+			touch.flags = TouchInputFlags::MOVE | TouchInputFlags::MOUSE | TouchInputFlags::VR_POINTER;
 			touch.buttons = mousePressed ? 1 : 0;
 			cbNativeTouch(touch);
 		}

@@ -141,6 +141,7 @@ enum class TouchInputFlags {
 	MOUSE = 1 << 5,  // Identifies that this touch event came from a mouse. Id is now set to the mouse button for DOWN/UP commands.
 	RELEASE_ALL = 1 << 6,  // Useful for app focus switches when events may be lost.
 	HOVER = 1 << 7,
+	VR_POINTER = 1 << 8,  // Comes from a VR controller's pointer (with MOUSE), which jitters a lot more than a mouse.
 
 	// These are the Android getToolType() codes, shifted by 10. Unused currently.
 	// TOOL_MASK = 7 << 10,

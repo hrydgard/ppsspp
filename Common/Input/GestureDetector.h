@@ -34,6 +34,7 @@ private:
 
 	struct Pointer {
 		bool down;
+		bool vrPointer;
 		double downTime;
 		float lastX;
 		float lastY;
