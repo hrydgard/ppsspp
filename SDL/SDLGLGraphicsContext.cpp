@@ -444,7 +444,10 @@ SDL_Window *CreateSDLGLWindowAndContext(int x, int y, int w, int h, int mode, in
 	}
 #endif
 
-#ifndef USING_GLES2
+#if PPSSPP_PLATFORM(SWITCH)
+	// No GLEW on the Switch.
+	ResolveSwitchGLSymbols(&SDL_GL_GetProcAddress);
+#elif !defined(USING_GLES2)
 	// Some core profile drivers elide certain extensions from GL_EXTENSIONS/etc.
 	// glewExperimental allows us to force GLEW to search for the pointers anyway.
 	if (gl_extensions.IsCoreContext) {

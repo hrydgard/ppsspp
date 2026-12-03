@@ -398,6 +398,16 @@ if(LIBRETRO)
 	target_include_directories(Common PRIVATE ${CMAKE_SOURCE_DIR}/libretro/libretro-common/include)
 endif()
 
+if(USE_LIBNX)
+	# The Switch's GL loader, shared with the libretro core (see GLSwitch.h).
+	target_sources(Common PRIVATE
+		${CMAKE_SOURCE_DIR}/libretro/libretro-common/glsym/rglgen.c
+		${CMAKE_SOURCE_DIR}/libretro/glsym/glsym_gl.c
+	)
+	# For rglgen.h. After the global libretro/, so the generated glsym headers win.
+	target_include_directories(Common PRIVATE ${CMAKE_SOURCE_DIR}/libretro/libretro-common/include)
+endif()
+
 setup_target_project(Common Common)
 
 if(IOS AND NOT NO_OPENGL)

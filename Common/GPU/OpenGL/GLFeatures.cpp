@@ -15,6 +15,18 @@
 
 #include "Common/GPU/OpenGL/GLFeatures.h"
 
+#if PPSSPP_PLATFORM(SWITCH)
+#include <glsym/rglgen.h>
+
+// Not in the glsym map (see GLSwitch.h).
+PPSSPP_PFNGLCLIPCONTROLPROC ppsspp_glClipControl;
+
+void ResolveSwitchGLSymbols(GLSwitchProc (*getProcAddress)(const char *name)) {
+	rglgen_resolve_symbols(getProcAddress);
+	ppsspp_glClipControl = (PPSSPP_PFNGLCLIPCONTROLPROC)getProcAddress("glClipControl");
+}
+#endif
+
 // The EXT spellings come from EXT_clip_cull_distance, which the Switch's GL
 // headers do not carry - the core names are there and hold the same values.
 #if !defined(GL_MAX_CLIP_DISTANCES_EXT) && defined(GL_MAX_CLIP_DISTANCES)
