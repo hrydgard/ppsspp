@@ -2,6 +2,7 @@
 #import "ios/Controls.h"
 #import "ios/IAPManager.h"
 #import "ios/ExternalDisplaySceneDelegate.h"
+#import "ios/iOSCoreAudio.h"
 #if !PPSSPP_PLATFORM(TVOS)
 #import "ios/CameraHelper.h"
 #import <Photos/Photos.h>
@@ -107,6 +108,19 @@ static void ApplyPendingResolution() {
 	}
 }
 
+// iOSCoreAudioInit doesn't create the audio unit while sound is off, and nothing tells us when it's turned
+// back on (the setting, the hotkey, or a game's own config can do it). Render thread.
+static void StartAudioIfSoundTurnedOn() {
+	static bool wasEnabled = true;
+	const bool enabled = g_Config.bEnableSound;
+	if (enabled && !wasEnabled) {
+		dispatch_async(dispatch_get_main_queue(), ^{
+			iOSCoreAudioInit();
+		});
+	}
+	wasEnabled = enabled;
+}
+
 static void RenderLoop(GraphicsContext *graphicsContext, CAMetalLayer *metalLayer) {
 	// Only a provisional name, RunGraphicsLoop renames the thread once it knows its role.
 	SetCurrentThreadName("RenderLoop");
@@ -122,6 +136,7 @@ static void RenderLoop(GraphicsContext *graphicsContext, CAMetalLayer *metalLaye
 
 	const auto frame = [](GraphicsContext *graphicsContext) {
 		ApplyPendingResolution();
+		StartAudioIfSoundTurnedOn();
 		NativeFrame(graphicsContext);
 		return !exitRenderLoop;
 	};
