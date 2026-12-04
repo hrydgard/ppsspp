@@ -119,6 +119,8 @@ static bool g_writeFailureScreenshot = true;
 static FILE *g_resultsFile = nullptr;
 // Shader compiles the draw context reported as failed (only OpenGL reports them), counted per test.
 static std::atomic<int> g_shaderErrors{};
+// --ignore-gpu-bugs, as Draw::Bugs values.
+static std::vector<uint32_t> g_ignoredGPUBugs;
 static bool g_writeDebugOutput = true;
 // Whether the emulated program's stdout/stderr are forwarded to ours. On by default - just running
 // a homebrew and seeing what it prints is the most basic thing headless does. Off for test runs,
@@ -1113,6 +1115,21 @@ int RunTests(GraphicsContext *graphicsContext, CoreParameter &coreParameter, con
 	std::vector<std::string> passedTests;
 	std::vector<std::string> missingTests;
 
+	if (!g_ignoredGPUBugs.empty()) {
+		// The draw context sets its bugs when the render thread creates it, so this is the earliest point.
+		Draw::DrawContext *draw = graphicsContext ? graphicsContext->GetDrawContext() : nullptr;
+		if (!draw) {
+			fprintf(stderr, "--ignore-gpu-bugs needs a hardware backend\n");
+			return 1;
+		}
+		for (uint32_t bug : g_ignoredGPUBugs) {
+			if (!draw->GetBugs().Has(bug)) {
+				fprintf(stderr, "--ignore-gpu-bugs: %s isn't set on this GPU\n", Draw::Bugs::GetBugName(bug));
+			}
+			draw->CureBug(bug);
+		}
+	}
+
 	if (g_resultsFile) {
 		Draw::DrawContext *draw = graphicsContext ? graphicsContext->GetDrawContext() : nullptr;
 		if (draw) {
@@ -1643,6 +1660,22 @@ int main(int argc, const char* argv[]) {
 #endif
 		}
 #endif
+	}
+
+	if (cmdLineOptions.ignoreGPUBugs.has_value()) {
+		std::vector<std::string> names;
+		SplitString(cmdLineOptions.ignoreGPUBugs.value(), ',', names);
+		for (const std::string &name : names) {
+			uint32_t bug = 0;
+			while (bug < Draw::Bugs::MAX_BUG && name != Draw::Bugs::GetBugName(bug)) {
+				bug++;
+			}
+			if (bug == Draw::Bugs::MAX_BUG) {
+				fprintf(stderr, "Unknown bug for --ignore-gpu-bugs: %s\n", name.c_str());
+				return 1;
+			}
+			g_ignoredGPUBugs.push_back(bug);
+		}
 	}
 
 	// TODO: This whole function should be refactored to set up CoreParameter in one place,

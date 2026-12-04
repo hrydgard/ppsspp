@@ -15,7 +15,10 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include <cctype>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <vector>
 #include <string>
 #include <map>
@@ -948,6 +951,38 @@ static DataFormat DataFormatFromVulkanDepth(VkFormat fmt) {
 	return DataFormat::UNDEFINED;
 }
 
+// Rogue (Series6 to Series9) GPUs are named G, maybe a type letter, then four digits starting with the series:
+// G6200, GX6250, GE8320, GT7600, GM9446. Their Vulkan device names usually say Rogue too ("PowerVR Rogue
+// GE8320"). Series8XT and 9XT (GT8xxx, GT9xxx) are Furian, and the later families are named differently
+// (BXM-8-256). A GPU we don't recognize counts as not Rogue, so families yet to come don't get Rogue's
+// workarounds. Older drivers call B-Series GPUs Rogue too ("PowerVR Rogue BXE-4-32", in reports to
+// report.ppsspp.org from drivers 1.437 and 1.473), so a B, C or D-Series name rules Rogue out first.
+static bool IsPowerVRRogue(const char *deviceName) {
+	for (const char *p = deviceName; p[0] && p[1] && p[2]; p++) {
+		if ((p[0] == 'B' || p[0] == 'C' || p[0] == 'D') && p[1] == 'X' && isupper((unsigned char)p[2]) && p[3] == '-' &&
+			(p == deviceName || p[-1] == ' ')) {
+			return false;
+		}
+	}
+	if (strstr(deviceName, "Rogue")) {
+		return true;
+	}
+	for (const char *p = deviceName; *p; p++) {
+		if (p[0] != 'G' || (p != deviceName && p[-1] != ' ')) {
+			continue;
+		}
+		const char *d = p + 1;
+		const char type = *d;
+		if (type == 'X' || type == 'E' || type == 'T' || type == 'M') {
+			d++;
+		}
+		if (d[0] >= '6' && d[0] <= '9' && isdigit((unsigned char)d[1]) && isdigit((unsigned char)d[2]) && isdigit((unsigned char)d[3]) && !isdigit((unsigned char)d[4])) {
+			return !(type == 'T' && d[0] >= '8');
+		}
+	}
+	return false;
+}
+
 VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 	: vulkan_(vulkan), renderManager_(vulkan, useRenderThread, frameTimeHistory_) {
 	shaderLanguageDesc_.Init(GLSL_VULKAN);
@@ -1067,19 +1102,34 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
     caps_.deviceID = deviceProps.deviceID;
 
     if (caps_.vendor == GPUVendor::VENDOR_QUALCOMM) {
-		turnip = containsNoCase(deviceProps.deviceName, "turnip");
+		// Mesa's Turnip driver gets none of the Qualcomm driver's workarounds. Its device name doesn't always say
+		// Turnip ("Adreno 830 (git-62ac221a33)/unknown", "PurpleVK-public Adreno 740" in report.ppsspp.org), but its
+		// driver ID does.
+		turnip = vulkan->GetPhysicalDeviceProperties().driverID == VK_DRIVER_ID_MESA_TURNIP || containsNoCase(deviceProps.deviceName, "turnip");
 
-		if (caps_.deviceID < 0x6000000) { // On sub 6xx series GPUs, disallow multisample.
+		if (!turnip && caps_.deviceID < 0x6000000) { // On sub 6xx series GPUs, disallow multisample.
 			INFO_LOG(Log::G3D, "Multisampling was disabled due to old driver version (Adreno)");
 			multisampleAllowed = false;
 		}
 
 		// Adreno 5xx devices, all known driver versions, fail to discard stencil when depth write is off.
 		// See: https://github.com/hrydgard/ppsspp/pull/11684
-		if (deviceProps.deviceID >= 0x05000000 && deviceProps.deviceID < 0x06000000) {
+		if (!turnip && deviceProps.deviceID >= 0x05000000 && deviceProps.deviceID < 0x06000000) {
 			if (deviceProps.driverVersion < 0x80180000) {
 				bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO);
 			}
+		}
+		// The bug is back on the 8xx and on the Snapdragon X laptops: Silent Hill: Origins lost its flashlight.
+		// Seen on Adreno 840 (driver 512.842.19) and Adreno X1-85 (Windows, 512.827.0); the 630 doesn't have it.
+		// Also set on the 7xx, which we haven't been able to check (the workaround is cheap). Newer device IDs
+		// are chip IDs (0x44050a31 on the 840, 0x36334330 on the X1-85), so go by the name ("Adreno (TM) 840",
+		// "Qualcomm(R) Adreno(TM) X1-85 GPU").
+		const char *adreno = strstr(deviceProps.deviceName, "Adreno");
+		const char *modelDigits = adreno ? strpbrk(adreno, "0123456789") : nullptr;
+		const int adrenoModel = modelDigits ? atoi(modelDigits) : 0;
+		const bool adrenoX = modelDigits && modelDigits[-1] == 'X';
+		if (!turnip && ((adrenoModel >= 700 && adrenoModel < 900) || adrenoX)) {
+			bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO);
 		}
 		// Color write mask not masking write in certain scenarios with a depth test, see #10421.
 		// Known still present on driver 0x80180000 and Adreno 5xx (possibly more.)
@@ -1101,7 +1151,8 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		// Trying to follow all the rules in https://registry.khronos.org/vulkan/specs/1.3/html/vkspec.html#synchronization-pipeline-barriers-subpass-self-dependencies
 		// and https://registry.khronos.org/vulkan/specs/1.3/html/vkspec.html#renderpass-feedbackloop, but still it doesn't
 		// quite work - artifacts on triangle boundaries on Adreno.
-		bugs_.Infest(Bugs::SUBPASS_FEEDBACK_BROKEN);
+		if (!turnip)
+			bugs_.Infest(Bugs::SUBPASS_FEEDBACK_BROKEN);
 	} else if (caps_.vendor == GPUVendor::VENDOR_AMD) {
 		// See issue #10074, and also #10065 (AMD) and #10109 for the choice of the driver version to check for.
 		if (deviceProps.driverVersion < 0x00407000) {
@@ -1123,7 +1174,8 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 
 		// Nearly identical to the the Adreno bug, see #13833 (Midnight Club map broken) and other issues.
 		// It has the additional caveat that combining depth writes with NEVER depth tests crashes the driver.
-		// Reported fixed in major version 40 - let's add a check once confirmed.
+		// Reported fixed in major version 40, but a Mali-G57 with driver r54 still has it (The Simpsons Game,
+		// OutRun 2006's water, Syphon Filter: Logan's Shadow), as does a G78 with r38.
 		bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI);
 
 		// This started in driver 31 or 32, fixed in 40 - let's add a check once confirmed.
@@ -1160,10 +1212,16 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		// Monster Hunter 3rd. Without cull distances, draws reaching past the Z planes get clipped and culled on
 		// the CPU instead.
 		caps_.maxCullDistances = 0;
-		// An EQUAL depth test fails on most fragments of a redraw, mostly when it blends with the destination, while
-		// GREATER_OR_EQUAL passes the same ones. Seen on a GE8320 (Redmi 9A) in the flashlight lighting of Silent Hill:
-		// Origins and Shattered Memories.
-		bugs_.Infest(Bugs::EQUAL_DEPTH_TEST_BROKEN);
+		if (IsPowerVRRogue(deviceProps.deviceName)) {
+			// An EQUAL depth test fails on most fragments of a redraw, mostly when it blends with the destination, while
+			// GREATER_OR_EQUAL passes the same ones. Seen on a GE8320 (Redmi 9A) in the flashlight lighting of Silent Hill:
+			// Origins and Shattered Memories. A BXM-8-256 (Moto G54, driver 1.15) doesn't have it.
+			bugs_.Infest(Bugs::EQUAL_DEPTH_TEST_BROKEN);
+			// Depth drawn from a depth texture into another framebuffer comes out slightly off, so an EQUAL test against
+			// it fails. Seen on a GE8320 (Galaxy A21) in Colin McRae Rally and Sega Rally, which lost the passes they draw
+			// over the ground. Copying depth is exact. The BXM-8-256 doesn't have this either.
+			bugs_.Infest(Bugs::RASTER_DEPTH_COPY_INEXACT);
+		}
 	}
 
 	if (!vulkan->Extensions().KHR_depth_stencil_resolve) {

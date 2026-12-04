@@ -620,7 +620,9 @@ def main():
         # iOS is Vulkan (MoltenVK) only.
         args.variants = "vulkan=--graphics=vulkan --dump-compat"
     if args.variants:
-        raw_variants = dict(v.split("=", 1) for v in args.variants.split(","))
+        # Split only at a comma that starts the next name=, so that an option can take a comma list
+        # (--ignore-gpu-bugs=A,B).
+        raw_variants = dict(v.split("=", 1) for v in re.split(r",(?=[\w.-]+=)", args.variants))
     if not raw_variants:
         print("ERROR: no variants defined in %s" % config_path, file=sys.stderr)
         return 2
@@ -732,6 +734,7 @@ def main():
     diff_dir = output_root / "diffs"
     actual_dir = output_root / "actuals"
     generated_dir = output_root / "generated"
+    shutil.rmtree(output_root / "ref", ignore_errors=True)
     for d in (log_dir, diff_dir, actual_dir, generated_dir):
         d.mkdir(parents=True, exist_ok=True)
 
@@ -801,6 +804,10 @@ def main():
         rel_dir = dump.relative_to(test_root).parent
         base = strip_dump_extensions(dump.name)
         ref_path = ref_root / rel_dir / ("%s-%s.png" % (base, vinfo["compare_suffix"]))
+        if args.variants and not ref_path.exists():
+            # A variant from the command line is an experiment: its missing references go in the output
+            # directory, not among the real ones.
+            ref_path = output_root / "ref" / rel_dir / ref_path.name
         actual_path = actual_dir / rel_dir / ("%s-%s.png" % (base, variant))
         diff_path = diff_dir / rel_dir / ("%s-%s.png" % (base, variant))
         log_path = log_dir / rel_dir / ("%s-%s.log" % (base, variant))

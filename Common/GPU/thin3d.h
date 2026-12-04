@@ -326,6 +326,9 @@ public:
 	void Infest(uint32_t bug) {
 		flags_ |= (1 << bug);
 	}
+	void Cure(uint32_t bug) {
+		flags_ &= ~(1 << bug);
+	}
 	uint32_t MaxBugIndex() const {
 		return (uint32_t)MAX_BUG;
 	}
@@ -339,15 +342,15 @@ public:
 		BROKEN_NAN_IN_CONDITIONAL = 4,
 		COLORWRITEMASK_BROKEN_WITH_DEPTHTEST = 5,
 		BROKEN_FLAT_IN_SHADER = 6,
-		EQUAL_WZ_CORRUPTS_DEPTH = 7,
+		EQUAL_WZ_CORRUPTS_DEPTH = 7,  // Dead: set, but nothing reads it since its workaround was removed (013fc094de).
 		RASPBERRY_SHADER_COMP_HANG = 8,
 		MALI_CONSTANT_LOAD_BUG = 9,
-		SUBPASS_FEEDBACK_BROKEN = 10,
+		SUBPASS_FEEDBACK_BROKEN = 10,  // Dead: set, but nothing reads it since subpass feedback was removed (6d8069dfd1).
 		ADRENO_RESOURCE_DEADLOCK = 12,
 		UNIFORM_INDEXING_BROKEN = 13,  // not a properly diagnosed issue, a workaround attempt: #17386
 		PVR_BAD_16BIT_TEXFORMATS = 14,
 		NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI = 15,
-		EMPTY_RENDERPASS_BROKEN_MALI = 16,
+		EMPTY_RENDERPASS_BROKEN_MALI = 16,  // Dead: set, but VulkanQueueRunner checks for the driver version itself.
 		PVR_UNUSED_DYNAMIC_UBO_OVERRUN = 17,
 		ADRENO_DISCARD_DEPTH_REJECTED = 18,
 		RASTER_DEPTH_COPY_INEXACT = 19,
@@ -778,6 +781,8 @@ public:
 	void DestroyPresets();
 
 	Bugs GetBugs() const { return bugs_; }
+	// Headless --ignore-gpu-bugs: drop a workaround, to check whether a GPU still needs it.
+	void CureBug(uint32_t bug) { bugs_.Cure(bug); }
 
 	virtual void Wait() {}
 
