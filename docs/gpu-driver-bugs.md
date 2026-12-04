@@ -57,7 +57,8 @@ out to be wrong:
 `EQUAL_WZ_CORRUPTS_DEPTH` (all Mali, #11937), `SUBPASS_FEEDBACK_BROKEN` (all Qualcomm) and
 `EMPTY_RENDERPASS_BROKEN_MALI` are set but nothing reads them, so they cost nothing. The Z/W workaround was
 removed in 013fc094de and the subpass feedback code in 6d8069dfd1. The empty render pass workaround (#10723)
-is still there, in `VulkanQueueRunner`, which checks the driver version (0xaa9c4b29) itself.
+is still there, in `VulkanQueueRunner`, which checks the driver version (0xaa9c4b29) itself. The flags are kept
+(marked dead in `thin3d.h`), as they still show which GPUs had the bug.
 
 ## Known, not worked around
 
