@@ -360,7 +360,7 @@ void ProductView::OnLaunchClick(UI::EventParams &e) {
 	OnClickLaunch.Trigger(e2);
 }
 
-StoreScreen::StoreScreen() : UITwoPaneBaseDialogScreen(Path(), TwoPaneFlags::SettingsCanScroll | TwoPaneFlags::ContentsCanScroll) {
+StoreScreen::StoreScreen() : UITwoPaneBaseDialogScreen(Path(), TwoPaneFlags::SettingsCanScroll | TwoPaneFlags::ContentsCanScroll | TwoPaneFlags::SpaceBetweenPanesInPortrait) {
 	lang_ = g_Config.sLanguageIni;
 	StartListingDownload();
 }

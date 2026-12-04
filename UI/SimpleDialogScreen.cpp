@@ -21,7 +21,7 @@ void UISimpleBaseDialogScreen::CreateViews() {
 		topBarFlags |= TopBarFlags::ContextMenuButton;
 	}
 
-	TopBar *topBar = root_->Add(new TopBar(*screenManager()->getUIContext(), topBarFlags, GetTitle(), new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 12, 12, 0))));
+	TopBar *topBar = root_->Add(new TopBar(*screenManager()->getUIContext(), topBarFlags, GetTitle(), GetTitleIcon(), new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 12, 12, 0))));
 	if (flags_ & SimpleDialogFlags::CustomContextMenu) {
 		View *menuButton = topBar->GetContextMenuButton();
 		topBar->OnContextMenuClick.Add([this, menuButton](UI::EventParams &e) {
@@ -102,9 +102,12 @@ void UITwoPaneBaseDialogScreen::CreateViews() {
 		if (flags_ & TwoPaneFlags::NoBackButton) {
 			topBarFlags |= TopBarFlags::NoBackButton;
 		}
-		TopBar *topBar = root->Add(new TopBar(*screenManager()->getUIContext(), topBarFlags, GetTitle(), new LinearLayoutParams(0.0f, Margins(12, 12, 12, 0))));
+		TopBar *topBar = root->Add(new TopBar(*screenManager()->getUIContext(), topBarFlags, GetTitle(), GetTitleIcon(), new LinearLayoutParams(0.0f, Margins(12, 12, 12, 0))));
 		root->SetSpacing(0);
 		createContentViews(root);
+		if ((flags_ & TwoPaneFlags::SpaceBetweenPanesInPortrait) && !(flags_ & TwoPaneFlags::SettingsInContextMenu)) {
+			root->Add(new Spacer(12.0f));
+		}
 
 		if (flags_ & (TwoPaneFlags::SettingsInContextMenu | TwoPaneFlags::CustomContextMenu)) {
 			View *menuButton = topBar->GetContextMenuButton();
@@ -149,7 +152,7 @@ void UITwoPaneBaseDialogScreen::CreateViews() {
 		}
 		TopBar *topBar = nullptr;
 		if (!(flags_ & TwoPaneFlags::NoTopbarInLandscape)) {
-			topBar = root->Add(new TopBar(*screenManager()->getUIContext(), topBarFlags, title, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 12, 12, 12))));
+			topBar = root->Add(new TopBar(*screenManager()->getUIContext(), topBarFlags, title, GetTitleIcon(), new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 12, 12, 12))));
 		}
 		root->SetSpacing(0);
 

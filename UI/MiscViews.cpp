@@ -47,7 +47,7 @@ CopyableText::CopyableText(ImageID imageID, std::string_view text, UI::LinearLay
 	});
 }
 
-TopBar::TopBar(const UIContext &ctx, TopBarFlags flags, std::string_view title, UI::LayoutParams *layoutParams) : UI::LinearLayout(ORIENT_HORIZONTAL, layoutParams) {
+TopBar::TopBar(const UIContext &ctx, TopBarFlags flags, std::string_view title, ImageID titleIcon, UI::LayoutParams *layoutParams) : UI::LinearLayout(ORIENT_HORIZONTAL, layoutParams) {
 	using namespace UI;
 	SetSpacing(10.0f);
 	if (!layoutParams) {
@@ -62,6 +62,10 @@ TopBar::TopBar(const UIContext &ctx, TopBarFlags flags, std::string_view title, 
 			e.bubbleResult = DR_BACK;
 		});
 		backButton_->SetRoundCorners();
+	}
+
+	if (titleIcon.isValid()) {
+		Add(new ImageView(titleIcon, "", new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::G_VCENTER)));
 	}
 
 	if (!title.empty()) {

@@ -81,6 +81,7 @@ protected:
 	void OnGameLaunch(UI::EventParams &e);
 
 	std::string_view GetTitle() const override;
+	ImageID GetTitleIcon() const override { return ImageID("I_HOMEBREW_STORE"); }
 private:
 	void StartListingDownload();
 	void ParseListing(const std::string &json);
