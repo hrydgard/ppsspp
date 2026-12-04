@@ -571,6 +571,11 @@ bool System_MakeRequest(SystemRequestType type, int requestId, const std::string
 		}
 		NSString *filename = [NSString stringWithUTF8String:param2.c_str()];
 		dispatch_async(dispatch_get_main_queue(), ^{
+			if (!sharedViewController) {
+				// Restarting.
+				g_requestManager.PostSystemFailure(requestId);
+				return;
+			}
 			[sharedViewController pickPhoto:filename requestId:requestId];
 		});
 		return true;

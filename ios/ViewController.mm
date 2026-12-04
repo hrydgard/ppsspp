@@ -502,6 +502,12 @@ static int GetPickerRequestId(id picker) {
 
 - (void)pickPhoto:(NSString *)saveFilename requestId:(int)requestId {
 	NSLog(@"Picking photo to save to %@ (id: %d)", saveFilename, requestId);
+	if (self.presentedViewController) {
+		// Something else is up, like the share sheet, and presenting would do nothing.
+		NSLog(@"Can't show the photo picker, %@ is already presented", self.presentedViewController);
+		g_requestManager.PostSystemFailure(requestId);
+		return;
+	}
 	NSString *targetFilename = [saveFilename copy];
 
 	PHPickerConfiguration *config = [[PHPickerConfiguration alloc] initWithPhotoLibrary:PHPhotoLibrary.sharedPhotoLibrary];
