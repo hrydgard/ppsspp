@@ -71,10 +71,24 @@ fragment depth turns off early-Z, which is too expensive to turn on before a rel
 should go through a per-game list like `OldAdrenoPixelDepthRoundingGL` (#16015), which already lists Naruto.
 That GL flag only applies on Android 8 and later; the Redmi has the problem on Vulkan on Android 7.0.
 
+**The fallback for dual-source blending isn't exact.** 23 dumps render differently without dual-source
+blending (found by rendering every dump on the host with and without `--disable-gpu-features=dual-source-blend`):
+WipEout Pure's shield and Disruptive Bolt effects, Juiced 2's decals, Ultimate Ghosts 'n Goblins, Star Wars:
+Lethal Alliance, Tokimeki Memorial 4 and others. GPUs without it get the fallback: on Vulkan the Adreno 418 and
+506 apparently don't offer it (the Nexus 5X's renders match the host's without dual-source), and Intel gets it
+from `DUAL_SOURCE_BLENDING_BROKEN`. Making the fallback exact, or cutting off the Intel flag, would fix these.
+
+**Adreno 4xx on Vulkan.** A Nexus 5X (Adreno 418, driver V@258, Android 8.1) runs all dumps without crashes,
+with 146 failures against the host (the Adreno 506 has 180, the 630 has 124). It doesn't have the 5xx's
+z-fighting. 19 failures are its own, the large ones Monster Hunter Portable 3rd (two dumps, 350-460 blocks),
+Metal Gear Solid: Peace Walker (six dumps, about 130-150) and Fate/Extra (150). Not investigated: the 4xx is too
+old to spend time on.
+
 ## Test devices
 
 | Device | GPU | Driver |
 |---|---|---|
+| Nexus 5X | Adreno 418 | GL V@258.0, Android 8.1 |
 | Redmi Note 4 | Adreno 506 | GL V@145.0, Android 7.0 |
 | Pocophone F1 | Adreno 630 | GL V@415.0 |
 | Galaxy A21 (SM-A215U1) | PowerVR GE8320 | GL build 1.13 |
