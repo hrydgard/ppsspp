@@ -224,6 +224,11 @@ static int GetPickerRequestId(id picker) {
 
 - (void)shutdown {
 	self.gameController = nil;
+#if !PPSSPP_PLATFORM(TVOS)
+	// After a restart, the game's later stop commands go to the new view controller.
+	[cameraHelper stopVideo];
+	[locationHelper stopLocationUpdates];
+#endif
 #if !PPSSPP_PLATFORM(TVOS) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000
 	if (@available(iOS 27.0, *)) {
 		if (self.externalDisplayRegistration) {
