@@ -262,7 +262,7 @@ void ProductView::CreateViews() {
 	LinearLayout *secondButtonRow = Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
 	if (!entry_.license.empty()) {
-		Add(new TextView(StringFromFormat("%s: %s", st->T_cstr("License"), entry_.license.c_str()), new LinearLayoutParams(0.0, Gravity::G_VCENTER)));
+		Add(new TextView(StringFromFormat("%s: %s", st->T_cstr("License"), entry_.license.c_str()), 0, true, new LinearLayoutParams(0.0, Gravity::G_VCENTER)));
 		Choice *infoButton = secondButtonRow->Add(new Choice(di->T("More info"), ImageID("I_INFO"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT, Gravity::G_VCENTER)));
 		infoButton->OnClick.Add([this](UI::EventParams) {
 			std::string url = StringFromFormat("https://www.ppsspp.org/docs/reference/homebrew-store-distribution/#%s", entry_.file.c_str());

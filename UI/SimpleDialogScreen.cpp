@@ -67,7 +67,7 @@ void UITwoPaneBaseDialogScreen::CreateViews() {
 
 	auto createContentViews = [this, portrait](UI::ViewGroup *parent) {
 		if (flags_ & TwoPaneFlags::ContentsCanScroll) {
-			int scrollMargin = (!portrait && (flags_ & TwoPaneFlags::NoTopbarInLandscape)) ? 0 : 8;
+			int scrollMargin = !(flags_ & TwoPaneFlags::NoTopbarInLandscape) ? 8 : 0;
 
 			Margins margins(8, scrollMargin, 8, 0);
 			if (flags_ & TwoPaneFlags::SettingsToTheRight) {
@@ -102,7 +102,7 @@ void UITwoPaneBaseDialogScreen::CreateViews() {
 		if (flags_ & TwoPaneFlags::NoBackButton) {
 			topBarFlags |= TopBarFlags::NoBackButton;
 		}
-		TopBar *topBar = root->Add(new TopBar(*screenManager()->getUIContext(), topBarFlags, GetTitle(), GetTitleIcon(), new LinearLayoutParams(0.0f, Margins(12, 12, 12, 0))));
+		TopBar *topBar = root->Add(new TopBar(*screenManager()->getUIContext(), topBarFlags, GetTitle(), GetTitleIcon(), new LinearLayoutParams(0.0f, Margins(12, 12, 12, 12))));
 		root->SetSpacing(0);
 		if (!(flags_ & TwoPaneFlags::SettingsOnlyInPortrait)) {
 			createContentViews(root);
