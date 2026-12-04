@@ -326,7 +326,7 @@ static const CommandLineParam g_autoParams[] = {
 	{POFF(hideExitButton), CmdParamType::Bool, "no-exit-button", '\0', "Leave the Exit button out of the main screen, like the iOS App Store build", CmdLineMode::Application},
 	{POFF(safeInsets), CmdParamType::String, "safe-insets", '\0', "Display safe insets in pixels, as LEFT,TOP,RIGHT,BOTTOM (Windows)", CmdLineMode::Application},
 	{POFF(screenshotFilenameSave), CmdParamType::String, "screenshot-save", '\0', "Save a PNG screenshot of the window's contents to FILE after --screenshot-delay, then exit", CmdLineMode::Application},
-	{POFF(screenshotDelay), CmdParamType::Double, "screenshot-delay", '\0', "Seconds to wait before the --screenshot-save screenshot (default 2)", CmdLineMode::Application},
+	{POFF(screenshotDelay), CmdParamType::Double, "screenshot-delay", '\0', "Seconds to wait before the --screenshot-save screenshot (default 0.5)", CmdLineMode::Application},
 	// TODO: At some point we should maybe simply expose all config settings to be set directly from the command line automatically?
 };
 

@@ -487,7 +487,11 @@ bool System_GetPropertyBool(SystemProperty prop) {
 #ifdef GOLD
 		return true;
 #else
-		return false;
+	{
+		// PPSSPP_BUILD=GOLD makes a normal build look like Gold, for screenshots.
+		static const bool goldFromEnv = getenv("PPSSPP_BUILD") && !strcmp(getenv("PPSSPP_BUILD"), "GOLD");
+		return goldFromEnv;
+	}
 #endif
 	case SYSPROP_CAN_JIT:
 		return true;
