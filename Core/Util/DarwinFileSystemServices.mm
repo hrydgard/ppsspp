@@ -144,6 +144,12 @@ static void addBookmark(NSURL *url) {
 	}
 }
 
+#if PPSSPP_PLATFORM(IOS)
+void DarwinAddBookmark(NSURL *url) {
+	addBookmark(url);
+}
+#endif
+
 Path DarwinFileSystemServices::reauthorizeBookmarkByPath(const Path &pathStr) {
     INFO_LOG(Log::System, "Darwin: Reauthorizing [%s]", pathStr.c_str());
 
@@ -325,8 +331,11 @@ void DarwinFileSystemServices::presentDirectoryPanel(
 #elif PPSSPP_PLATFORM(IOS)
 		// The window's root view controller.
 		UIViewController *rootViewController = sharedViewController;
-		if (!rootViewController)
+		// Restarting, or something else is up (like the share sheet), and presenting would do nothing.
+		if (!rootViewController || rootViewController.presentedViewController) {
+			panelCallback(false, Path());
 			return;
+		}
 
 		// Open, not import - we don't want the files copied, we handle that ourselves if needed.
 		NSMutableArray<UTType *> *types = [NSMutableArray array];

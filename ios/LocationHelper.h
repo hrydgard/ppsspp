@@ -10,7 +10,7 @@
     CLLocationManager *locationManager;
 }
 
-@property(nonatomic,strong) id<LocationHandlerDelegate> delegate;
+@property(nonatomic,weak) id<LocationHandlerDelegate> delegate;
 
 - (void) startLocationUpdates;
 - (void) stopLocationUpdates;

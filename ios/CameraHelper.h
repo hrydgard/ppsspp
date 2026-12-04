@@ -9,7 +9,7 @@
 
 @interface CameraHelper : NSObject<AVCaptureVideoDataOutputSampleBufferDelegate>
 
-@property (nonatomic, strong) id<CameraFrameDelegate> delegate;
+@property (nonatomic, weak) id<CameraFrameDelegate> delegate;
 
 - (void) startVideo:(int)width h:(int)height;
 - (void) stopVideo;

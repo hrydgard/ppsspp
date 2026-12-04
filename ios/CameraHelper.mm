@@ -11,6 +11,8 @@
     std::atomic<int> interfaceOrientation;
     int mWidth;
     int mHeight;
+    // Between startVideo and stopVideo. Main thread only.
+    bool mWanted;
 }
 @end
 
@@ -37,7 +39,8 @@ std::vector<std::string> System_GetCameraDeviceList() {
 }
 
 NSString *getSelectedCamera() {
-    NSString *selectedCamera = [NSString stringWithCString:g_Config.sCameraDevice.c_str() encoding:[NSString defaultCStringEncoding]];
+    // System_GetCameraDeviceList gives the names as UTF-8.
+    NSString *selectedCamera = [NSString stringWithUTF8String:g_Config.sCameraDevice.c_str()];
     return selectedCamera;
 }
 
@@ -51,7 +54,10 @@ NSString *getSelectedCamera() {
                 if (granted) {
                     NSLog(@"camera permission granted");
                     dispatch_async(dispatch_get_main_queue(), ^{
-                        [self startVideo:mWidth h:mHeight];
+                        // The game may have stopped the camera while the prompt was up.
+                        if (mWanted) {
+                            [self startVideo:mWidth h:mHeight];
+                        }
                     });
                 } else {
                     NSLog(@"camera permission denied");
@@ -78,6 +84,7 @@ NSString *getSelectedCamera() {
     NSLog(@"CameraHelper::startVideo %dx%d", width, height);
 	mWidth = width;
 	mHeight = height;
+    mWanted = true;
     if ([self checkPermission]) {
         return;
     }
@@ -133,6 +140,7 @@ NSString *getSelectedCamera() {
 }
 
 -(void) stopVideo {
+    mWanted = false;
     dispatch_async(dispatch_get_main_queue(), ^{
         [captureSession stopRunning];
     });

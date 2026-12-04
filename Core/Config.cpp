@@ -2111,9 +2111,8 @@ bool Config::Save(const char *saveReason) {
 		if (!IsGameSpecific()) {
 			// These settings can be game specific, and so are handled in SaveGameConfig().
 			IniFile controllerIniFile;
-			if (!controllerIniFile.Load(controllerIniFilename_)) {
-				ERROR_LOG(Log::Config, "Error saving controller config - can't read ini first '%s'", controllerIniFilename_.c_str());
-			}
+			// Keeps what's in the file already. It doesn't exist yet on the first run, which is fine.
+			controllerIniFile.Load(controllerIniFilename_);
 			KeyMap::SaveToIni(controllerIniFile);
 			if (!controllerIniFile.Save(controllerIniFilename_)) {
 				ERROR_LOG(Log::Config, "Error saving config - can't write ini '%s'", controllerIniFilename_.c_str());

@@ -35,6 +35,15 @@ static NSString *ExtractDeepLinkPath(NSURL *url) {
 	return nil;
 }
 
+// A file another app handed us, like the Files app's "Open in PPSSPP".
+static NSString *ExtractOpenedFilePath(NSURL *url) {
+	if (!url.isFileURL) {
+		return nil;
+	}
+	DarwinAddBookmark(url);
+	return url.path;
+}
+
 // Detects a library-export request of the form "ppsspp://gameInfo?scheme=<callerScheme>"
 // and returns the caller's URL scheme to respond to (or nil if it's not one).
 static NSString *ExtractGameInfoScheme(NSURL *url) {
@@ -73,6 +82,9 @@ static NSString *ExtractGameInfoScheme(NSURL *url) {
 		}
 
 		NSString *path = ExtractDeepLinkPath(context.URL);
+		if (path.length == 0) {
+			path = ExtractOpenedFilePath(context.URL);
+		}
 		if (path.length > 0) {
 			self.pendingLaunchPath = path;
 			NSLog(@"SceneDelegate: captured cold-start deep link path: %@", self.pendingLaunchPath);
@@ -92,10 +104,13 @@ static NSString *ExtractGameInfoScheme(NSURL *url) {
 		}
 
 		NSString *path = ExtractDeepLinkPath(context.URL);
+		if (path.length == 0) {
+			path = ExtractOpenedFilePath(context.URL);
+		}
 		if (path.length > 0) {
 			[appDelegate processFilePath:path];
 		} else {
-			NSLog(@"SceneDelegate: ignoring deep link URL (invalid scheme or missing path): %@", context.URL);
+			NSLog(@"SceneDelegate: ignoring URL (not a file, invalid scheme or missing path): %@", context.URL);
 		}
 	}
 }
