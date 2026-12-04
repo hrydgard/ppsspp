@@ -494,7 +494,9 @@ void StoreScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 		return;
 	}
 
-	ChoiceGroup *scrollItemList = parent->Add(new ChoiceGroup("", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+	// In portrait, the list is the whole screen, and shouldn't touch the top bar or the bottom.
+	const float vertMargin = portrait ? 12.0f : 0.0f;
+	ChoiceGroup *scrollItemList = parent->Add(new ChoiceGroup("", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 0.0f, Gravity::G_TOPLEFT, Margins(0, vertMargin, 0, vertMargin))));
 	scrollItemView_ = scrollItemList;
 	scrollItemList->SetPadding(Margins(12, 0, 12, 0));
 
