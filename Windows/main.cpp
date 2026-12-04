@@ -336,7 +336,16 @@ static float ScreenDPI() {
 	return 96.0f;  // TODO UWP
 }
 #else
+// --dpi and --mobile-ui.
+static float g_forcedDPIScale = 0.0f;
+static bool g_mobileUI = false;
+// --safe-insets, in pixels: left, top, right, bottom.
+static float g_safeInsets[4];
+
 static float ScreenDPI() {
+	if (g_forcedDPIScale > 0.0f) {
+		return 96.0f * g_forcedDPIScale;
+	}
 	HDC screenDC = GetDC(nullptr);
 	int dotsPerInch = GetDeviceCaps(screenDC, LOGPIXELSY);
 	ReleaseDC(nullptr, screenDC);
@@ -381,7 +390,7 @@ int64_t System_GetPropertyInt(SystemProperty prop) {
 	case SYSPROP_AUDIO_FRAMES_PER_BUFFER:
 		return g_audioBackend ? g_audioBackend->PeriodFrames() : -1;
 	case SYSPROP_DEVICE_TYPE:
-		return DEVICE_TYPE_DESKTOP;
+		return g_mobileUI ? DEVICE_TYPE_MOBILE : DEVICE_TYPE_DESKTOP;
 	case SYSPROP_DISPLAY_COUNT:
 		return GetSystemMetrics(SM_CMONITORS);
 	case SYSPROP_KEYBOARD_LAYOUT:
@@ -435,13 +444,13 @@ float System_GetPropertyFloat(SystemProperty prop) {
 		return 80.0f;
 #else
 	case SYSPROP_DISPLAY_SAFE_INSET_LEFT:
-		return 0.0f;
+		return g_safeInsets[0] * g_display.dpi_scale_x;
 	case SYSPROP_DISPLAY_SAFE_INSET_RIGHT:
-		return 0.0f;
+		return g_safeInsets[2] * g_display.dpi_scale_x;
 	case SYSPROP_DISPLAY_SAFE_INSET_TOP:
-		return 0.0f;
+		return g_safeInsets[1] * g_display.dpi_scale_y;
 	case SYSPROP_DISPLAY_SAFE_INSET_BOTTOM:
-		return 0.0f;
+		return g_safeInsets[3] * g_display.dpi_scale_y;
 
 #endif
 	default:
@@ -451,6 +460,9 @@ float System_GetPropertyFloat(SystemProperty prop) {
 
 bool System_GetPropertyBool(SystemProperty prop) {
 	switch (prop) {
+	case SYSPROP_DISPLAY_HAS_CAMERA_CUTOUT:
+		// Like the phones --safe-insets stands in for, so that the side insets are kept.
+		return g_safeInsets[0] != 0.0f || g_safeInsets[1] != 0.0f || g_safeInsets[2] != 0.0f || g_safeInsets[3] != 0.0f;
 	case SYSPROP_HAS_TEXT_CLIPBOARD:
 	case SYSPROP_HAS_DEBUGGER:
 	case SYSPROP_HAS_FILE_BROWSER:
@@ -475,7 +487,11 @@ bool System_GetPropertyBool(SystemProperty prop) {
 #ifdef GOLD
 		return true;
 #else
-		return false;
+	{
+		// PPSSPP_BUILD=GOLD makes a normal build look like Gold, for screenshots.
+		static const bool goldFromEnv = getenv("PPSSPP_BUILD") && !strcmp(getenv("PPSSPP_BUILD"), "GOLD");
+		return goldFromEnv;
+	}
 #endif
 	case SYSPROP_CAN_JIT:
 		return true;
@@ -1225,6 +1241,15 @@ int WINAPI WinMain(HINSTANCE _hInstance, HINSTANCE hPrevInstance, LPSTR szCmdLin
 		cmdLineOptions.fullscreen = true;
 	}
 
+	g_mobileUI = cmdLineOptions.mobileUI.value_or(false);
+	g_forcedDPIScale = (float)cmdLineOptions.dpi.value_or(0.0);
+	if (cmdLineOptions.safeInsets.has_value()) {
+		if (sscanf(cmdLineOptions.safeInsets.value().c_str(), "%f,%f,%f,%f", &g_safeInsets[0], &g_safeInsets[1], &g_safeInsets[2], &g_safeInsets[3]) != 4) {
+			fprintf(stderr, "Error: --safe-insets takes LEFT,TOP,RIGHT,BOTTOM\n");
+			return 1;
+		}
+	}
+
 	SetCurrentThreadName("Main");
 
 	TimeInit();
@@ -1287,6 +1312,15 @@ int WINAPI WinMain(HINSTANCE _hInstance, HINSTANCE hPrevInstance, LPSTR szCmdLin
 		ERROR_LOG(Log::System, "Failed to load Media Foundation functions");
 		// Let's unregister again.
 		UnRegisterCMPTMFApis();
+	}
+
+	if (cmdLineOptions.dpi.has_value()) {
+		// The scale asked for is the one to get, without the UI size setting on top.
+		g_Config.iUIScaleFactor = 0;
+		g_Config.DoNotSaveSetting(&g_Config.iUIScaleFactor);
+	}
+	if (cmdLineOptions.xres.has_value() && cmdLineOptions.yres.has_value()) {
+		MainWindow::ForceClientSize(cmdLineOptions.xres.value(), cmdLineOptions.yres.value());
 	}
 
 	ContextMenuInit(_hInstance);

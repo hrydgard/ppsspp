@@ -995,7 +995,12 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
 			g_screenManager->switchScreen(new MainScreen());
 			g_screenManager->push(new ColorTestScreen());
 		} else if (equals(cmdLineOptions.startScreen.value(), "gamesettings")) {
-			g_screenManager->switchScreen(new LogoScreen(AfterLogoScreen::TO_GAME_SETTINGS));
+			if (skipLogo && boot_filename.empty()) {
+				g_screenManager->switchScreen(new MainScreen());
+				g_screenManager->push(new GameSettingsScreen(Path()));
+			} else {
+				g_screenManager->switchScreen(new LogoScreen(AfterLogoScreen::TO_GAME_SETTINGS));
+			}
 		} else if (equals(cmdLineOptions.startScreen.value(), "developertools")) {
 			g_screenManager->switchScreen(new MainScreen());
 			GameSettingsScreen *settings = new GameSettingsScreen(Path());
@@ -1340,6 +1345,24 @@ void NativeFrame(GraphicsContext *graphicsContext) {
 	}
 
 	double startTime = time_now_d();
+
+	// --screenshot-save: one screenshot of the window's contents, then exit.
+	if (g_cmdLineOptions.screenshotFilenameSave.has_value()) {
+		static double firstFrameTime = 0.0;
+		if (firstFrameTime == 0.0) {
+			firstFrameTime = startTime;
+		}
+		if (startTime - firstFrameTime >= g_cmdLineOptions.screenshotDelay.value_or(0.5)) {
+			const Path path(g_cmdLineOptions.screenshotFilenameSave.value());
+			g_cmdLineOptions.screenshotFilenameSave.reset();
+			ScheduleScreenshot(path, ScreenshotFormat::PNG, ScreenshotType::Output, -1, [path](ScreenshotResult result) {
+				if (result != ScreenshotResult::Success) {
+					ERROR_LOG(Log::System, "Failed to save screenshot to '%s'", path.c_str());
+				}
+				System_ExitApp();
+			});
+		}
+	}
 
 	ProcessWheelRelease(NKCODE_EXT_MOUSEWHEEL_UP, startTime, false);
 	ProcessWheelRelease(NKCODE_EXT_MOUSEWHEEL_DOWN, startTime, false);

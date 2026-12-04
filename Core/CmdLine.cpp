@@ -315,12 +315,18 @@ static const CommandLineParam g_autoParams[] = {
 	{POFF(logNativeCrashes), CmdParamType::Bool, "log-native-crashes", '\0', "Log a native stack trace (Windows only) on an otherwise-unhandled crash", CmdLineMode::Both},
 	{POFF(verbose), CmdParamType::Bool, "verbose", '\0', "Enable verbose output", CmdLineMode::Both},
 	{POFF(printEqualLines), CmdParamType::Bool, "print-equal-lines", '\0', "Print lines that are equal during comparison", CmdLineMode::Headless},
-	{POFF(xres), CmdParamType::Int, "xres", '\0', "Set X resolution", CmdLineMode::Application},
-	{POFF(yres), CmdParamType::Int, "yres", '\0', "Set Y resolution", CmdLineMode::Application},
-	{POFF(dpi), CmdParamType::Double, "dpi", '\0', "Set DPI", CmdLineMode::Application},
+	{POFF(xres), CmdParamType::Int, "xres", '\0', "Set the width of the window's contents in pixels, for this run", CmdLineMode::Application},
+	{POFF(yres), CmdParamType::Int, "yres", '\0', "Set the height of the window's contents in pixels, for this run", CmdLineMode::Application},
+	{POFF(dpi), CmdParamType::Double, "dpi", '\0', "Set the display scale factor (1.0 = 96 DPI)", CmdLineMode::Application},
 	{POFF(scale), CmdParamType::Double, "scale", '\0', "Set scale", CmdLineMode::Application},
 	{POFF(skipLogo), CmdParamType::Bool, "skip-logo", '\0', "Skip the logo screen", CmdLineMode::Application},
 	{POFF(devStore), CmdParamType::Bool, "dev-store", '\0', "Use dev-store.ppsspp.org for the Homebrew Store", CmdLineMode::Application},
+	{POFF(versionOverride), CmdParamType::String, "version-override", '\0', "Show this version on the main and About screens instead of the build's own", CmdLineMode::Application},
+	{POFF(mobileUI), CmdParamType::Bool, "mobile-ui", '\0', "Show the phone and tablet UI (Windows)", CmdLineMode::Application},
+	{POFF(hideExitButton), CmdParamType::Bool, "no-exit-button", '\0', "Leave the Exit button out of the main screen, like the iOS App Store build", CmdLineMode::Application},
+	{POFF(safeInsets), CmdParamType::String, "safe-insets", '\0', "Display safe insets in pixels, as LEFT,TOP,RIGHT,BOTTOM (Windows)", CmdLineMode::Application},
+	{POFF(screenshotFilenameSave), CmdParamType::String, "screenshot-save", '\0', "Save a PNG screenshot of the window's contents to FILE after --screenshot-delay, then exit", CmdLineMode::Application},
+	{POFF(screenshotDelay), CmdParamType::Double, "screenshot-delay", '\0', "Seconds to wait before the --screenshot-save screenshot (default 0.5)", CmdLineMode::Application},
 	// TODO: At some point we should maybe simply expose all config settings to be set directly from the command line automatically?
 };
 
@@ -798,6 +804,12 @@ void CommandLineOptions::ApplyToConfig() const {
 	}
 	if (devStore.has_value()) {
 		g_Config.bDevStore = devStore.value();
+	}
+	if (versionOverride.has_value()) {
+		g_Config.sVersionOverride = versionOverride.value();
+	}
+	if (hideExitButton.has_value()) {
+		g_Config.bHideExitButton = hideExitButton.value();
 	}
 
 	if (root.has_value()) {

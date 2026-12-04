@@ -279,11 +279,25 @@ struct CommandLineOptions {
 	// Headless: generate C++ interpreter dispatch code to stdout and exit.
 	std::optional<bool> generateInterpreterDispatch;
 
-	// SDL only.
+	// Windows and SDL: the size of the window's client area in pixels, for this run only.
 	std::optional<int> xres;
 	std::optional<int> yres;
+	// Windows and SDL: the display's scale factor, where 1.0 is 96 DPI. A phone at Android density D is D / 240.
 	std::optional<double> dpi;
+	// SDL only.
 	std::optional<double> scale;
+
+	// Shown on the main and About screens instead of the build's own version, so a beta build can take
+	// screenshots for the release it is about to become.
+	std::optional<std::string> versionOverride;
+	// Windows: report a mobile device type, to get the phone and tablet UI.
+	std::optional<bool> mobileUI;
+	// No Exit button on the main screen, like the iOS App Store build.
+	std::optional<bool> hideExitButton;
+	// Windows: "LEFT,TOP,RIGHT,BOTTOM" in pixels, the display's safe insets (notch, home indicator).
+	std::optional<std::string> safeInsets;
+	// Application: seconds to wait before taking the --screenshot-save screenshot and exiting.
+	std::optional<double> screenshotDelay;
 };
 
 // Splits a command line string into arguments. Handles double quotes and backslash escapes.
