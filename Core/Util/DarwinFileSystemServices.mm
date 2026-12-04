@@ -144,6 +144,12 @@ static void addBookmark(NSURL *url) {
 	}
 }
 
+#if PPSSPP_PLATFORM(IOS)
+void DarwinAddBookmark(NSURL *url) {
+	addBookmark(url);
+}
+#endif
+
 Path DarwinFileSystemServices::reauthorizeBookmarkByPath(const Path &pathStr) {
     INFO_LOG(Log::System, "Darwin: Reauthorizing [%s]", pathStr.c_str());
 
