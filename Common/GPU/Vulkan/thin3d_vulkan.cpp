@@ -15,7 +15,9 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 #include <string>
 #include <map>
@@ -948,6 +950,31 @@ static DataFormat DataFormatFromVulkanDepth(VkFormat fmt) {
 	return DataFormat::UNDEFINED;
 }
 
+// Rogue (Series6 to Series9) GPUs are named G, maybe a type letter, then four digits starting with the series:
+// G6200, GX6250, GE8320, GT7600, GM9446. Their Vulkan device names usually say Rogue too ("PowerVR Rogue
+// GE8320"). Series8XT and 9XT (GT8xxx, GT9xxx) are Furian, and the later families are named differently
+// (BXM-8-256). A GPU we don't recognize counts as not Rogue, so families yet to come don't get Rogue's
+// workarounds.
+static bool IsPowerVRRogue(const char *deviceName) {
+	if (strstr(deviceName, "Rogue")) {
+		return true;
+	}
+	for (const char *p = deviceName; *p; p++) {
+		if (p[0] != 'G' || (p != deviceName && p[-1] != ' ')) {
+			continue;
+		}
+		const char *d = p + 1;
+		const char type = *d;
+		if (type == 'X' || type == 'E' || type == 'T' || type == 'M') {
+			d++;
+		}
+		if (d[0] >= '6' && d[0] <= '9' && isdigit((unsigned char)d[1]) && isdigit((unsigned char)d[2]) && isdigit((unsigned char)d[3]) && !isdigit((unsigned char)d[4])) {
+			return !(type == 'T' && d[0] >= '8');
+		}
+	}
+	return false;
+}
+
 VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 	: vulkan_(vulkan), renderManager_(vulkan, useRenderThread, frameTimeHistory_) {
 	shaderLanguageDesc_.Init(GLSL_VULKAN);
@@ -1160,14 +1187,16 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		// Monster Hunter 3rd. Without cull distances, draws reaching past the Z planes get clipped and culled on
 		// the CPU instead.
 		caps_.maxCullDistances = 0;
-		// An EQUAL depth test fails on most fragments of a redraw, mostly when it blends with the destination, while
-		// GREATER_OR_EQUAL passes the same ones. Seen on a GE8320 (Redmi 9A) in the flashlight lighting of Silent Hill:
-		// Origins and Shattered Memories.
-		bugs_.Infest(Bugs::EQUAL_DEPTH_TEST_BROKEN);
-		// Depth drawn from a depth texture into another framebuffer comes out slightly off, so an EQUAL test against
-		// it fails. Seen on a GE8320 (Galaxy A21) in Colin McRae Rally and Sega Rally, which lost the passes they draw
-		// over the ground. Copying depth is exact.
-		bugs_.Infest(Bugs::RASTER_DEPTH_COPY_INEXACT);
+		if (IsPowerVRRogue(deviceProps.deviceName)) {
+			// An EQUAL depth test fails on most fragments of a redraw, mostly when it blends with the destination, while
+			// GREATER_OR_EQUAL passes the same ones. Seen on a GE8320 (Redmi 9A) in the flashlight lighting of Silent Hill:
+			// Origins and Shattered Memories. A BXM-8-256 (Moto G54, driver 1.15) doesn't have it.
+			bugs_.Infest(Bugs::EQUAL_DEPTH_TEST_BROKEN);
+			// Depth drawn from a depth texture into another framebuffer comes out slightly off, so an EQUAL test against
+			// it fails. Seen on a GE8320 (Galaxy A21) in Colin McRae Rally and Sega Rally, which lost the passes they draw
+			// over the ground. Copying depth is exact. The BXM-8-256 doesn't have this either.
+			bugs_.Infest(Bugs::RASTER_DEPTH_COPY_INEXACT);
+		}
 	}
 
 	if (!vulkan->Extensions().KHR_depth_stencil_resolve) {
