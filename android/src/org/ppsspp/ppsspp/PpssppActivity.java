@@ -180,7 +180,6 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		Manifest.permission.WRITE_EXTERNAL_STORAGE,
 	};
 	private static final String[] permissionsForLocation = {
-		Manifest.permission.ACCESS_FINE_LOCATION,
 		Manifest.permission.ACCESS_COARSE_LOCATION,
 	};
 	private static final String[] permissionsForCamera = {
