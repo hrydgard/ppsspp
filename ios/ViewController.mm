@@ -840,6 +840,8 @@ static NSSet<UIPress *> *NonKeyboardPresses(NSSet<UIPress *> *presses) {
 }
 
 - (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+	// Hardware keyboard text arrives only here, also while keyboardInputView_ has focus (the presses come up
+	// the responder chain from it). UIKit doesn't call its insertText: or deleteBackward for them.
 	KeyboardPressesBegan(presses, event);
 	NSSet<UIPress *> *others = NonKeyboardPresses(presses);
 	if (others.count) {
