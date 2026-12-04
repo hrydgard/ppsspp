@@ -38,6 +38,7 @@
 #include "Core/Util/PathUtil.h"
 #include "UI/EmuScreen.h"
 #include "UI/Store.h"
+#include "UI/MiscViews.h"
 
 static std::string StoreBaseUrl() {
 	const char *scheme = System_GetPropertyBool(SYSPROP_SUPPORTS_HTTPS) ? "https://" : "http://";
@@ -207,10 +208,10 @@ private:
 
 	StoreEntry entry_;
 	ScreenManager *screenManager_;
-	UI::Button *uninstallButton_ = nullptr;
-	UI::Button *installButton_ = nullptr;
-	UI::Button *launchButton_ = nullptr;
-	UI::Button *cancelButton_ = nullptr;
+	UI::Choice *uninstallButton_ = nullptr;
+	UI::Choice *installButton_ = nullptr;
+	UI::Choice *launchButton_ = nullptr;
+	UI::Choice *cancelButton_ = nullptr;
 	bool wasInstalled_ = false;
 	GameManagerState lastState_ = GameManagerState::IDLE;
 };
@@ -229,21 +230,23 @@ void ProductView::CreateViews() {
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 	wasInstalled_ = IsGameInstalled();
 	bool isDownloading = g_GameManager.IsDownloading(DownloadURL());
+
+	LinearLayout *firstButtonRow = Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+
 	if (!wasInstalled_) {
 		launchButton_ = nullptr;
 		LinearLayout *progressDisplay = new LinearLayout(ORIENT_HORIZONTAL);
-		installButton_ = progressDisplay->Add(new Button(st->T("Install"), ImageID("I_DOWNLOAD")));
+		installButton_ = progressDisplay->Add(new Choice(st->T("Install"), ImageID("I_DOWNLOAD"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT)));
 		installButton_->OnClick.Handle(this, &ProductView::OnInstall);
 		uninstallButton_ = nullptr;
 
 		Add(progressDisplay);
 	} else {
 		installButton_ = nullptr;
-		launchButton_ = new Button(st->T("Launch Game"), ImageID("I_PLAY"));
+		launchButton_ = firstButtonRow->Add(new Choice(st->T("Launch Game"), ImageID("I_PLAY"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT)));
 		launchButton_->OnClick.Handle(this, &ProductView::OnLaunchClick);
-		Add(launchButton_);
-		uninstallButton_ = new Button(st->T("Uninstall"), ImageID("I_TRASHCAN"));
-		Add(uninstallButton_)->OnClick.Add([this, st](UI::EventParams &e) {
+		uninstallButton_ = firstButtonRow->Add(new Choice(st->T("Uninstall"), ImageID("I_TRASHCAN"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT)));
+		uninstallButton_->OnClick.Add([this, st](UI::EventParams &e) {
 			UI::ConfirmAction(screenManager_, st->T("Uninstall"), [file = entry_.file] {
 				g_GameManager.UninstallGameOnThread(file);
 			});
@@ -251,25 +254,21 @@ void ProductView::CreateViews() {
 		// Add(new TextView(st->T("Installed")));  // Not really needed
 	}
 
-	cancelButton_ = Add(new Button(di->T("Cancel"), ImageID("I_CANCEL")));
+	cancelButton_ = firstButtonRow->Add(new Choice(di->T("Cancel"), ImageID("I_CANCEL"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT)));
 	cancelButton_->OnClick.Handle(this, &ProductView::OnCancel);
 	cancelButton_->SetVisibility(isDownloading ? V_VISIBLE : V_GONE);
 
 	// Add star rating, comments etc?
-
-	// Draw each line separately so focusing can scroll.
-	std::vector<std::string> lines;
-	SplitString(entry_.description, '\n', lines);
-	for (auto &line : lines) {
-		Add(new TextView(line, ALIGN_LEFT | FLAG_WRAP_TEXT, false))->SetFocusable(true);
-	}
+	Add(new HintView(entry_.description));
 
 	float size = entry_.size / (1024.f * 1024.f);
 	Add(new TextView(StringFromFormat("%s: %.2f %s", st->T_cstr("Size"), size, st->T_cstr("MB"))));
 
+	LinearLayout *secondButtonRow = Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+
 	if (!entry_.license.empty()) {
 		Add(new TextView(StringFromFormat("%s: %s", st->T_cstr("License"), entry_.license.c_str()), new LinearLayoutParams(0.0, Gravity::G_VCENTER)));
-		Button *infoButton = Add(new Button(di->T("More info"), ImageID("I_INFO"), new LinearLayoutParams(0.0, Gravity::G_VCENTER)));
+		Choice *infoButton = secondButtonRow->Add(new Choice(di->T("More info"), ImageID("I_INFO"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT, Gravity::G_VCENTER)));
 		infoButton->OnClick.Add([this](UI::EventParams) {
 			std::string url = StringFromFormat("https://www.ppsspp.org/docs/reference/homebrew-store-distribution/#%s", entry_.file.c_str());
 			System_LaunchUrl(LaunchUrlType::BROWSER_URL, url.c_str());
@@ -292,7 +291,7 @@ void ProductView::CreateViews() {
 			// Fall back
 			buttonText = st->T("Website");
 		}
-		Button *linkButton = Add(new Button(buttonText));
+		Choice *linkButton = secondButtonRow->Add(new Choice(buttonText, ImageID("I_LINK_OUT"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT)));
 		linkButton->OnClick.Add([this](UI::EventParams) {
 			System_LaunchUrl(LaunchUrlType::BROWSER_URL, entry_.websiteURL.c_str());
 		});
