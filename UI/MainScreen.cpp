@@ -403,7 +403,7 @@ void MainScreen::CreateMainButtons(UI::LinearLayout *parent, bool portrait) {
 		mainButtons->Add(new Choice(mm->T("www.ppsspp.org")))->OnClick.Handle(this, &MainScreen::OnPPSSPPOrg);
 
 		if (showGold) {
-			Choice *gold = mainButtons->Add(new Choice(mm->T("Buy PPSSPP Gold")));
+			Choice *gold = mainButtons->Add(new Choice(System_GetPropertyBool(SYSPROP_APP_GOLD) ? std::string_view("PPSSPP Gold") : mm->T("Buy PPSSPP Gold")));
 			gold->OnClick.Add([this](UI::EventParams &) {
 				LaunchBuyGold(this->screenManager());
 			});

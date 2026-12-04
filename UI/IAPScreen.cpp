@@ -11,6 +11,9 @@
 #include "UI/MiscViews.h"
 
 std::string_view IAPScreen::GetTitle() const {
+	if (System_GetPropertyBool(SYSPROP_APP_GOLD)) {
+		return "PPSSPP Gold";
+	}
 	auto mm = GetI18NCategory(I18NCat::MAINMENU);
 	return mm->T("Buy PPSSPP Gold");
 }
@@ -138,9 +141,10 @@ void IAPScreen::CreateSettingsViews(UI::ViewGroup *rightColumnItems, bool inPopu
 #endif
 	});
 
-	if (useIAP_) {
+	// Once Gold is unlocked, there's nothing left to restore.
+	if (useIAP_ && !bought) {
 		// Put the restore purchases button in the bottom right corner in landscape. It's rarely useful, but needed.
-		Choice *restorePurchases = new Choice(di->T("Restore purchase"));
+		Choice *restorePurchases = moreInfoGroup->Add(new Choice(di->T("Restore purchase")));
 		restorePurchases->OnClick.Add([this, restorePurchases](UI::EventParams &) {
 			restorePurchases->SetEnabled(false);
 			INFO_LOG(Log::System, "Requesting purchase restore");
@@ -161,7 +165,6 @@ void IAPScreen::CreateSettingsViews(UI::ViewGroup *rightColumnItems, bool inPopu
 				RecreateViews();
 			});
 		});
-		moreInfoGroup->Add(restorePurchases);
 	}
 }
 
