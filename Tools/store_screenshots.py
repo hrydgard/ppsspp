@@ -4,7 +4,9 @@
 Each screenshot is a separate run of the app, in a window whose contents have the pixel size and
 density of the device, showing the phone and tablet UI:
 
-    python Tools/store_screenshots.py --memstick D:/DemoMemstick --version v1.21 --out screenshots
+    python Tools/store_screenshots.py --memstick D:/DemoMemstick --version v1.21 --edition both --start-screen main,gamesettings --out screenshots
+
+The screenshots go in OUT/EDITION/STORE/DEVICE-ORIENTATION-SCREEN.png.
 
 The memstick directory is the one holding PSP/GAME and PSP/SYSTEM, so its ppsspp.ini decides the
 settings and the recent games shown. Window size and scale from this script are not saved to it.
@@ -60,10 +62,10 @@ ORIENTATIONS = ('portrait', 'landscape')
 # Not taken: the open Android foldable is nearly square, so its two orientations look alike.
 SKIPPED = {('fold-open', 'portrait')}
 
-# name, extra arguments for the app.
-SCREENS = [
-	('main', []),
-]
+# Without --start-screen, only the main screen is taken. 'main' also names it in --start-screen.
+MAIN_SCREEN = 'main'
+
+EDITIONS = ('normal', 'gold')
 
 
 def default_exe():
@@ -79,8 +81,8 @@ def png_size(path):
 	return struct.unpack('>II', header[16:24])
 
 
-def take(args, store, device, orientation, width, height, density, insets, screen, screen_args):
-	out_dir = os.path.join(os.path.abspath(args.out), store)
+def take(args, edition, store, device, orientation, width, height, density, insets, screen):
+	out_dir = os.path.join(os.path.abspath(args.out), edition, store)
 	os.makedirs(out_dir, exist_ok=True)
 	out_path = os.path.join(out_dir, '%s-%s-%s.png' % (device, orientation, screen))
 	if os.path.exists(out_path):
@@ -106,11 +108,13 @@ def take(args, store, device, orientation, width, height, density, insets, scree
 		cmd.append('--memstick=%s' % os.path.abspath(args.memstick))
 	if args.version:
 		cmd.append('--version-override=%s' % args.version)
-	cmd += screen_args
+	if screen != MAIN_SCREEN:
+		cmd.append('--start-screen=%s' % screen)
 
 	try:
 		env = dict(os.environ)
-		if args.gold:
+		env.pop('PPSSPP_BUILD', None)
+		if edition == 'gold':
 			env['PPSSPP_BUILD'] = 'GOLD'
 		subprocess.run(cmd, env=env, timeout=args.delay + args.timeout)
 	except subprocess.TimeoutExpired:
@@ -135,8 +139,11 @@ def main():
 	parser.add_argument('--device', action='append', help='only this device (may be repeated)')
 	parser.add_argument('--store', choices=('android', 'ios'), help='only this store\'s devices')
 	parser.add_argument('--orientation', choices=ORIENTATIONS, help='only this orientation')
-	parser.add_argument('--gold', action='store_true', help='show the app as PPSSPP Gold (sets PPSSPP_BUILD=GOLD)')
-	parser.add_argument('--start-screen', help='screen to take instead of the main screen, as the app\'s --start-screen takes it (like gamesettings)')
+	parser.add_argument('--edition', choices=EDITIONS + ('both',), default='normal',
+		help='take the screenshots of PPSSPP, of PPSSPP Gold (with PPSSPP_BUILD=GOLD), or of both, each in its own folder (default: %(default)s)')
+	parser.add_argument('--start-screen', action='append',
+		help='screens to take, named as the app\'s --start-screen takes them (like gamesettings), and main for the main screen; '
+		'repeat it or separate them with commas (default: main)')
 	parser.add_argument('--density', type=float, help='use this density (Android terms, higher makes the UI larger) instead of each device\'s own, to try one out')
 	parser.add_argument('--no-insets', action='store_true', help='don\'t apply the devices\' safe insets')
 	parser.add_argument('--delay', type=float, default=0.5, help='seconds to let the UI load before the screenshot (default: %(default)s)')
@@ -161,28 +168,34 @@ def main():
 	if args.memstick and not os.path.isdir(args.memstick):
 		parser.error('%s is not a directory' % args.memstick)
 
+	editions = EDITIONS if args.edition == 'both' else (args.edition,)
+	screens = []
+	for value in args.start_screen or [MAIN_SCREEN]:
+		for screen in value.split(','):
+			screen = screen.strip()
+			if screen and screen not in screens:
+				screens.append(screen)
+
 	failures = []
 	# One at a time: each run is a full instance of the app on the same memory stick.
-	for name, store, width, height, density, portrait_insets, landscape_insets in DEVICES:
-		if args.device and name not in args.device:
-			continue
-		if args.store and store != args.store:
-			continue
-		for orientation in ORIENTATIONS:
-			if args.orientation and orientation != args.orientation:
+	for edition in editions:
+		for name, store, width, height, density, portrait_insets, landscape_insets in DEVICES:
+			if args.device and name not in args.device:
 				continue
-			if (name, orientation) in SKIPPED:
+			if args.store and store != args.store:
 				continue
-			w, h = (width, height) if orientation == 'portrait' else (height, width)
-			insets = portrait_insets if orientation == 'portrait' else landscape_insets
-			screens = SCREENS
-			if args.start_screen:
-				screens = [(args.start_screen, ['--start-screen=%s' % args.start_screen])]
-			for screen, screen_args in screens:
-				error = take(args, store, name, orientation, w, h, args.density or density, insets, screen, screen_args)
-				if error:
-					failures.append('%s %s %s: %s' % (name, orientation, screen, error))
-					print('FAILED %s' % failures[-1], file=sys.stderr)
+			for orientation in ORIENTATIONS:
+				if args.orientation and orientation != args.orientation:
+					continue
+				if (name, orientation) in SKIPPED:
+					continue
+				w, h = (width, height) if orientation == 'portrait' else (height, width)
+				insets = portrait_insets if orientation == 'portrait' else landscape_insets
+				for screen in screens:
+					error = take(args, edition, store, name, orientation, w, h, args.density or density, insets, screen)
+					if error:
+						failures.append('%s %s %s %s: %s' % (edition, name, orientation, screen, error))
+						print('FAILED %s' % failures[-1], file=sys.stderr)
 
 	if failures:
 		print('%d screenshots failed' % len(failures), file=sys.stderr)
