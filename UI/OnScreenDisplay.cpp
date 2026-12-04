@@ -184,7 +184,8 @@ void OnScreenMessagesView::Draw(UIContext &dc) {
 			continue;
 		}
 
-		measuredEntry.align = 0;
+		// Wrap, so a long message isn't cut off on a narrow screen (a phone in portrait).
+		measuredEntry.align = FLAG_WRAP_TEXT;
 		measuredEntry.align2 = 0;
 		// If we have newlines, we may be looking at ASCII debug output.  But let's verify.
 		if (entry.text.find('\n') != std::string::npos) {
