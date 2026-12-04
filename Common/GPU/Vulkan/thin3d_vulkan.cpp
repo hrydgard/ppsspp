@@ -1101,16 +1101,19 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
     caps_.deviceID = deviceProps.deviceID;
 
     if (caps_.vendor == GPUVendor::VENDOR_QUALCOMM) {
-		turnip = containsNoCase(deviceProps.deviceName, "turnip");
+		// Mesa's Turnip driver gets none of the Qualcomm driver's workarounds. Its device name doesn't always say
+		// Turnip ("Adreno 830 (git-62ac221a33)/unknown", "PurpleVK-public Adreno 740" in report.ppsspp.org), but its
+		// driver ID does.
+		turnip = vulkan->GetPhysicalDeviceProperties().driverID == VK_DRIVER_ID_MESA_TURNIP || containsNoCase(deviceProps.deviceName, "turnip");
 
-		if (caps_.deviceID < 0x6000000) { // On sub 6xx series GPUs, disallow multisample.
+		if (!turnip && caps_.deviceID < 0x6000000) { // On sub 6xx series GPUs, disallow multisample.
 			INFO_LOG(Log::G3D, "Multisampling was disabled due to old driver version (Adreno)");
 			multisampleAllowed = false;
 		}
 
 		// Adreno 5xx devices, all known driver versions, fail to discard stencil when depth write is off.
 		// See: https://github.com/hrydgard/ppsspp/pull/11684
-		if (deviceProps.deviceID >= 0x05000000 && deviceProps.deviceID < 0x06000000) {
+		if (!turnip && deviceProps.deviceID >= 0x05000000 && deviceProps.deviceID < 0x06000000) {
 			if (deviceProps.driverVersion < 0x80180000) {
 				bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO);
 			}
@@ -1135,7 +1138,8 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		// Trying to follow all the rules in https://registry.khronos.org/vulkan/specs/1.3/html/vkspec.html#synchronization-pipeline-barriers-subpass-self-dependencies
 		// and https://registry.khronos.org/vulkan/specs/1.3/html/vkspec.html#renderpass-feedbackloop, but still it doesn't
 		// quite work - artifacts on triangle boundaries on Adreno.
-		bugs_.Infest(Bugs::SUBPASS_FEEDBACK_BROKEN);
+		if (!turnip)
+			bugs_.Infest(Bugs::SUBPASS_FEEDBACK_BROKEN);
 	} else if (caps_.vendor == GPUVendor::VENDOR_AMD) {
 		// See issue #10074, and also #10065 (AMD) and #10109 for the choice of the driver version to check for.
 		if (deviceProps.driverVersion < 0x00407000) {
