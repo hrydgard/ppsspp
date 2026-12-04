@@ -15,6 +15,7 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include <algorithm>
 #include <functional>
 
 #include "Common/UI/Screen.h"
@@ -171,11 +172,6 @@ class ProductItemView : public UI::StickyChoice {
 public:
 	ProductItemView(const StoreEntry &entry, UI::LayoutParams *layoutParams = 0)
 		: UI::StickyChoice(entry.name, "", layoutParams), entry_(entry) {}
-
-	void GetContentDimensions(const UIContext &dc, float &w, float &h) const override {
-		w = 300;
-		h = 164;
-	}
 
 	StoreEntry GetEntry() const { return entry_; }
 
@@ -364,7 +360,7 @@ void ProductView::OnLaunchClick(UI::EventParams &e) {
 	OnClickLaunch.Trigger(e2);
 }
 
-StoreScreen::StoreScreen() : UISimpleBaseDialogScreen(Path(), SimpleDialogFlags::Default) {
+StoreScreen::StoreScreen() : UITwoPaneBaseDialogScreen(Path(), TwoPaneFlags::SettingsCanScroll | TwoPaneFlags::ContentsCanScroll) {
 	lang_ = g_Config.sLanguageIni;
 	StartListingDownload();
 }
@@ -469,59 +465,82 @@ std::string_view StoreScreen::GetTitle() const {
 	return mm->T("Homebrew store");
 }
 
-void StoreScreen::CreateDialogViews(UI::ViewGroup *parent) {
+void StoreScreen::BeforeCreateViews() {
+	scrollItemView_ = nullptr;
+	productPanel_ = nullptr;
+
+	// Show the first game rather than an empty details pane.
+	auto selected = std::find_if(entries_.begin(), entries_.end(), [this](const StoreEntry &entry) {
+		return entry.name == lastSelectedName_;
+	});
+	if (selected == entries_.end()) {
+		lastSelectedName_ = entries_.empty() ? "" : entries_[0].name;
+	}
+}
+
+// The portrait layout creates the content pane first, the landscape one the list first, so each
+// of these finds the selection from lastSelectedName_ on its own.
+void StoreScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 	using namespace UI;
 
-	auto di = GetI18NCategory(I18NCat::DIALOG);
+	if (connectionError_ || loading_) {
+		return;
+	}
 
-	LinearLayout *content;
+	ChoiceGroup *scrollItemList = parent->Add(new ChoiceGroup("", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+	scrollItemView_ = scrollItemList;
+	scrollItemList->SetPadding(Margins(12, 0, 12, 0));
+
+	for (const StoreEntry &entry : entries_) {
+		ProductItemView *item = scrollItemList->Add(new ProductItemView(entry, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+		item->OnClick.Handle(this, &StoreScreen::OnGameSelected);
+		if (entry.name == lastSelectedName_) {
+			item->Press();
+		}
+	}
+}
+
+void StoreScreen::CreateContentViews(UI::ViewGroup *parent) {
+	using namespace UI;
+
+	// The content pane has no right margin of its own when the list is to its left (or below it).
+	LinearLayout *content = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 0.0f, Gravity::G_TOPLEFT, Margins(0, 0, 12, 0)));
+	parent->Add(content);
+
+	if (g_Config.bDevStore) {
+		content->Add(new NoticeView(NoticeLevel::WARN, "Developer store", ""));
+	}
+
 	if (connectionError_ || loading_) {
 		auto st = GetI18NCategory(I18NCat::STORE);
-		content = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f));
-
+		auto di = GetI18NCategory(I18NCat::DIALOG);
 		content->Add(new TextView(loading_ ? std::string(st->T("Loading...")) : StringFromFormat("%s: %d", st->T_cstr("Connection Error"), resultCode_)));
 		if (!loading_) {
 			content->Add(new Button(di->T("Retry")))->OnClick.Handle(this, &StoreScreen::OnRetry);
 		}
+		return;
+	}
 
-		scrollItemView_ = nullptr;
-		productPanel_ = nullptr;
-	} else {
-		content = new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f));
-		ScrollView *leftScroll = content->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT, 0.4f)));
-		leftScroll->SetTag("StoreMainList");
-
-		ChoiceGroup *scrollItemList = leftScroll->Add(new ChoiceGroup());
-		scrollItemView_ = scrollItemList;
-		scrollItemList->SetPadding(Margins(12, 0, 0, 0));
-
-		for (size_t i = 0; i < entries_.size(); i++) {
-			scrollItemList->Add(new ProductItemView(entries_[i]))->OnClick.Handle(this, &StoreScreen::OnGameSelected);
-		}
-
-		// TODO: Similar apps, etc etc
-		productPanel_ = new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(0.5f));
-		productPanel_->SetTag("StoreMainProduct");
-		content->Add(productPanel_);
-
-		ProductItemView *selectedItem = GetSelectedItem();
-		if (selectedItem) {
-			ProductView *productView = new ProductView(selectedItem->GetEntry(), screenManager());
-			productView->OnClickLaunch.Handle(this, &StoreScreen::OnGameLaunch);
-			productPanel_->Add(productView);
-
-			selectedItem->Press();
-		} else {
-			lastSelectedName_.clear();
+	// TODO: Similar apps, etc etc
+	productPanel_ = content->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+	for (const StoreEntry &entry : entries_) {
+		if (entry.name == lastSelectedName_) {
+			ShowProduct(entry);
+			break;
 		}
 	}
-	if (g_Config.bDevStore) {
-		parent->Add(new NoticeView(NoticeLevel::WARN, "Developer store", ""));
-	}
-	parent->Add(content);
+}
+
+void StoreScreen::ShowProduct(const StoreEntry &entry) {
+	productPanel_->Clear();
+	ProductView *productView = productPanel_->Add(new ProductView(entry, screenManager()));
+	productView->OnClickLaunch.Handle(this, &StoreScreen::OnGameLaunch);
 }
 
 ProductItemView *StoreScreen::GetSelectedItem() {
+	if (!scrollItemView_) {
+		return nullptr;
+	}
 	for (int i = 0; i < scrollItemView_->GetNumSubviews(); ++i) {
 		ProductItemView *item = dynamic_cast<ProductItemView *>(scrollItemView_->GetViewByIndex(i));
 		if (!item) {
@@ -540,10 +559,7 @@ void StoreScreen::OnGameSelected(UI::EventParams &e) {
 	if (!item)
 		return;
 
-	productPanel_->Clear();
-	ProductView *productView = new ProductView(item->GetEntry(), screenManager());
-	productView->OnClickLaunch.Handle(this, &StoreScreen::OnGameLaunch);
-	productPanel_->Add(productView);
+	ShowProduct(item->GetEntry());
 
 	ProductItemView *previousItem = GetSelectedItem();
 	if (previousItem && previousItem != item)
