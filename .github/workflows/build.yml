@@ -705,9 +705,9 @@ jobs:
     container:
       image: devkitpro/devkita64
     env:
-      # p-sam's SDL3 Switch port with our touch and audio fixes. See docs/switch.md.
-      SWITCH_SDL_REPO: https://github.com/hrydgard/switch-SDL
-      SWITCH_SDL_SHA: 26e9a3a1cc11c8c87e8d00cd4c5bceb2482a497e
+      # p-sam's SDL3 Switch port (branch switch-sdl-3.4.12-audout). See docs/switch.md.
+      SWITCH_SDL_REPO: https://github.com/p-sam/SDL
+      SWITCH_SDL_SHA: 656b5a746340a038803db61eb07d3ea40fba049f
     steps:
     - uses: actions/checkout@v7
       with:
