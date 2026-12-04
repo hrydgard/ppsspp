@@ -39,6 +39,8 @@ void IAPScreen::CreateContentViews(UI::ViewGroup *parent) {
 	} else {
 		leftColumnItems->Add(new Spacer(30.0f));
 		leftColumnItems->Add(new TextView(di->T("GoldThankYou", "Thank you for supporting the PPSSPP project!")))->SetAlign(FLAG_WRAP_TEXT);
+		leftColumnItems->Add(new Spacer(10.0f));
+		leftColumnItems->Add(new TextView(di->T("GoldOverview2", "It helps sustain development!")))->SetAlign(FLAG_WRAP_TEXT);
 	}
 
 	leftColumnItems->Add(new Spacer(30.0f));
