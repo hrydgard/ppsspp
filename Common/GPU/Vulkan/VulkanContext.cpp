@@ -404,7 +404,7 @@ VkResult VulkanContext::FinishInstanceInit() {
 	// Log the list of devices.
 	INFO_LOG(Log::G3D, "%d Vulkan devices found:", (int)physicalDeviceProperties_.size());
 	for (const auto &props : physicalDeviceProperties_) {
-		INFO_LOG(Log::G3D, "%s (vendor: %08x)", props.properties.deviceName, props.properties.vendorID);
+		INFO_LOG(Log::G3D, "%s (vendor: %08x, device: %08x, driver version: %08x, driver ID: %d)", props.properties.deviceName, props.properties.vendorID, props.properties.deviceID, props.properties.driverVersion, (int)props.driverID);
 	}
 
 	if (extensionsLookup_.EXT_debug_utils) {

@@ -17,6 +17,7 @@
 
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 #include <string>
@@ -1118,6 +1119,16 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 				bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO);
 			}
 		}
+		// The bug is back on the 8xx: Silent Hill: Origins lost its flashlight. Seen on Adreno 840 (driver
+		// 512.842.19); the 630 doesn't have it. Also set on the 7xx, which we haven't been able to check (the
+		// workaround is cheap). Newer device IDs are chip IDs (0x44050a31 on the 840), so go by the name
+		// ("Adreno (TM) 840").
+		const char *adreno = strstr(deviceProps.deviceName, "Adreno");
+		const char *modelDigits = adreno ? strpbrk(adreno, "0123456789") : nullptr;
+		const int adrenoModel = modelDigits ? atoi(modelDigits) : 0;
+		if (!turnip && adrenoModel >= 700 && adrenoModel < 900) {
+			bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO);
+		}
 		// Color write mask not masking write in certain scenarios with a depth test, see #10421.
 		// Known still present on driver 0x80180000 and Adreno 5xx (possibly more.)
 		// Known working on driver 0x801EA000 and Adreno 620.
@@ -1161,7 +1172,8 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 
 		// Nearly identical to the the Adreno bug, see #13833 (Midnight Club map broken) and other issues.
 		// It has the additional caveat that combining depth writes with NEVER depth tests crashes the driver.
-		// Reported fixed in major version 40 - let's add a check once confirmed.
+		// Reported fixed in major version 40, but a Mali-G57 with driver r54 still has it (The Simpsons Game,
+		// OutRun 2006's water, Syphon Filter: Logan's Shadow), as does a G78 with r38.
 		bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI);
 
 		// This started in driver 31 or 32, fixed in 40 - let's add a check once confirmed.
