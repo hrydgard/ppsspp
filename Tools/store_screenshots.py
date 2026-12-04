@@ -109,7 +109,10 @@ def take(args, store, device, orientation, width, height, density, insets, scree
 	cmd += screen_args
 
 	try:
-		subprocess.run(cmd, timeout=args.delay + args.timeout)
+		env = dict(os.environ)
+		if args.gold:
+			env['PPSSPP_BUILD'] = 'GOLD'
+		subprocess.run(cmd, env=env, timeout=args.delay + args.timeout)
 	except subprocess.TimeoutExpired:
 		# subprocess.run has killed it.
 		return 'timed out'
@@ -132,9 +135,11 @@ def main():
 	parser.add_argument('--device', action='append', help='only this device (may be repeated)')
 	parser.add_argument('--store', choices=('android', 'ios'), help='only this store\'s devices')
 	parser.add_argument('--orientation', choices=ORIENTATIONS, help='only this orientation')
+	parser.add_argument('--gold', action='store_true', help='show the app as PPSSPP Gold (sets PPSSPP_BUILD=GOLD)')
+	parser.add_argument('--start-screen', help='screen to take instead of the main screen, as the app\'s --start-screen takes it (like gamesettings)')
 	parser.add_argument('--density', type=float, help='use this density (Android terms, higher makes the UI larger) instead of each device\'s own, to try one out')
 	parser.add_argument('--no-insets', action='store_true', help='don\'t apply the devices\' safe insets')
-	parser.add_argument('--delay', type=float, default=3.0, help='seconds to let the UI load before the screenshot (default: %(default)s)')
+	parser.add_argument('--delay', type=float, default=0.5, help='seconds to let the UI load before the screenshot (default: %(default)s)')
 	parser.add_argument('--timeout', type=float, default=60.0, help='seconds to wait for the app beyond the delay (default: %(default)s)')
 	parser.add_argument('--list', action='store_true', help='list the devices and exit')
 	args = parser.parse_args()
@@ -170,7 +175,10 @@ def main():
 				continue
 			w, h = (width, height) if orientation == 'portrait' else (height, width)
 			insets = portrait_insets if orientation == 'portrait' else landscape_insets
-			for screen, screen_args in SCREENS:
+			screens = SCREENS
+			if args.start_screen:
+				screens = [(args.start_screen, ['--start-screen=%s' % args.start_screen])]
+			for screen, screen_args in screens:
 				error = take(args, store, name, orientation, w, h, args.density or density, insets, screen, screen_args)
 				if error:
 					failures.append('%s %s %s: %s' % (name, orientation, screen, error))
