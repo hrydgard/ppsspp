@@ -86,6 +86,7 @@ private:
 	void StartListingDownload();
 	void ParseListing(const std::string &json);
 	void ShowProduct(const StoreEntry &entry);
+	void CreateStatusViews(UI::ViewGroup *parent);  // Loading, or the connection error.
 	ProductItemView *GetSelectedItem();
 
 	std::string GetTranslatedString(const json::JsonGet json, const std::string &key, const char *fallback = nullptr) const;
@@ -112,5 +113,23 @@ private:
 
 	UI::ViewGroup *scrollItemView_ = nullptr;
 	UI::ViewGroup *productPanel_ = nullptr;
+};
+
+// In portrait, the store screen is just the list, and a game's details open on this screen.
+class StoreProductScreen : public UISimpleBaseDialogScreen {
+public:
+	StoreProductScreen(const StoreEntry &entry);
+
+	void update() override;
+	const char *tag() const override { return "StoreProduct"; }
+
+protected:
+	void CreateDialogViews(UI::ViewGroup *parent) override;
+	std::string_view GetTitle() const override;
+	ImageID GetTitleIcon() const override { return ImageID("I_HOMEBREW_STORE"); }
+
+private:
+	StoreEntry entry_;
+	bool finishing_ = false;
 };
 

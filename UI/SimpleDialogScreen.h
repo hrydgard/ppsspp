@@ -46,6 +46,7 @@ enum class TwoPaneFlags {
 	DropShadowTitle = 64,
 	NoBackButton = 128,
 	SpaceBetweenPanesInPortrait = 256,  // A gap between the content pane and the settings pane below it.
+	SettingsOnlyInPortrait = 512,  // No content pane in portrait, the settings pane gets the whole screen. For a list whose items open screens of their own.
 };
 ENUM_CLASS_BITOPS(TwoPaneFlags);
 

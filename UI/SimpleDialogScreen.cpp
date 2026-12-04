@@ -104,9 +104,11 @@ void UITwoPaneBaseDialogScreen::CreateViews() {
 		}
 		TopBar *topBar = root->Add(new TopBar(*screenManager()->getUIContext(), topBarFlags, GetTitle(), GetTitleIcon(), new LinearLayoutParams(0.0f, Margins(12, 12, 12, 0))));
 		root->SetSpacing(0);
-		createContentViews(root);
-		if ((flags_ & TwoPaneFlags::SpaceBetweenPanesInPortrait) && !(flags_ & TwoPaneFlags::SettingsInContextMenu)) {
-			root->Add(new Spacer(12.0f));
+		if (!(flags_ & TwoPaneFlags::SettingsOnlyInPortrait)) {
+			createContentViews(root);
+			if ((flags_ & TwoPaneFlags::SpaceBetweenPanesInPortrait) && !(flags_ & TwoPaneFlags::SettingsInContextMenu)) {
+				root->Add(new Spacer(12.0f));
+			}
 		}
 
 		if (flags_ & (TwoPaneFlags::SettingsInContextMenu | TwoPaneFlags::CustomContextMenu)) {

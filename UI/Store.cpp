@@ -360,7 +360,7 @@ void ProductView::OnLaunchClick(UI::EventParams &e) {
 	OnClickLaunch.Trigger(e2);
 }
 
-StoreScreen::StoreScreen() : UITwoPaneBaseDialogScreen(Path(), TwoPaneFlags::SettingsCanScroll | TwoPaneFlags::ContentsCanScroll | TwoPaneFlags::SpaceBetweenPanesInPortrait) {
+StoreScreen::StoreScreen() : UITwoPaneBaseDialogScreen(Path(), TwoPaneFlags::SettingsCanScroll | TwoPaneFlags::ContentsCanScroll | TwoPaneFlags::SettingsOnlyInPortrait) {
 	lang_ = g_Config.sLanguageIni;
 	StartListingDownload();
 }
@@ -397,8 +397,7 @@ void StoreScreen::update() {
 			connectionError_ = false;
 
 			ParseListing(listingJson);
-			RecreateViews();
-		} else {
+			RecreateViews();		} else {
 			// Failed to contact store. Don't do anything.
 			ERROR_LOG(Log::IO, "Download failed : error code %d", resultCode_);
 			connectionError_ = true;
@@ -478,12 +477,20 @@ void StoreScreen::BeforeCreateViews() {
 	}
 }
 
-// The portrait layout creates the content pane first, the landscape one the list first, so each
-// of these finds the selection from lastSelectedName_ on its own.
+// In portrait there's only the list, and picking a game opens a StoreProductScreen. In landscape,
+// the game's details are shown next to the list.
 void StoreScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 	using namespace UI;
 
+	const bool portrait = GetDeviceOrientation() == DeviceOrientation::Portrait;
+	if (portrait && g_Config.bDevStore) {
+		parent->Add(new NoticeView(NoticeLevel::WARN, "Developer store", "", new LinearLayoutParams(Margins(12, 0))));
+	}
 	if (connectionError_ || loading_) {
+		if (portrait) {
+			// There's no content pane to show it in.
+			CreateStatusViews(parent);
+		}
 		return;
 	}
 
@@ -494,9 +501,20 @@ void StoreScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 	for (const StoreEntry &entry : entries_) {
 		ProductItemView *item = scrollItemList->Add(new ProductItemView(entry, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 		item->OnClick.Handle(this, &StoreScreen::OnGameSelected);
-		if (entry.name == lastSelectedName_) {
+		if (!portrait && entry.name == lastSelectedName_) {
 			item->Press();
 		}
+	}
+}
+
+void StoreScreen::CreateStatusViews(UI::ViewGroup *parent) {
+	using namespace UI;
+	auto st = GetI18NCategory(I18NCat::STORE);
+	auto di = GetI18NCategory(I18NCat::DIALOG);
+	LinearLayout *status = parent->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 0))));
+	status->Add(new TextView(loading_ ? std::string(st->T("Loading...")) : StringFromFormat("%s: %d", st->T_cstr("Connection Error"), resultCode_)));
+	if (!loading_) {
+		status->Add(new Button(di->T("Retry")))->OnClick.Handle(this, &StoreScreen::OnRetry);
 	}
 }
 
@@ -512,12 +530,7 @@ void StoreScreen::CreateContentViews(UI::ViewGroup *parent) {
 	}
 
 	if (connectionError_ || loading_) {
-		auto st = GetI18NCategory(I18NCat::STORE);
-		auto di = GetI18NCategory(I18NCat::DIALOG);
-		content->Add(new TextView(loading_ ? std::string(st->T("Loading...")) : StringFromFormat("%s: %d", st->T_cstr("Connection Error"), resultCode_)));
-		if (!loading_) {
-			content->Add(new Button(di->T("Retry")))->OnClick.Handle(this, &StoreScreen::OnRetry);
-		}
+		CreateStatusViews(content);
 		return;
 	}
 
@@ -559,6 +572,14 @@ void StoreScreen::OnGameSelected(UI::EventParams &e) {
 	if (!item)
 		return;
 
+	if (!productPanel_) {
+		// Portrait: The list alone, games open on their own screen.
+		lastSelectedName_ = item->GetEntry().name;
+		item->Release();
+		screenManager()->push(new StoreProductScreen(item->GetEntry()));
+		return;
+	}
+
 	ShowProduct(item->GetEntry());
 
 	ProductItemView *previousItem = GetSelectedItem();
@@ -570,6 +591,30 @@ void StoreScreen::OnGameSelected(UI::EventParams &e) {
 void StoreScreen::OnGameLaunch(UI::EventParams &e) {
 	std::string path = e.s;
 	screenManager()->switchScreen(new EmuScreen(Path(path)));
+}
+
+StoreProductScreen::StoreProductScreen(const StoreEntry &entry) : UISimpleBaseDialogScreen(Path(), SimpleDialogFlags::ContentsCanScroll), entry_(entry) {}
+
+void StoreProductScreen::update() {
+	UISimpleBaseDialogScreen::update();
+	// In landscape, the store screen shows the game next to the list, so go back to it.
+	if (!finishing_ && GetDeviceOrientation() != DeviceOrientation::Portrait) {
+		finishing_ = true;
+		TriggerFinish(DR_BACK);
+	}
+}
+
+void StoreProductScreen::CreateDialogViews(UI::ViewGroup *parent) {
+	using namespace UI;
+	ProductView *productView = parent->Add(new ProductView(entry_, screenManager()));
+	productView->ReplaceLayoutParams(new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 0)));
+	productView->OnClickLaunch.Add([this](UI::EventParams &e) {
+		screenManager()->switchScreen(new EmuScreen(Path(e.s)));
+	});
+}
+
+std::string_view StoreProductScreen::GetTitle() const {
+	return T(I18NCat::MAINMENU, "Homebrew store");
 }
 
 void StoreScreen::OnRetry(UI::EventParams &e) {
