@@ -953,13 +953,13 @@ ViewGroup *CreateSoftKeyboard(TextEdit *edit, SoftKeyboardState *state) {
 	static struct {
 		std::string_view v; const char *tag;
 	} kbRows[] = {
-		{"1234567890-_", "A"},
+		{"1234567890", "A"},
 		{"qwertyuiop", "L"},
 		{"asdfghjkl", "L"},
-		{"zxcvbnm,.", "L"},
+		{"zxcvbnm,.-_", "L"},
 		{"QWERTYUIOP", "U"},
 		{"ASDFGHJKL", "U"},
-		{"ZXCVBNM,.", "U"},
+		{"ZXCVBNM,.-_", "U"},
 		{"@#$_&()/-+%", "S"},
 		{"*\"':;!?[]", "S"},
 		{"={}~<>|", "S"},
