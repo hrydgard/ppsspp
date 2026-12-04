@@ -11,6 +11,9 @@
 #include "UI/MiscViews.h"
 
 std::string_view IAPScreen::GetTitle() const {
+	if (System_GetPropertyBool(SYSPROP_APP_GOLD)) {
+		return "PPSSPP Gold";
+	}
 	auto mm = GetI18NCategory(I18NCat::MAINMENU);
 	return mm->T("Buy PPSSPP Gold");
 }
@@ -34,12 +37,39 @@ void IAPScreen::CreateContentViews(UI::ViewGroup *parent) {
 		leftColumnItems->Add(new Spacer(10.0f));
 		leftColumnItems->Add(new TextView(di->T("GoldOverview2", "It helps sustain development!")))->SetAlign(FLAG_WRAP_TEXT);
 	} else {
+		leftColumnItems->Add(new Spacer(30.0f));
 		leftColumnItems->Add(new TextView(di->T("GoldThankYou", "Thank you for supporting the PPSSPP project!")))->SetAlign(FLAG_WRAP_TEXT);
+		leftColumnItems->Add(new Spacer(10.0f));
+		leftColumnItems->Add(new TextView(di->T("GoldOverview2", "It helps sustain development!")))->SetAlign(FLAG_WRAP_TEXT);
 	}
 
 	leftColumnItems->Add(new Spacer(30.0f));
 	leftColumnItems->Add(new TextView("Henrik Rydgård"));
 	leftColumnItems->Add(new TextView("(hrydgard)"));
+}
+
+static void ShowIAPFailure(IAPFailure reason, bool restore) {
+	auto di = GetI18NCategory(I18NCat::DIALOG);
+	switch (reason) {
+	case IAPFailure::CANCELLED:
+		break;
+	case IAPFailure::DEFERRED:
+		g_OSD.Show(OSDType::MESSAGE_INFO, di->T("PurchaseDeferred", "The purchase is waiting for approval. Gold will unlock once it's approved."), 5.0f);
+		break;
+	case IAPFailure::DISABLED:
+		g_OSD.Show(OSDType::MESSAGE_ERROR, di->T("PurchasesDisabled", "In-app purchases are turned off on this device."), 5.0f);
+		break;
+	case IAPFailure::BUSY:
+		g_OSD.Show(OSDType::MESSAGE_WARNING, di->T("PurchaseBusy", "A purchase is already in progress."), 3.0f);
+		break;
+	default:
+		if (restore) {
+			g_OSD.Show(OSDType::MESSAGE_ERROR, di->T("RestoreFailed", "Couldn't restore the purchase. Please try again later."), 5.0f);
+		} else {
+			g_OSD.Show(OSDType::MESSAGE_ERROR, di->T("PurchaseFailed", "The purchase didn't go through. Please try again later."), 5.0f);
+		}
+		break;
+	}
 }
 
 void IAPScreen::CreateSettingsViews(UI::ViewGroup *rightColumnItems, bool inPopup) {
@@ -62,25 +92,33 @@ void IAPScreen::CreateSettingsViews(UI::ViewGroup *rightColumnItems, bool inPopu
 			image = ImageID("I_LINK_OUT");
 #endif
 		}
-		Choice *buyButton = groupList->Add(new ChoiceGroup())->Add(new Choice(mm->T("Buy PPSSPP Gold"), image));
+		std::string buyText(mm->T("Buy PPSSPP Gold"));
+		if (useIAP_) {
+			const std::string price = System_GetProperty(SYSPROP_IAP_GOLD_PRICE);
+			if (!price.empty()) {
+				buyText += " (" + price + ")";
+			}
+		}
+		Choice *buyButton = groupList->Add(new ChoiceGroup())->Add(new Choice(buyText, image));
 		buyButton->SetIconRight(ImageID("I_ICON_GOLD"), 0.5f);
 		buyButton->SetShine(true);
 		buyButton->SetHighlighted(true);
-		const int requesterToken = GetRequesterToken();
-		buyButton->OnClick.Add([this, requesterToken](UI::EventParams &) {
+		buyButton->OnClick.Add([this](UI::EventParams &) {
 			INFO_LOG(Log::System, "Showing purchase UI...");
-			if (useIAP_) {
-				System_IAPMakePurchase(requesterToken, "org.ppsspp.gold", [this](std::string_view responseString, int intValue) {
-					INFO_LOG(Log::System, "PPSSPP Gold purchase successful!");
-					auto di = GetI18NCategory(I18NCat::DIALOG);
-					g_OSD.Show(OSDType::MESSAGE_SUCCESS, di->T("GoldThankYou", "Thank you for supporting the PPSSPP project!"), 3.0f);
-					RecreateViews();
-				}, [](int responseValue) {
-					WARN_LOG(Log::System, "Purchase failed or cancelled!");
-				});
-			} else {
+			if (!useIAP_) {
 				LaunchPlayStoreOrWebsiteGold();
+				return;
 			}
+			// Taken outside view creation, so that the answer isn't dropped if the views are recreated meanwhile.
+			System_IAPMakePurchase(GetRequesterToken(), "org.ppsspp.gold", [this](std::string_view responseString, int intValue) {
+				INFO_LOG(Log::System, "PPSSPP Gold purchase successful!");
+				auto di = GetI18NCategory(I18NCat::DIALOG);
+				g_OSD.Show(OSDType::MESSAGE_SUCCESS, di->T("GoldThankYou", "Thank you for supporting the PPSSPP project!"), 3.0f);
+				RecreateViews();
+			}, [](int responseValue) {
+				WARN_LOG(Log::System, "Purchase failed or cancelled: %d", responseValue);
+				ShowIAPFailure((IAPFailure)responseValue, false);
+			});
 		});
 	}
 
@@ -105,21 +143,30 @@ void IAPScreen::CreateSettingsViews(UI::ViewGroup *rightColumnItems, bool inPopu
 #endif
 	});
 
-	if (useIAP_) {
+	// Once Gold is unlocked, there's nothing left to restore.
+	if (useIAP_ && !bought) {
 		// Put the restore purchases button in the bottom right corner in landscape. It's rarely useful, but needed.
-		Choice *restorePurchases = new Choice(di->T("Restore purchase"));
-		const int requesterToken = GetRequesterToken();
-		restorePurchases->OnClick.Add([this, requesterToken, restorePurchases](UI::EventParams &) {
+		Choice *restorePurchases = moreInfoGroup->Add(new Choice(di->T("Restore purchase")));
+		restorePurchases->OnClick.Add([this, restorePurchases](UI::EventParams &) {
 			restorePurchases->SetEnabled(false);
 			INFO_LOG(Log::System, "Requesting purchase restore");
-			System_IAPRestorePurchases(requesterToken, [this](std::string_view responseString, int) {
-				INFO_LOG(Log::System, "Successfully restored purchases!");
+			// RecreateViews() re-enables the button.
+			System_IAPRestorePurchases(GetRequesterToken(), [this](std::string_view responseString, int) {
+				auto di = GetI18NCategory(I18NCat::DIALOG);
+				if (System_GetPropertyBool(SYSPROP_APP_GOLD)) {
+					INFO_LOG(Log::System, "Successfully restored purchases!");
+					g_OSD.Show(OSDType::MESSAGE_SUCCESS, di->T("GoldThankYou", "Thank you for supporting the PPSSPP project!"), 3.0f);
+				} else {
+					INFO_LOG(Log::System, "Restore finished, but there was nothing to restore");
+					g_OSD.Show(OSDType::MESSAGE_INFO, di->T("No previous purchase found"), 3.0f);
+				}
 				RecreateViews();
-			}, [](int responseValue) {
+			}, [this](int responseValue) {
 				WARN_LOG(Log::System, "Failed restoring purchases: %d", responseValue);
+				ShowIAPFailure((IAPFailure)responseValue, true);
+				RecreateViews();
 			});
 		});
-		moreInfoGroup->Add(restorePurchases);
 	}
 }
 
