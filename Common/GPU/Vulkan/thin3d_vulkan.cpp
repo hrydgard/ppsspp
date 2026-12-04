@@ -1119,14 +1119,16 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 				bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO);
 			}
 		}
-		// The bug is back on the 8xx: Silent Hill: Origins lost its flashlight. Seen on Adreno 840 (driver
-		// 512.842.19); the 630 doesn't have it. Also set on the 7xx, which we haven't been able to check (the
-		// workaround is cheap). Newer device IDs are chip IDs (0x44050a31 on the 840), so go by the name
-		// ("Adreno (TM) 840").
+		// The bug is back on the 8xx and on the Snapdragon X laptops: Silent Hill: Origins lost its flashlight.
+		// Seen on Adreno 840 (driver 512.842.19) and Adreno X1-85 (Windows, 512.827.0); the 630 doesn't have it.
+		// Also set on the 7xx, which we haven't been able to check (the workaround is cheap). Newer device IDs
+		// are chip IDs (0x44050a31 on the 840, 0x36334330 on the X1-85), so go by the name ("Adreno (TM) 840",
+		// "Qualcomm(R) Adreno(TM) X1-85 GPU").
 		const char *adreno = strstr(deviceProps.deviceName, "Adreno");
 		const char *modelDigits = adreno ? strpbrk(adreno, "0123456789") : nullptr;
 		const int adrenoModel = modelDigits ? atoi(modelDigits) : 0;
-		if (!turnip && adrenoModel >= 700 && adrenoModel < 900) {
+		const bool adrenoX = modelDigits && modelDigits[-1] == 'X';
+		if (!turnip && ((adrenoModel >= 700 && adrenoModel < 900) || adrenoX)) {
 			bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO);
 		}
 		// Color write mask not masking write in certain scenarios with a depth test, see #10421.
