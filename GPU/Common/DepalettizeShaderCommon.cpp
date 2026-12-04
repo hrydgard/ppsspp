@@ -178,6 +178,7 @@ void GenerateDepalShaderFloat(ShaderWriter &writer, const DepalConfig &config) {
 		if (shift == 0 && mask == 0xFF) {
 			// Easy peasy.
 			snprintf(lookupMethod, sizeof(lookupMethod), "index.r");
+			index_multiplier = 255.0f / 256.0f;
 			formatOK = true;
 		} else {
 			// Deal with this if we find it.
@@ -191,6 +192,7 @@ void GenerateDepalShaderFloat(ShaderWriter &writer, const DepalConfig &config) {
 			const u8 rgba_shift = shift & 7;
 			if (rgba_shift == 0 && mask == 0xFF) {
 				snprintf(lookupMethod, sizeof(lookupMethod), "index.%c", rgba[shift]);
+				index_multiplier = 255.0f / 256.0f;
 			} else {
 				snprintf(lookupMethod, sizeof(lookupMethod), "mod(index.%c * %f, %d.0)", rgba[shift], 255.99f / (1 << rgba_shift), mask + 1);
 				index_multiplier = 1.0f / 256.0f;
@@ -277,13 +279,17 @@ void GenerateDepalShaderFloat(ShaderWriter &writer, const DepalConfig &config) {
 		}
 
 		if (shift < 16) {
-			index_multiplier = 1.0f / (float)(1 << shift);
-			truncate_cpy(lookupMethod, "(index.x * 65535.0)");
-
-			if ((mask & (mask + 1)) != 0) {
-				// But we'll try with the above anyway.
-				formatOK = false;
+			// (int(depth) >> shift) & mask, like the ES 3 shader. The mask goes one bit at a time, since
+			// a game can leave out the low bits (The Simpsons Game uses 0xFE).
+			writer.F("  float depthIndex = floor(floor(clamp(index.x * 65535.0, 0.0, 65535.0)) / %0.1f);\n", (float)(1 << shift));
+			writer.C("  float maskedIndex = 0.0;\n");
+			for (int bit = 0; bit < 8; bit++) {
+				if (mask & (1 << bit)) {
+					writer.F("  maskedIndex += mod(floor(depthIndex / %0.1f), 2.0) * %0.1f;\n", (float)(1 << bit), (float)(1 << bit));
+				}
 			}
+			truncate_cpy(lookupMethod, "maskedIndex");
+			index_multiplier = 1.0f / 256.0f;
 		} else {
 			formatOK = false;
 		}
@@ -337,7 +343,8 @@ void GenerateDepalSmoothed(ShaderWriter &writer, const DepalConfig &config) {
 
 	writer.C("  float index = ").SampleTexture2D("tex", "v_texcoord").F(".%s * %0.1f;\n", sourceChannel, indexMultiplier);
 	float texturePixels = 512.f;
-	writer.F("  float coord = (index + 0.5) * %f;\n", 1.0 / texturePixels);
+	// CanUseSmoothDepal only picks this for a ramp that starts at startPos, so adding it is the same as the '|'.
+	writer.F("  float coord = (index + %0.1f) * %f;\n", config.startPos + 0.5f, 1.0 / texturePixels);
 	writer.C("  vec4 outColor = ").SampleTexture2D("pal", "vec2(coord, 0.0)").C(";\n");
 }
 

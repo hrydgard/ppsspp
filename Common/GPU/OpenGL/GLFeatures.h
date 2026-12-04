@@ -45,6 +45,8 @@ struct GLExtensions {
 	bool IsGLES;
 	bool IsCoreContext;
 	bool GLES3;  // true if the full OpenGL ES 3.0 is supported
+	// glBlitFramebuffer is callable (ES 3.0 core, or ARB_framebuffer_object). The NV variant is NV_framebuffer_blit.
+	bool blitFramebuffer;
 
 	int maxTextureSize;
 	int maxClipDistances;

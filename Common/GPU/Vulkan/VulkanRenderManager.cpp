@@ -1295,11 +1295,9 @@ void VulkanRenderManager::BindFramebufferAsRenderTarget(VKRFramebuffer *fb, VKRR
 		}
 		if (depthLoad == VKRRenderPassLoadAction::CLEAR) {
 			clearMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
-			curPipelineFlags_ |= PipelineFlags::USES_DEPTH_STENCIL;
 		}
 		if (stencilLoad == VKRRenderPassLoadAction::CLEAR) {
 			clearMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
-			curPipelineFlags_ |= PipelineFlags::USES_DEPTH_STENCIL;
 		}
 
 		// If we need a clear and the previous step has commands already, it's best to just add a clear and keep going.
@@ -1318,7 +1316,10 @@ void VulkanRenderManager::BindFramebufferAsRenderTarget(VKRFramebuffer *fb, VKRR
 					curStepHasScissor_ = true;
 				}
 			}
-			if (clearMask != 0) {
+			if (clearMask != 0 && !MergeDepthStencilClear(clearMask, clearDepth, clearStencil)) {
+				if (depthLoad == VKRRenderPassLoadAction::CLEAR || stencilLoad == VKRRenderPassLoadAction::CLEAR) {
+					curPipelineFlags_ |= PipelineFlags::USES_DEPTH_STENCIL;
+				}
 				VkRenderData data{ VKRRenderCommand::CLEAR };
 				data.clear.clearColor = clearColor;
 				data.clear.clearZ = clearDepth;
@@ -1634,7 +1635,12 @@ void VulkanRenderManager::Clear(uint32_t clearColor, float clearZ, int clearSten
 		// In case there were commands already.
 		curRenderStep_->render.numDraws = 0;
 		RemoveDrawCommands(&curRenderStep_->commands);
+	} else if (MergeDepthStencilClear(clearMask, clearZ, clearStencil)) {
+		// Done.
 	} else {
+		if ((clearMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) && curRenderStep_->render.framebuffer && curRenderStep_->render.framebuffer->HasDepth()) {
+			curPipelineFlags_ |= PipelineFlags::USES_DEPTH_STENCIL;
+		}
 		VkRenderData data{ VKRRenderCommand::CLEAR };
 		data.clear.clearColor = clearColor;
 		data.clear.clearZ = clearZ;
@@ -1644,6 +1650,36 @@ void VulkanRenderManager::Clear(uint32_t clearColor, float clearZ, int clearSten
 	}
 
 	curRenderArea_.SetRect(0, 0, curWidth_, curHeight_);
+}
+
+// A depth/stencil clear in the middle of a pass where nothing has touched depth or stencil yet can still go in the
+// load op. Besides being faster than vkCmdClearAttachments, this avoids a GPU fault on the Adreno 506 (driver 1.0.20),
+// which drops the rest of the submission after a draw followed by a stencil-only vkCmdClearAttachments. Ridge Racer 2
+// does that when setting up a framebuffer it later reads a CLUT from.
+bool VulkanRenderManager::MergeDepthStencilClear(int clearMask, float clearZ, int clearStencil) {
+	if (!curRenderStep_ || (clearMask & VK_IMAGE_ASPECT_COLOR_BIT) || (curPipelineFlags_ & PipelineFlags::USES_DEPTH_STENCIL)) {
+		return false;
+	}
+	if (!curRenderStep_->render.framebuffer || !curRenderStep_->render.framebuffer->HasDepth()) {
+		return false;
+	}
+	VKRRenderPassLoadAction depthLoad = (clearMask & VK_IMAGE_ASPECT_DEPTH_BIT) ? VKRRenderPassLoadAction::CLEAR : curRenderStep_->render.depthLoad;
+	VKRRenderPassLoadAction stencilLoad = (clearMask & VK_IMAGE_ASPECT_STENCIL_BIT) ? VKRRenderPassLoadAction::CLEAR : curRenderStep_->render.stencilLoad;
+	if (depthLoad != stencilLoad) {
+		// ARM wants these to match, see BindFramebufferAsRenderTarget. Not worth splitting hairs over.
+		return false;
+	}
+	if (clearMask & VK_IMAGE_ASPECT_DEPTH_BIT) {
+		curRenderStep_->render.clearDepth = clearZ;
+	}
+	if (clearMask & VK_IMAGE_ASPECT_STENCIL_BIT) {
+		curRenderStep_->render.clearStencil = clearStencil;
+	}
+	curRenderStep_->render.depthLoad = depthLoad;
+	curRenderStep_->render.stencilLoad = stencilLoad;
+	curPipelineFlags_ |= PipelineFlags::USES_DEPTH_STENCIL;
+	curRenderArea_.SetRect(0, 0, curWidth_, curHeight_);
+	return true;
 }
 
 void VulkanRenderManager::CopyFramebuffer(VKRFramebuffer *src, VkRect2D srcRect, VKRFramebuffer *dst, VkOffset2D dstPos, VkImageAspectFlags aspectMask, const char *tag) {

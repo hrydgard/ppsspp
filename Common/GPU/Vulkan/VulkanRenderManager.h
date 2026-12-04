@@ -565,6 +565,7 @@ public:
 
 private:
 	void EndCurRenderStep();
+	bool MergeDepthStencilClear(int clearMask, float clearZ, int clearStencil);
 
 	void RenderThreadFunc();
 	void CompileThreadFunc();

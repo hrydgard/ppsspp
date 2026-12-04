@@ -259,6 +259,10 @@ bool CheckGLExtensions() {
 		}
 	}
 
+	// The context is ES 3.x, with its entry points loaded, even where GLES3 is off (older ARM Mali drivers, forced
+	// 2.0). ES 3.0 features that need nothing from the shaders can still be used then.
+	bool esContext3 = false;
+
 	if (!gl_extensions.IsGLES) { // For desktop GL
 		gl_extensions.ver[0] = parsed[0];
 		gl_extensions.ver[1] = parsed[1];
@@ -342,6 +346,7 @@ bool CheckGLExtensions() {
 		// If we have GLEW/similar, assume GLES3 loaded.
 		gl_extensions.GLES3 = gl_extensions.ver[0] >= 3;
 #endif
+		esContext3 = gl_extensions.ver[0] >= 3;
 
 		if (forceGLES2) {
 			// Drivers hand out an ES 3 context when asked for 2.0, so treat it as 2.0 ourselves.
@@ -504,8 +509,9 @@ bool CheckGLExtensions() {
 		gl_extensions.EXT_unpack_subimage = true;
 	}
 
-	// GLES 3 subsumes many ES2 extensions.
-	if (gl_extensions.GLES3) {
+	// GLES 3 subsumes many ES2 extensions, and 3.x drivers often don't list them. These two need nothing from
+	// the shaders, so a 3.x context has them where we use it as 2.0, too.
+	if (gl_extensions.GLES3 || esContext3) {
 		gl_extensions.EXT_blend_minmax = true;
 		gl_extensions.EXT_unpack_subimage = true;
 	}
@@ -579,6 +585,8 @@ bool CheckGLExtensions() {
 		gl_extensions.ARB_vertex_array_object = true;
 		gl_extensions.ARB_framebuffer_object = true;
 	}
+
+	gl_extensions.blitFramebuffer = gl_extensions.ARB_framebuffer_object || gl_extensions.GLES3 || esContext3;
 
 	// Add any extensions that are included in core.  May be elided.
 	if (!gl_extensions.IsGLES) {

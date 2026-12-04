@@ -791,7 +791,7 @@ void GLQueueRunner::PerformBlit(const GLRStep &step) {
 	if (scissorTestOn_) {
 		glDisable(GL_SCISSOR_TEST);
 	}
-	if (gl_extensions.GLES3 || gl_extensions.ARB_framebuffer_object) {
+	if (gl_extensions.blitFramebuffer) {
 		glBlitFramebuffer(srcX1, srcY1, srcX2, srcY2, dstX1, dstY1, dstX2, dstY2, step.blit.aspectMask, step.blit.filter ? GL_LINEAR : GL_NEAREST);
 		CHECK_GL_ERROR_IF_DEBUG();
 #if defined(USING_GLES2) && defined(__ANDROID__)  // We only support this extension on Android, it's not even available on PC.
@@ -1799,10 +1799,7 @@ void GLQueueRunner::fbo_ext_create(const GLRInitStep &step) {
 #endif
 
 GLenum GLQueueRunner::fbo_get_fb_target(bool read, GLuint **cached) {
-	bool supportsBlit = gl_extensions.ARB_framebuffer_object;
-	if (gl_extensions.IsGLES) {
-		supportsBlit = (gl_extensions.GLES3 || gl_extensions.NV_framebuffer_blit);
-	}
+	bool supportsBlit = gl_extensions.blitFramebuffer || (gl_extensions.IsGLES && gl_extensions.NV_framebuffer_blit);
 
 	// Note: GL_FRAMEBUFFER_EXT and GL_FRAMEBUFFER have the same value, same with _NV.
 	if (supportsBlit) {

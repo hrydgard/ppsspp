@@ -1595,6 +1595,14 @@ VKRRenderPass *VulkanQueueRunner::PerformBindFramebufferAsRenderTarget(const VKR
 		rc.extent.width = rotated_rc.w;
 		rc.extent.height = rotated_rc.h;
 	}
+	// The area comes from the draws' scissors, which can reach past the framebuffer: Ridge Racer 2 scissors to 273
+	// lines on a 272 line buffer, and 272 wide on a 256 wide one. The render area must not (VUID-VkRenderPassBeginInfo-pNext-02852).
+	if (rc.offset.x + (int)rc.extent.width > w) {
+		rc.extent.width = std::max(0, w - rc.offset.x);
+	}
+	if (rc.offset.y + (int)rc.extent.height > h) {
+		rc.extent.height = std::max(0, h - rc.offset.y);
+	}
 
 	recordBarrier_.Flush(cmd);
 
