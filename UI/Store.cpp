@@ -498,13 +498,27 @@ void StoreScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 	}
 
 	ChoiceGroup *scrollItemList = parent->Add(new ChoiceGroup("", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
-	scrollItemView_ = scrollItemList;
 	scrollItemList->SetPadding(Margins(12, 0, 12, 0));
 
+	if (portrait) {
+		// Plain choices that open the game on its own screen, like links to settings pages.
+		for (const StoreEntry &entry : entries_) {
+			Choice *choice = scrollItemList->Add(new Choice(entry.name, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+			choice->SetIconRight(ImageID("I_CHEVRON_RIGHT"));
+			choice->OnClick.Add([this, entry](UI::EventParams &) {
+				lastSelectedName_ = entry.name;
+				screenManager()->push(new StoreProductScreen(entry));
+			});
+		}
+		return;
+	}
+
+	// The list keeps the game shown next to it selected.
+	scrollItemView_ = scrollItemList;
 	for (const StoreEntry &entry : entries_) {
 		ProductItemView *item = scrollItemList->Add(new ProductItemView(entry, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 		item->OnClick.Handle(this, &StoreScreen::OnGameSelected);
-		if (!portrait && entry.name == lastSelectedName_) {
+		if (entry.name == lastSelectedName_) {
 			item->Press();
 		}
 	}
@@ -574,14 +588,6 @@ void StoreScreen::OnGameSelected(UI::EventParams &e) {
 	ProductItemView *item = static_cast<ProductItemView *>(e.v);
 	if (!item)
 		return;
-
-	if (!productPanel_) {
-		// Portrait: The list alone, games open on their own screen.
-		lastSelectedName_ = item->GetEntry().name;
-		item->Release();
-		screenManager()->push(new StoreProductScreen(item->GetEntry()));
-		return;
-	}
 
 	ShowProduct(item->GetEntry());
 
