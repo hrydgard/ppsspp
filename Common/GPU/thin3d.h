@@ -326,6 +326,9 @@ public:
 	void Infest(uint32_t bug) {
 		flags_ |= (1 << bug);
 	}
+	void Cure(uint32_t bug) {
+		flags_ &= ~(1 << bug);
+	}
 	uint32_t MaxBugIndex() const {
 		return (uint32_t)MAX_BUG;
 	}
@@ -778,6 +781,8 @@ public:
 	void DestroyPresets();
 
 	Bugs GetBugs() const { return bugs_; }
+	// Headless --ignore-gpu-bugs: drop a workaround, to check whether a GPU still needs it.
+	void CureBug(uint32_t bug) { bugs_.Cure(bug); }
 
 	virtual void Wait() {}
 

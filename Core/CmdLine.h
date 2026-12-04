@@ -261,6 +261,8 @@ struct CommandLineOptions {
 	std::optional<bool> emulateMediaEngine;
 	// Headless: comma-separated clip-distance, cull-distance, depth-clamp, framebuffer-fetch, dual-source-blend, fragment-depth-write.
 	std::optional<std::string> disableGPUFeatures;
+	// Headless: comma-separated Draw::Bugs names (RASTER_DEPTH_COPY_INEXACT...) to leave unworked-around.
+	std::optional<std::string> ignoreGPUBugs;
 	std::optional<bool> screenshotRenderTarget;
 	std::optional<std::string> screenshotFilenameDiff;
 	// Headless: preserve the alpha channel when saving PNG screenshots.
