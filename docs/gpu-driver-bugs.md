@@ -27,7 +27,7 @@ they can't be dropped this way.)
 | `BROKEN_NAN_IN_CONDITIONAL` | GL | all Vivante, Broadcom | ? | Also NVIDIA below GL 3.0 (bounded) |
 | `RASPBERRY_SHADER_COMP_HANG` | GL | Broadcom on ARMv7 | Raspberry Pi | Probably fine to leave |
 | `BROKEN_FLAT_IN_SHADER` | GL | Apple (iOS) | ? | Comment says M1 doesn't have it |
-| `DUAL_SOURCE_BLENDING_BROKEN` | Vulkan | all Intel | ? | "TODO: re-enable after some driver version" |
+| `DUAL_SOURCE_BLENDING_BROKEN` | Vulkan | all Intel | still on Iris Xe | "TODO: re-enable after some driver version". The Iris Xe gets 20 of the 23 dumps that use dual-source blending right without it, but Star Wars: Lethal Alliance draws a laser beam bright cyan that's faint on NVIDIA and invisible in the software renderer |
 | `NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI` | Vulkan | all ARM | still on G78 (r38p0) and G57 (r54p1) | #13833; reported fixed in driver major 40, but r54 still has it. Writes depth in the fragment shader, so it's costly. On the G78, 58 dumps break without it (Tales of Phantasia, Ghosts 'n Goblins, The Simpsons Game, Silent Hill shadows); on the G57 with r54, 9 (The Simpsons Game, OutRun 2006's water, Syphon Filter: Logan's Shadow) |
 | `MALI_CONSTANT_LOAD_BUG` | Vulkan | ARM driver major >= 32 | ? | #15661; reportedly fixed in 40. No dump changes without it on the G57 with r54, but none is known to show the bug. Cheap |
 | `PVR_BAD_16BIT_TEXFORMATS` | Vulkan | all IMGTEC | ? | |
@@ -49,12 +49,13 @@ out to be wrong:
 - Vulkan Adreno: `ADRENO_DISCARD_DEPTH_REJECTED` on every 6xx (not Turnip). Seen on a 630 with driver 415 in
   Hitman Reborn Battle Arena 2's HUD, and believed to affect the whole 6xx generation, so it gets no driver cutoff.
   The Adreno 840 renders the HUD right without it; the 7xx is believed fine (not checked).
-- Vulkan Adreno 7xx and 8xx: `NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO`. The 5xx bug is back on the 840 (driver
+- Vulkan Adreno 7xx, 8xx and X: `NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO`. The 5xx bug is back on the 840 (driver
   512.842.19): Silent Hill: Origins lost its flashlight in three dumps, and 12 dumps in all render closer to the
-  host with the workaround, none further. The 630 doesn't have it. No 7xx was available, so it gets the
-  workaround too; it's cheap, as only stencil draws without depth writes get it. The 7xx and 8xx report Qualcomm
-  chip IDs as device IDs (0x44050a31 on the 840), so this goes by the model in the name.
-- Vulkan Turnip (Mesa's driver for Adreno) gets none of the Qualcomm workarounds. It's detected by driver ID
+  host with the workaround, none further. The Adreno X1-85 (Windows on ARM, driver 512.827.0) renders those dumps
+  exactly as the 840 does without it. The 630 doesn't have it. No 7xx phone was available, so it gets the
+  workaround too; it's cheap, as only stencil draws without depth writes get it. These GPUs report Qualcomm chip
+  IDs as device IDs (0x44050a31 on the 840, 0x36334330 on the X1-85), so this goes by the model in the name.
+  The X1-85 renders the Hitman Reborn HUD right without `ADRENO_DISCARD_DEPTH_REJECTED`.- Vulkan Turnip (Mesa's driver for Adreno) gets none of the Qualcomm workarounds. It's detected by driver ID
   (`VK_DRIVER_ID_MESA_TURNIP`), since many builds don't say Turnip in the name ("Adreno 830 (git-62ac221a33)/unknown",
   "PurpleVK-public Adreno 740").
 - Vulkan PowerVR: `EQUAL_DEPTH_TEST_BROKEN` and `RASTER_DEPTH_COPY_INEXACT` on Rogue only (seen on GE8320). A
@@ -107,6 +108,8 @@ old to spend time on.
 | Galaxy S21 Ultra (SM-G998B) | Mali-G78 | r38p0 |
 | Moto G54 | PowerVR BXM-8-256 | build 1.15 |
 | Nubia Z2464N (Unisoc UMS9632) | Mali-G57 | r54p1, Android 16 |
+| Windows laptop | Intel Iris Xe | Vulkan, driver version not recorded |
+| Windows on ARM laptop | Adreno X1-85 | Vulkan 512.827.0 |
 
 No 7xx Adreno has been available.
 
