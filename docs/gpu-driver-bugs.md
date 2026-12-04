@@ -27,11 +27,8 @@ they can't be dropped this way.)
 | `BROKEN_NAN_IN_CONDITIONAL` | GL | all Vivante, Broadcom | ? | Also NVIDIA below GL 3.0 (bounded) |
 | `RASPBERRY_SHADER_COMP_HANG` | GL | Broadcom on ARMv7 | Raspberry Pi | Probably fine to leave |
 | `BROKEN_FLAT_IN_SHADER` | GL | Apple (iOS) | ? | Comment says M1 doesn't have it |
-| `ADRENO_DISCARD_DEPTH_REJECTED` | Vulkan | Adreno 6xx (not Turnip) | 630, driver 415 | Hitman Reborn Battle Arena 2 HUD; needs a driver cutoff |
-| `SUBPASS_FEEDBACK_BROKEN` | Vulkan | all Qualcomm, Turnip too | ? | |
 | `DUAL_SOURCE_BLENDING_BROKEN` | Vulkan | all Intel | ? | "TODO: re-enable after some driver version" |
-| `EQUAL_WZ_CORRUPTS_DEPTH` | Vulkan | all ARM | ? | #11937, "up to some hardware version?" |
-| `NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI` | Vulkan | all ARM | ? | #13833; reportedly fixed in driver major 40 |
+| `NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI` | Vulkan | all ARM | still on G78 (r38p0) | #13833; reportedly fixed in driver major 40. Writes depth in the fragment shader, so it's costly. On the G78, 58 dumps break without it (Tales of Phantasia, Ghosts 'n Goblins, The Simpsons Game, Silent Hill shadows) |
 | `MALI_CONSTANT_LOAD_BUG` | Vulkan | ARM driver major >= 32 | ? | #15661; reportedly fixed in 40 |
 | `PVR_BAD_16BIT_TEXFORMATS` | Vulkan | all IMGTEC | ? | |
 | `PVR_UNUSED_DYNAMIC_UBO_OVERRUN` | Vulkan | all IMGTEC | BXM-8-256 | F1 2009 page faults |
@@ -49,8 +46,18 @@ out to be wrong:
 - Vulkan AMD: `DUAL_SOURCE_BLENDING_BROKEN` below driver 0x00407000.
 - Vulkan Mali: `EMPTY_RENDERPASS_BROKEN_MALI` (one driver), `UNIFORM_INDEXING_BROKEN` (old T8xx drivers), no
   MSAA on old drivers.
+- Vulkan Adreno: `ADRENO_DISCARD_DEPTH_REJECTED` on every 6xx (not Turnip). Seen on a 630 with driver 415 in
+  Hitman Reborn Battle Arena 2's HUD, and believed to affect the whole 6xx generation, so it gets no driver cutoff.
+  The 7xx is believed fine (not checked yet).
 - Vulkan PowerVR: `EQUAL_DEPTH_TEST_BROKEN` and `RASTER_DEPTH_COPY_INEXACT` on Rogue only (seen on GE8320). A
   BXM-8-256 (driver 1.15) renders the dumps that show them the same without them.
+
+## Set but never read
+
+`EQUAL_WZ_CORRUPTS_DEPTH` (all Mali, #11937), `SUBPASS_FEEDBACK_BROKEN` (all Qualcomm) and
+`EMPTY_RENDERPASS_BROKEN_MALI` are set but nothing reads them, so they cost nothing. The Z/W workaround was
+removed in 013fc094de and the subpass feedback code in 6d8069dfd1. The empty render pass workaround (#10723)
+is still there, in `VulkanQueueRunner`, which checks the driver version (0xaa9c4b29) itself.
 
 ## Known, not worked around
 
