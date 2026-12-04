@@ -287,7 +287,7 @@ struct CommandLineOptions {
 	// SDL only.
 	std::optional<double> scale;
 
-	// Shown on the main screen instead of the build's own version, so a beta build can take
+	// Shown on the main and About screens instead of the build's own version, so a beta build can take
 	// screenshots for the release it is about to become.
 	std::optional<std::string> versionOverride;
 	// Windows: report a mobile device type, to get the phone and tablet UI.

@@ -321,7 +321,7 @@ static const CommandLineParam g_autoParams[] = {
 	{POFF(scale), CmdParamType::Double, "scale", '\0', "Set scale", CmdLineMode::Application},
 	{POFF(skipLogo), CmdParamType::Bool, "skip-logo", '\0', "Skip the logo screen", CmdLineMode::Application},
 	{POFF(devStore), CmdParamType::Bool, "dev-store", '\0', "Use dev-store.ppsspp.org for the Homebrew Store", CmdLineMode::Application},
-	{POFF(versionOverride), CmdParamType::String, "version-override", '\0', "Show this version on the main screen instead of the build's own", CmdLineMode::Application},
+	{POFF(versionOverride), CmdParamType::String, "version-override", '\0', "Show this version on the main and About screens instead of the build's own", CmdLineMode::Application},
 	{POFF(mobileUI), CmdParamType::Bool, "mobile-ui", '\0', "Show the phone and tablet UI (Windows)", CmdLineMode::Application},
 	{POFF(hideExitButton), CmdParamType::Bool, "no-exit-button", '\0', "Leave the Exit button out of the main screen, like the iOS App Store build", CmdLineMode::Application},
 	{POFF(safeInsets), CmdParamType::String, "safe-insets", '\0', "Display safe insets in pixels, as LEFT,TOP,RIGHT,BOTTOM (Windows)", CmdLineMode::Application},
