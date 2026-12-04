@@ -348,6 +348,7 @@ static int GetPickerRequestId(id picker) {
 - (void)willResignActive {
 	[self requestExitRenderLoop];
 
+	ReleaseControllerInputs();
 #if !PPSSPP_PLATFORM(TVOS)
 	g_touchTracker.CancelAll();
 #endif

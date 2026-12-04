@@ -158,6 +158,11 @@ void ShutdownController(GCController *controller) {
 	for (GCControllerElement* element in controller.physicalInputProfile.allElements) {
 		element.preferredSystemGestureState = GCSystemGestureStateEnabled;
 	}
+	ReleaseControllerInputs();
+	KeyMap::NotifyPadDisconnected(DEVICE_ID_PAD_0);
+}
+
+void ReleaseControllerInputs() {
 	static const InputKeyCode keycodes[] = {
 		NKCODE_BUTTON_1,
 		NKCODE_BUTTON_2,
@@ -198,7 +203,6 @@ void ShutdownController(GCController *controller) {
 		axisInput.value = 0.0f;
 		NativeAxis(&axisInput, 1);
 	}
-	KeyMap::NotifyPadDisconnected(DEVICE_ID_PAD_0);
 }
 
 static void remoteButtonPressed(BOOL pressed, InputKeyCode keyCode) {
