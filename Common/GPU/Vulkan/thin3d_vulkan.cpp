@@ -954,8 +954,15 @@ static DataFormat DataFormatFromVulkanDepth(VkFormat fmt) {
 // G6200, GX6250, GE8320, GT7600, GM9446. Their Vulkan device names usually say Rogue too ("PowerVR Rogue
 // GE8320"). Series8XT and 9XT (GT8xxx, GT9xxx) are Furian, and the later families are named differently
 // (BXM-8-256). A GPU we don't recognize counts as not Rogue, so families yet to come don't get Rogue's
-// workarounds.
+// workarounds. Older drivers call B-Series GPUs Rogue too ("PowerVR Rogue BXE-4-32", in reports to
+// report.ppsspp.org from drivers 1.437 and 1.473), so a B, C or D-Series name rules Rogue out first.
 static bool IsPowerVRRogue(const char *deviceName) {
+	for (const char *p = deviceName; p[0] && p[1] && p[2]; p++) {
+		if ((p[0] == 'B' || p[0] == 'C' || p[0] == 'D') && p[1] == 'X' && isupper((unsigned char)p[2]) && p[3] == '-' &&
+			(p == deviceName || p[-1] == ' ')) {
+			return false;
+		}
+	}
 	if (strstr(deviceName, "Rogue")) {
 		return true;
 	}
