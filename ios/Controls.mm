@@ -427,6 +427,16 @@ void SendKeyboardChars(std::string_view str) {
 	}
 }
 
+// Special keys (arrows, Escape, F-keys, Home and so on) report a name like "UIKeyInputUpArrow" as their
+// characters, or on some systems a private-use function key code point (like NSUpArrowFunctionKey). Neither is text.
+static bool IsTypedText(NSString *chars) {
+	if (chars.length == 0 || [chars hasPrefix:@"UIKeyInput"]) {
+		return false;
+	}
+	const unichar c = [chars characterAtIndex:0];
+	return c < 0xF700 || c > 0xF8FF;
+}
+
 static void SendPresses(NSSet<UIPress *> *presses, KeyInputFlags flags) {
 	for (UIPress *press in presses) {
 		if (!press.key) {
@@ -441,7 +451,7 @@ static void SendPresses(NSSet<UIPress *> *presses, KeyInputFlags flags) {
 			input.flags = flags;
 			NativeKey(input);
 		}
-		if ((flags & KeyInputFlags::DOWN) && press.key.characters) {
+		if ((flags & KeyInputFlags::DOWN) && IsTypedText(press.key.characters)) {
 			std::string chars([press.key.characters UTF8String]);
 			SendKeyboardChars(chars);
 		}
