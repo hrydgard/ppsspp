@@ -234,6 +234,7 @@ void ProductView::CreateViews() {
 		LinearLayout *progressDisplay = new LinearLayout(ORIENT_HORIZONTAL);
 		installButton_ = progressDisplay->Add(new Choice(st->T("Install"), ImageID("I_DOWNLOAD"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT)));
 		installButton_->OnClick.Handle(this, &ProductView::OnInstall);
+		installButton_->SetHighlighted(true);
 		uninstallButton_ = nullptr;
 
 		Add(progressDisplay);
@@ -241,6 +242,7 @@ void ProductView::CreateViews() {
 		installButton_ = nullptr;
 		launchButton_ = firstButtonRow->Add(new Choice(st->T("Launch Game"), ImageID("I_PLAY"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT)));
 		launchButton_->OnClick.Handle(this, &ProductView::OnLaunchClick);
+		launchButton_->SetHighlighted(true);
 		uninstallButton_ = firstButtonRow->Add(new Choice(st->T("Uninstall"), ImageID("I_TRASHCAN"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT)));
 		uninstallButton_->OnClick.Add([this, st](UI::EventParams &e) {
 			UI::ConfirmAction(screenManager_, st->T("Uninstall"), [file = entry_.file] {
@@ -256,9 +258,6 @@ void ProductView::CreateViews() {
 
 	// Add star rating, comments etc?
 	Add(new HintView(entry_.description));
-
-	float size = entry_.size / (1024.f * 1024.f);
-	Add(new TextView(StringFromFormat("%s: %.2f %s", st->T_cstr("Size"), size, st->T_cstr("MB"))));
 
 	LinearLayout *secondButtonRow = Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
@@ -292,6 +291,10 @@ void ProductView::CreateViews() {
 			System_LaunchUrl(LaunchUrlType::BROWSER_URL, entry_.websiteURL.c_str());
 		});
 	}
+
+	const float size = entry_.size / (1024.f * 1024.f);
+	Add(new TextView(StringFromFormat("%s: %.2f %s", st->T_cstr("Size"), size, st->T_cstr("MB")), 0, true));
+
 	SetRoundCorners();
 }
 
@@ -494,9 +497,7 @@ void StoreScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 		return;
 	}
 
-	// In portrait, the list is the whole screen, and shouldn't touch the top bar or the bottom.
-	const float vertMargin = portrait ? 12.0f : 0.0f;
-	ChoiceGroup *scrollItemList = parent->Add(new ChoiceGroup("", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 0.0f, Gravity::G_TOPLEFT, Margins(0, vertMargin, 0, vertMargin))));
+	ChoiceGroup *scrollItemList = parent->Add(new ChoiceGroup("", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 	scrollItemView_ = scrollItemList;
 	scrollItemList->SetPadding(Margins(12, 0, 12, 0));
 
