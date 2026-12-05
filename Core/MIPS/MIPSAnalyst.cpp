@@ -94,6 +94,7 @@ struct HardHashTableEntry {
 static const HardHashTableEntry hardcodedHashes[] = {
 	{ 0x006b570008068310, 184, "strtok_r", },
 	{ 0x019ba2099fb88f3c, 48, "vector_normalize_t", },
+	{ 0x01aab24998b2c711, 14248, "syphonfilterls_collide", }, // Syphon Filter: Logan's Shadow (US)
 	{ 0x0266f96d740c7e03, 912, "memcpy", }, // Final Fantasy 4 (US)
 	{ 0x02bd2859045d2383, 240, "bcmp", },
 	{ 0x030507c9a1f0fc85, 92, "sceVfpuMatrix4RotX", },

@@ -1742,6 +1742,22 @@ static int Hook_syphonfilterls_fade_hold(MIPSState *mips) {
 	return 0;
 }
 
+// Syphon Filter: Logan's Shadow, sliding down a ladder at 60fps (#22837). When a body collides, the
+// game pushes it out and moves its previous position by the same push, keeping its velocity. Gabe
+// lands from the slide with a falling speed that the floor's push only removes over several
+// updates, so at 60fps he sinks into the floor and his legs fold, and walking back keeps him stuck
+// there. At 30fps he bounces and stands up. Leave the vertical push out of the previous position, so
+// it stops the fall. Hooked after the push (s2) is added to the previous position (s0).
+static int Hook_syphonfilterls_collide_push(MIPSState *mips) {
+	const u32 prev = mips->r[MIPS_REG_S0];
+	const u32 push = mips->r[MIPS_REG_S2];
+	if (!Memory::IsValid4AlignedAddress(prev + 8) || !Memory::IsValid4AlignedAddress(push + 8)) {
+		return 0;
+	}
+	Memory::WriteUnchecked_Float(Memory::ReadUnchecked_Float(prev + 8) - Memory::ReadUnchecked_Float(push + 8), prev + 8);
+	return 0;
+}
+
 static int Hook_resistance_update_trail(MIPSState *mips) {
 	// The trail adds a node on every update that its emitter's rate allows (one per update at most,
 	// and the explosion debris always allow one), and the effect's clock advances 1/60 per update
@@ -2318,6 +2334,7 @@ static const ReplacementTableEntry entries[] = {
 	{ "syphonfilter_steer", &Hook_syphonfilter_steer_turn_rate, 0, REPFLAG_HOOK, 0x1610 },
 	{ "syphonfilterls_fade", &Hook_syphonfilterls_fade_hold, 0, REPFLAG_HOOK, 0x78 },
 	{ "syphonfilterls_fade", &Hook_syphonfilterls_fade_hold, 0, REPFLAG_HOOK, 0x18C },
+	{ "syphonfilterls_collide", &Hook_syphonfilterls_collide_push, 0, REPFLAG_HOOK, 0x1850 },
 	{ "socomftb3_read_luminance", &Hook_socomftb3_read_luminance, 0, REPFLAG_HOOK, 0x4C },
 	{ "splitsecond_sun_visibility", &Hook_splitsecond_sun_visibility, 0, REPFLAG_HOOK, 0x744 },
 	{ "kankabanchoutbr_bloom_threshold", &Hook_kankabanchoutbr_bloom_threshold, 0, REPFLAG_HOOK, 0x8 },
