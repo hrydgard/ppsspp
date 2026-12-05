@@ -895,13 +895,30 @@ void __DisplayFlip(int cyclesLate) {
 	const double fpsLimit = FrameTimingLimit();
 	bool throttle = fpsLimit != 0.0;
 
-	bool refreshRateNeedsSkip = (fpsLimit != framerate && fpsLimit > refreshRate) || !throttle;
+	// The emulated refresh rate (Display refresh rate setting) can be above the host display's. Presenting
+	// every frame with vsync would then hold emulation back to the host rate, slowing the game and starving audio.
+	const bool emuRefreshAboveHost = throttle && refreshRate > 0.0f && (float)framerate > refreshRate + 1.0f;
+
+	bool refreshRateNeedsSkip = (fpsLimit != framerate && fpsLimit > refreshRate) || !throttle || emuRefreshAboveHost;
 
 	g_frameTiming.ComputePresentMode(draw, refreshRateNeedsSkip);
 
-	// Alternative to frameskip fast-forward, where we draw everything.
-	// Useful if skipping a frame breaks graphics or for checking drawing speed.
-	if (g_frameTiming.FastForwardNeedsSkipFlip() && (!FrameTimingThrottled() || refreshRateNeedsSkip)) {
+	if (emuRefreshAboveHost) {
+		// Don't present more often than the host can show. Uses a deadline rather than "time since last
+		// present" so that, for example, 90 flips/s still present at ~60/s on a 60Hz display, rather than 45.
+		static double nextHostPresent = 0.0;
+		const double hostInterval = 1.0 / refreshRate;
+		const double now = time_now_d();
+		if (now < nextHostPresent - 0.001) {
+			forceNoFlip = true;
+		} else if (now - nextHostPresent > hostInterval) {
+			nextHostPresent = now + hostInterval;
+		} else {
+			nextHostPresent += hostInterval;
+		}
+	} else if (g_frameTiming.FastForwardNeedsSkipFlip() && (!FrameTimingThrottled() || refreshRateNeedsSkip)) {
+		// Alternative to frameskip fast-forward, where we draw everything.
+		// Useful if skipping a frame breaks graphics or for checking drawing speed.
 		double now = time_now_d();
 		if ((now - lastFlipHostTime) < 1.0f / refreshRate) {
 			forceNoFlip = true;
