@@ -731,7 +731,7 @@ float GELightPow(float v, float e);
 // ((2x + 1) * (2s + 1)) >> 10. A factor of 1 (s = 256) leaves x as it is.
 // a * b for values below 2^15, as the light color factors are: with Mul16, since SSE2 has no 32-bit lane multiply.
 inline Vec4<int> MulSmall(const Vec4<int> &a, const Vec4<int> &b) {
-#if defined(_M_SSE) || PPSSPP_ARCH(ARM_NEON)
+#if (defined(_M_SSE) || PPSSPP_ARCH(ARM_NEON)) && !TEST_FALLBACK
 	return Vec4<int>(Vec4S32{ a.ivec }.Mul16(Vec4S32{ b.ivec }).v);
 #else
 	return a * b;
