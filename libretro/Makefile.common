@@ -1017,6 +1017,9 @@ ifeq ($(WITH_DYNAREC),1)
 		endif
 	else ifeq ($(TARGET_ARCH),arm64)
       DYNAFLAGS += -D_ARCH_64
+      # libpng would call its NEON filters, which are only built for 32-bit ARM
+      # here (as in CMakeLists.txt)
+      DYNAFLAGS += -DPNG_ARM_NEON_OPT=0
       SOURCES_CXX += $(COMMONDIR)/Arm64Emitter.cpp \
 		     $(COREDIR)/MIPS/ARM64/Arm64IRAsm.cpp \
 		     $(COREDIR)/MIPS/ARM64/Arm64IRCompALU.cpp \
@@ -1091,6 +1094,9 @@ SOURCES_C += \
     $(EXTDIR)/miniupnp/miniupnpc/src/upnpreplyparse.c
 endif
 
+# The Vulkan GPU backend and libretro context need the common Vulkan code
+# left out above
+ifeq (,$(filter libnx libounce,$(platform)))
 SOURCES_CXX += \
 	$(GPUDIR)/Vulkan/DrawEngineVulkan.cpp \
 	$(GPUDIR)/Vulkan/FramebufferManagerVulkan.cpp \
@@ -1102,6 +1108,7 @@ SOURCES_CXX += \
 	$(GPUDIR)/Vulkan/VulkanUtil.cpp \
 	$(LIBRETRODIR)/LibretroVulkanContext.cpp \
 	$(LIBRETRODIR)/LibretroVulkanPresentation.cpp
+endif
 
 
 ifeq ($(PLATFORM_EXT), win32)
