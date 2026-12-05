@@ -546,6 +546,65 @@ struct Vec8U16 {
 	void Store(uint16_t *mem) const { _mm_storeu_si128((__m128i *)mem, v); }
 };
 
+struct Vec8S16 {
+	__m128i v;
+
+	static Vec8S16 Zero() { return Vec8S16{ _mm_setzero_si128() }; }
+	static Vec8S16 Splat(int16_t value) { return Vec8S16{ _mm_set1_epi16(value) }; }
+
+	// Eight bytes, zero extended, minus bias.
+	static Vec8S16 LoadU8Minus(const uint8_t *src, uint8_t bias) {
+		return Vec8S16{ _mm_sub_epi16(_mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i *)src), _mm_setzero_si128()), _mm_set1_epi16(bias)) };
+	}
+	// Four bytes, each zero extended into two lanes in a row, minus bias.
+	static Vec8S16 LoadU8DoubledMinus(const uint8_t *src, uint8_t bias) {
+		const __m128i value = _mm_cvtsi32_si128((int)LoadU32Unaligned(src));
+		return Vec8S16{ _mm_sub_epi16(_mm_unpacklo_epi8(_mm_unpacklo_epi8(value, value), _mm_setzero_si128()), _mm_set1_epi16(bias)) };
+	}
+	void Store(int16_t *mem) const { _mm_storeu_si128((__m128i *)mem, v); }
+
+	Vec8S16 operator +(Vec8S16 other) const { return Vec8S16{ _mm_add_epi16(v, other.v) }; }
+	Vec8S16 operator -(Vec8S16 other) const { return Vec8S16{ _mm_sub_epi16(v, other.v) }; }
+	// The low 16 bits of the product.
+	Vec8S16 operator *(int16_t value) const { return Vec8S16{ _mm_mullo_epi16(v, _mm_set1_epi16(value)) }; }
+	Vec8S16 operator |(Vec8S16 other) const { return Vec8S16{ _mm_or_si128(v, other.v) }; }
+	Vec8S16 operator &(Vec8S16 other) const { return Vec8S16{ _mm_and_si128(v, other.v) }; }
+
+	template<int imm>
+	Vec8S16 Shl() const { return Vec8S16{ _mm_slli_epi16(v, imm) }; }
+	// Arithmetic.
+	template<int imm>
+	Vec8S16 Shr() const { return Vec8S16{ _mm_srai_epi16(v, imm) }; }
+	template<int imm>
+	Vec8S16 ShrLogical() const { return Vec8S16{ _mm_srli_epi16(v, imm) }; }
+	// Each lane's top imm bits kept, and the rest taken from other shifted right (logically) by imm,
+	// like NEON's vsri.
+	template<int imm>
+	Vec8S16 InsertShiftRight(Vec8S16 other) const {
+		return Vec8S16{ _mm_or_si128(_mm_and_si128(v, _mm_set1_epi16((int16_t)~(0xFFFF >> imm))), _mm_srli_epi16(other.v, imm)) };
+	}
+};
+
+struct Vec8U8 {
+	__m128i v;  // only the low 64 bits are used.
+
+	static Vec8U8 Zero() { return Vec8U8{ _mm_setzero_si128() }; }
+	// Clamped to 0..255.
+	static Vec8U8 FromVec8S16Sat(Vec8S16 v) { return Vec8U8{ _mm_packus_epi16(v.v, v.v) }; }
+
+	// Zero extended, then shifted left by imm.
+	template<int imm>
+	Vec8S16 ShlWiden() const { return Vec8S16{ _mm_slli_epi16(_mm_unpacklo_epi8(v, _mm_setzero_si128()), imm) }; }
+
+	// a0 b0 c0 d0 a1 b1 ... (32 bytes). The store counterpart of Vec4F32::LoadTranspose.
+	static void StoreInterleave4(uint8_t *dest, Vec8U8 a, Vec8U8 b, Vec8U8 c, Vec8U8 d) {
+		const __m128i ab = _mm_unpacklo_epi8(a.v, b.v);
+		const __m128i cd = _mm_unpacklo_epi8(c.v, d.v);
+		_mm_storeu_si128((__m128i *)dest, _mm_unpacklo_epi16(ab, cd));
+		_mm_storeu_si128((__m128i *)(dest + 16), _mm_unpackhi_epi16(ab, cd));
+	}
+};
+
 inline Vec4U16 SignBits32ToMaskU16(Vec4S32 v) {
 	__m128i temp = _mm_srai_epi32(v.v, 31);
 	return Vec4U16 {
@@ -1139,6 +1198,67 @@ struct Vec8U16 {
 	void Store(uint16_t *mem) const { vst1q_u16(mem, v); }
 };
 
+struct Vec8S16 {
+	int16x8_t v;
+
+	static Vec8S16 Zero() { return Vec8S16{ vdupq_n_s16(0) }; }
+	static Vec8S16 Splat(int16_t value) { return Vec8S16{ vdupq_n_s16(value) }; }
+
+	// Eight bytes, zero extended, minus bias. Widening and subtracting is one instruction (usubl).
+	static Vec8S16 LoadU8Minus(const uint8_t *src, uint8_t bias) {
+		return Vec8S16{ vreinterpretq_s16_u16(vsubl_u8(vld1_u8(src), vdup_n_u8(bias))) };
+	}
+	// Four bytes, each zero extended into two lanes in a row, minus bias.
+	static Vec8S16 LoadU8DoubledMinus(const uint8_t *src, uint8_t bias) {
+		const uint8x8_t value = vreinterpret_u8_u32(vdup_n_u32(LoadU32Unaligned(src)));
+		return Vec8S16{ vreinterpretq_s16_u16(vsubl_u8(vzip_u8(value, value).val[0], vdup_n_u8(bias))) };
+	}
+	void Store(int16_t *mem) const { vst1q_s16(mem, v); }
+
+	Vec8S16 operator +(Vec8S16 other) const { return Vec8S16{ vaddq_s16(v, other.v) }; }
+	Vec8S16 operator -(Vec8S16 other) const { return Vec8S16{ vsubq_s16(v, other.v) }; }
+	// The low 16 bits of the product.
+	Vec8S16 operator *(int16_t value) const { return Vec8S16{ vmulq_n_s16(v, value) }; }
+	Vec8S16 operator |(Vec8S16 other) const { return Vec8S16{ vorrq_s16(v, other.v) }; }
+	Vec8S16 operator &(Vec8S16 other) const { return Vec8S16{ vandq_s16(v, other.v) }; }
+
+	template<int imm>
+	Vec8S16 Shl() const { return Vec8S16{ vshlq_n_s16(v, imm) }; }
+	// Arithmetic.
+	template<int imm>
+	Vec8S16 Shr() const { return Vec8S16{ vshrq_n_s16(v, imm) }; }
+	template<int imm>
+	Vec8S16 ShrLogical() const { return Vec8S16{ vreinterpretq_s16_u16(vshrq_n_u16(vreinterpretq_u16_s16(v), imm)) }; }
+	// Each lane's top imm bits kept, and the rest taken from other shifted right (logically) by imm,
+	// like NEON's vsri.
+	template<int imm>
+	Vec8S16 InsertShiftRight(Vec8S16 other) const {
+		return Vec8S16{ vreinterpretq_s16_u16(vsriq_n_u16(vreinterpretq_u16_s16(v), vreinterpretq_u16_s16(other.v), imm)) };
+	}
+};
+
+struct Vec8U8 {
+	uint8x8_t v;
+
+	static Vec8U8 Zero() { return Vec8U8{ vdup_n_u8(0) }; }
+	// Clamped to 0..255.
+	static Vec8U8 FromVec8S16Sat(Vec8S16 v) { return Vec8U8{ vqmovun_s16(v.v) }; }
+
+	// Zero extended, then shifted left by imm. One instruction (ushll, or shll for 8).
+	template<int imm>
+	Vec8S16 ShlWiden() const { return Vec8S16{ vreinterpretq_s16_u16(vshll_n_u8(v, imm)) }; }
+
+	// a0 b0 c0 d0 a1 b1 ... (32 bytes). The store counterpart of Vec4F32::LoadTranspose.
+	static void StoreInterleave4(uint8_t *dest, Vec8U8 a, Vec8U8 b, Vec8U8 c, Vec8U8 d) {
+		uint8x8x4_t p;
+		p.val[0] = a.v;
+		p.val[1] = b.v;
+		p.val[2] = c.v;
+		p.val[3] = d.v;
+		vst4_u8(dest, p);
+	}
+};
+
 
 #elif PPSSPP_ARCH(LOONGARCH64_LSX)
 
@@ -1700,6 +1820,70 @@ struct Vec8U16 {
 
 	static Vec8U16 Load(const uint16_t *mem) { return Vec8U16{ __lsx_vld(mem, 0) }; }
 	void Store(uint16_t *mem) const { __lsx_vst(v, mem, 0); }
+};
+
+struct Vec8S16 {
+	__m128i v;
+
+	static Vec8S16 Zero() { return Vec8S16{ __lsx_vldi(0) }; }
+	static Vec8S16 Splat(int16_t value) { return Vec8S16{ __lsx_vreplgr2vr_h(value) }; }
+
+	// Eight bytes, zero extended, minus bias.
+	static Vec8S16 LoadU8Minus(const uint8_t *src, uint8_t bias) {
+		return Vec8S16{ __lsx_vsub_h(__lsx_vsllwil_hu_bu(__lsx_vldrepl_d(src, 0), 0), __lsx_vreplgr2vr_h(bias)) };
+	}
+	// Four bytes, each zero extended into two lanes in a row, minus bias.
+	static Vec8S16 LoadU8DoubledMinus(const uint8_t *src, uint8_t bias) {
+		const __m128i value = __lsx_vldrepl_w(src, 0);
+		return Vec8S16{ __lsx_vsub_h(__lsx_vsllwil_hu_bu(__lsx_vilvl_b(value, value), 0), __lsx_vreplgr2vr_h(bias)) };
+	}
+	void Store(int16_t *mem) const { __lsx_vst(v, mem, 0); }
+
+	Vec8S16 operator +(Vec8S16 other) const { return Vec8S16{ __lsx_vadd_h(v, other.v) }; }
+	Vec8S16 operator -(Vec8S16 other) const { return Vec8S16{ __lsx_vsub_h(v, other.v) }; }
+	// The low 16 bits of the product.
+	Vec8S16 operator *(int16_t value) const { return Vec8S16{ __lsx_vmul_h(v, __lsx_vreplgr2vr_h(value)) }; }
+	Vec8S16 operator |(Vec8S16 other) const { return Vec8S16{ __lsx_vor_v(v, other.v) }; }
+	Vec8S16 operator &(Vec8S16 other) const { return Vec8S16{ __lsx_vand_v(v, other.v) }; }
+
+	template<int imm>
+	Vec8S16 Shl() const { return Vec8S16{ __lsx_vslli_h(v, imm) }; }
+	// Arithmetic.
+	template<int imm>
+	Vec8S16 Shr() const { return Vec8S16{ __lsx_vsrai_h(v, imm) }; }
+	template<int imm>
+	Vec8S16 ShrLogical() const { return Vec8S16{ __lsx_vsrli_h(v, imm) }; }
+	// Each lane's top imm bits kept, and the rest taken from other shifted right (logically) by imm,
+	// like NEON's vsri.
+	template<int imm>
+	Vec8S16 InsertShiftRight(Vec8S16 other) const {
+		return Vec8S16{ __lsx_vbitsel_v(__lsx_vsrli_h(other.v, imm), v, __lsx_vreplgr2vr_h((int16_t)~(0xFFFF >> imm))) };
+	}
+};
+
+struct Vec8U8 {
+	__m128i v;  // only the low 64 bits are used.
+
+	static Vec8U8 Zero() { return Vec8U8{ __lsx_vldi(0) }; }
+	// Clamped to 0..255.
+	static Vec8U8 FromVec8S16Sat(Vec8S16 v) { return Vec8U8{ __lsx_vssrani_bu_h(v.v, v.v, 0) }; }
+
+	// Zero extended, then shifted left by imm. vsllwil only shifts by up to 7.
+	template<int imm>
+	Vec8S16 ShlWiden() const {
+		if (imm == 8) {
+			return Vec8S16{ __lsx_vilvl_b(v, __lsx_vldi(0)) };
+		}
+		return Vec8S16{ __lsx_vsllwil_hu_bu(v, imm & 7) };
+	}
+
+	// a0 b0 c0 d0 a1 b1 ... (32 bytes). The store counterpart of Vec4F32::LoadTranspose.
+	static void StoreInterleave4(uint8_t *dest, Vec8U8 a, Vec8U8 b, Vec8U8 c, Vec8U8 d) {
+		const __m128i ab = __lsx_vilvl_b(b.v, a.v);
+		const __m128i cd = __lsx_vilvl_b(d.v, c.v);
+		__lsx_vst(__lsx_vilvl_h(cd, ab), dest, 0);
+		__lsx_vst(__lsx_vilvh_h(cd, ab), dest, 16);
+	}
 };
 
 #else
@@ -2331,6 +2515,87 @@ struct Vec8U16 {
 
 	static Vec8U16 Load(const uint16_t *mem) { Vec8U16 tmp; memcpy(tmp.v, mem, sizeof(v)); return tmp; }
 	void Store(uint16_t *mem) const { memcpy(mem, v, sizeof(v)); }
+};
+
+struct Vec8S16 {
+	int16_t v[8];
+
+	static Vec8S16 Zero() { return Vec8S16{}; }
+	static Vec8S16 Splat(int16_t value) { return Vec8S16{ {
+		value, value, value, value, value, value, value, value,
+	}}; }
+
+	// Eight bytes, zero extended, minus bias.
+	static Vec8S16 LoadU8Minus(const uint8_t *src, uint8_t bias) {
+		Vec8S16 temp;
+		for (int i = 0; i < 8; i++) {
+			temp.v[i] = (int16_t)(src[i] - bias);
+		}
+		return temp;
+	}
+	// Four bytes, each zero extended into two lanes in a row, minus bias.
+	static Vec8S16 LoadU8DoubledMinus(const uint8_t *src, uint8_t bias) {
+		Vec8S16 temp;
+		for (int i = 0; i < 8; i++) {
+			temp.v[i] = (int16_t)(src[i >> 1] - bias);
+		}
+		return temp;
+	}
+	void Store(int16_t *mem) const { memcpy(mem, v, sizeof(v)); }
+
+	Vec8S16 operator +(Vec8S16 other) const { Vec8S16 temp; for (int i = 0; i < 8; i++) { temp.v[i] = (int16_t)(v[i] + other.v[i]); } return temp; }
+	Vec8S16 operator -(Vec8S16 other) const { Vec8S16 temp; for (int i = 0; i < 8; i++) { temp.v[i] = (int16_t)(v[i] - other.v[i]); } return temp; }
+	// The low 16 bits of the product.
+	Vec8S16 operator *(int16_t value) const { Vec8S16 temp; for (int i = 0; i < 8; i++) { temp.v[i] = (int16_t)(v[i] * value); } return temp; }
+	Vec8S16 operator |(Vec8S16 other) const { Vec8S16 temp; for (int i = 0; i < 8; i++) { temp.v[i] = v[i] | other.v[i]; } return temp; }
+	Vec8S16 operator &(Vec8S16 other) const { Vec8S16 temp; for (int i = 0; i < 8; i++) { temp.v[i] = v[i] & other.v[i]; } return temp; }
+
+	template<int imm>
+	Vec8S16 Shl() const { Vec8S16 temp; for (int i = 0; i < 8; i++) { temp.v[i] = (int16_t)(uint16_t)((uint16_t)v[i] << imm); } return temp; }
+	// Arithmetic.
+	template<int imm>
+	Vec8S16 Shr() const { Vec8S16 temp; for (int i = 0; i < 8; i++) { temp.v[i] = (int16_t)(v[i] >> imm); } return temp; }
+	template<int imm>
+	Vec8S16 ShrLogical() const { Vec8S16 temp; for (int i = 0; i < 8; i++) { temp.v[i] = (int16_t)((uint16_t)v[i] >> imm); } return temp; }
+	// Each lane's top imm bits kept, and the rest taken from other shifted right (logically) by imm,
+	// like NEON's vsri.
+	template<int imm>
+	Vec8S16 InsertShiftRight(Vec8S16 other) const {
+		const uint16_t keep = (uint16_t)~(0xFFFF >> imm);
+		Vec8S16 temp;
+		for (int i = 0; i < 8; i++) {
+			temp.v[i] = (int16_t)(((uint16_t)v[i] & keep) | ((uint16_t)other.v[i] >> imm));
+		}
+		return temp;
+	}
+};
+
+struct Vec8U8 {
+	uint8_t v[8];
+
+	static Vec8U8 Zero() { return Vec8U8{}; }
+	// Clamped to 0..255.
+	static Vec8U8 FromVec8S16Sat(Vec8S16 v) {
+		Vec8U8 temp;
+		for (int i = 0; i < 8; i++) {
+			temp.v[i] = v.v[i] < 0 ? 0 : (v.v[i] > 255 ? 255 : (uint8_t)v.v[i]);
+		}
+		return temp;
+	}
+
+	// Zero extended, then shifted left by imm.
+	template<int imm>
+	Vec8S16 ShlWiden() const { Vec8S16 temp; for (int i = 0; i < 8; i++) { temp.v[i] = (int16_t)(uint16_t)(v[i] << imm); } return temp; }
+
+	// a0 b0 c0 d0 a1 b1 ... (32 bytes). The store counterpart of Vec4F32::LoadTranspose.
+	static void StoreInterleave4(uint8_t *dest, Vec8U8 a, Vec8U8 b, Vec8U8 c, Vec8U8 d) {
+		for (int i = 0; i < 8; i++) {
+			dest[i * 4 + 0] = a.v[i];
+			dest[i * 4 + 1] = b.v[i];
+			dest[i * 4 + 2] = c.v[i];
+			dest[i * 4 + 3] = d.v[i];
+		}
+	}
 };
 
 inline Vec4U16 SignBits32ToMaskU16(Vec4S32 v) {
