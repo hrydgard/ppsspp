@@ -533,6 +533,15 @@ jobs:
       working-directory: ppsspp
       run: mv PPSSPPSDL.zip PPSSPPSDL-macOS-${GITHUB_REF_NAME}.zip
 
+    # The release's description. A point release (v2.0.1) links the news post of its series
+    # (release-2.0), which gets updated for the point releases.
+    - name: Write release description
+      if: github.ref_type == 'tag' && (matrix.id == 'macos' || matrix.id == 'ios')
+      run: |
+        SERIES=$(echo "${GITHUB_REF_NAME#v}" | cut -d. -f1,2)
+        echo "PPSSPP is a cross-platform PSP emulator. See the [release announcement](https://www.ppsspp.org/news/release-${SERIES}/) for what's new, and the [downloads page](https://www.ppsspp.org/download/) for all platforms." > release-body.md
+        cat release-body.md
+
     - name: Upload macOS & iOS release
       uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
       if: github.ref_type == 'tag' && (matrix.id == 'macos' || matrix.id == 'ios')
@@ -541,12 +550,7 @@ jobs:
           ppsspp/*.zip
           ppsspp/*.ipa
           ppsspp/*.deb
-        body: >
-          PPSSPP is a cross-platform PSP emulator.
-          Visit PPSSPP [official website](https://ppsspp.org)
-          for a [full changelog](https://ppsspp.org/index.html#news)
-          as well as the [downloads section](https://ppsspp.org/downloads.html)
-          for other platforms.
+        body_path: release-body.md
 
     # The test entries run the tests right here. A job of their own could only wait for the whole
     # build matrix, which held them back until the slowest unrelated build was done. These come
