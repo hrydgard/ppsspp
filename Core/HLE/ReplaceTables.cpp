@@ -1742,6 +1742,55 @@ static int Hook_syphonfilterls_fade_hold(MIPSState *mips) {
 	return 0;
 }
 
+// Syphon Filter: Logan's Shadow, sliding down a ladder at 60fps (#22837). When a body collides, the
+// game pushes it out and moves its previous position by the same push, keeping its velocity. Gabe
+// lands from the slide with a falling speed that the floor's push only removes over several
+// updates, so at 60fps he sinks into the floor and his legs fold, and walking back keeps him stuck
+// there. At 30fps he bounces and stands up. Leave the vertical push out of the previous position, so
+// it stops the fall. Hooked after the push (s2) is added to the previous position (s0).
+static int Hook_syphonfilterls_collide_push(MIPSState *mips) {
+	const u32 prev = mips->r[MIPS_REG_S0];
+	const u32 push = mips->r[MIPS_REG_S2];
+	if (!Memory::IsValid4AlignedAddress(prev + 8) || !Memory::IsValid4AlignedAddress(push + 8)) {
+		return 0;
+	}
+	Memory::WriteUnchecked_Float(Memory::ReadUnchecked_Float(prev + 8) - Memory::ReadUnchecked_Float(push + 8), prev + 8);
+	return 0;
+}
+
+// Syphon Filter: Dark Mirror, Episode 2 Part 2 (#22669, location 2). At the end of an actor's
+// update, its collision body is moved to the new position, but the body's previous position stays,
+// so a jump becomes velocity on the next update. When a cutscene shot snaps Gabe (about 1 unit) on
+// the catwalk, the body is flung on through the fence, and at 60fps it ends up behind it, misses
+// the floor and falls. Treat a jump of a cutscene actor as a teleport and drop the velocity.
+static int Hook_syphonfilter_body_snap(MIPSState *mips) {
+	// Hooked at the call that sets the body (a0) to the new position (v0), the actor is s5.
+	const u32 actor = mips->r[MIPS_REG_S5];
+	const u32 body = mips->r[MIPS_REG_A0];
+	const u32 pos = mips->r[MIPS_REG_V0];
+	if (!Memory::IsValid4AlignedAddress(actor) || !Memory::IsValid4AlignedRange(body + 0x20, 0x2C) || !Memory::IsValid4AlignedRange(pos, 12)) {
+		return 0;
+	}
+	// 2: driven by a cutscene.
+	if (Memory::ReadUnchecked_U32(actor) != 2) {
+		return 0;
+	}
+	float dist2 = 0.0f;
+	for (int i = 0; i < 3; i++) {
+		const float d = Memory::ReadUnchecked_Float(pos + i * 4) - Memory::ReadUnchecked_Float(body + 0x20 + i * 4);
+		dist2 += d * d;
+	}
+	// Normal movement is well under 0.1 per update, even at 30fps.
+	if (dist2 <= 0.5f * 0.5f) {
+		return 0;
+	}
+	for (int i = 0; i < 3; i++) {
+		Memory::WriteUnchecked_U32(Memory::ReadUnchecked_U32(pos + i * 4), body + 0x30 + i * 4);
+		Memory::WriteUnchecked_Float(0.0f, body + 0x40 + i * 4);
+	}
+	return 0;
+}
+
 static int Hook_resistance_update_trail(MIPSState *mips) {
 	// The trail adds a node on every update that its emitter's rate allows (one per update at most,
 	// and the explosion debris always allow one), and the effect's clock advances 1/60 per update
@@ -2318,6 +2367,8 @@ static const ReplacementTableEntry entries[] = {
 	{ "syphonfilter_steer", &Hook_syphonfilter_steer_turn_rate, 0, REPFLAG_HOOK, 0x1610 },
 	{ "syphonfilterls_fade", &Hook_syphonfilterls_fade_hold, 0, REPFLAG_HOOK, 0x78 },
 	{ "syphonfilterls_fade", &Hook_syphonfilterls_fade_hold, 0, REPFLAG_HOOK, 0x18C },
+	{ "syphonfilterls_collide", &Hook_syphonfilterls_collide_push, 0, REPFLAG_HOOK, 0x1850 },
+	{ "syphonfilter_update_actor", &Hook_syphonfilter_body_snap, 0, REPFLAG_HOOK, 0x309C },
 	{ "socomftb3_read_luminance", &Hook_socomftb3_read_luminance, 0, REPFLAG_HOOK, 0x4C },
 	{ "splitsecond_sun_visibility", &Hook_splitsecond_sun_visibility, 0, REPFLAG_HOOK, 0x744 },
 	{ "kankabanchoutbr_bloom_threshold", &Hook_kankabanchoutbr_bloom_threshold, 0, REPFLAG_HOOK, 0x8 },

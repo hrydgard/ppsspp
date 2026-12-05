@@ -94,6 +94,7 @@ struct HardHashTableEntry {
 static const HardHashTableEntry hardcodedHashes[] = {
 	{ 0x006b570008068310, 184, "strtok_r", },
 	{ 0x019ba2099fb88f3c, 48, "vector_normalize_t", },
+	{ 0x01aab24998b2c711, 14248, "syphonfilterls_collide", }, // Syphon Filter: Logan's Shadow (US)
 	{ 0x0266f96d740c7e03, 912, "memcpy", }, // Final Fantasy 4 (US)
 	{ 0x02bd2859045d2383, 240, "bcmp", },
 	{ 0x030507c9a1f0fc85, 92, "sceVfpuMatrix4RotX", },
@@ -496,6 +497,7 @@ static const HardHashTableEntry hardcodedHashes[] = {
 	{ 0xe8ad7719be44e7c8, 276, "strchr", },
 	{ 0xeabb9c1b4f83d2b4, 52, "memset_jak", }, // Crisis Core (US), Jak and Daxter (this is a slow memset and needs to have slow timing)
 	{ 0xeb0f7bf63d52ece9, 88, "strncat", },
+	{ 0xeb106b4bcf26898c, 13416, "syphonfilter_update_actor", }, // Syphon Filter: Dark Mirror (US)
 	{ 0xeb8c0834d8bbc28c, 416, "fmodf", },
 	{ 0xec9ad8df944a770b, 180, "codedarms_stencil_check", }, // Coded Arms: Contagion (EUR)
 	{ 0xed8918f378e9a563, 628, "sd_gundam_g_generation_download_frame", }, // SD Gundam G Generation Overworld
