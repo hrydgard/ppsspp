@@ -387,7 +387,7 @@ VulkanPipeline *PipelineManagerVulkan::GetOrCreatePipeline(VulkanRenderManager *
 
 	PipelineFlags pipelineFlags = (PipelineFlags)0;
 	if (fs->Flags() & FragmentShaderFlags::USES_DISCARD) {
-		pipelineFlags |= PipelineFlags::USES_DISCARD;
+		pipelineFlags |= PipelineFlags::WANTS_SAMPLE_SHADING;
 	}
 	if (fs->Flags() & FragmentShaderFlags::USES_FLAT_SHADING) {
 		pipelineFlags |= PipelineFlags::USES_FLAT_SHADING;

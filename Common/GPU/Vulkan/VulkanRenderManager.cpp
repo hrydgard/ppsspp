@@ -100,7 +100,7 @@ bool VKRGraphicsPipeline::Create(VulkanContext *vulkan, VkRenderPass compatibleR
 
 	VkPipelineMultisampleStateCreateInfo ms{ VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
 	ms.rasterizationSamples = multisample ? sampleCount : VK_SAMPLE_COUNT_1_BIT;
-	if (multisample && (flags_ & PipelineFlags::USES_DISCARD)) {
+	if (multisample && (flags_ & PipelineFlags::WANTS_SAMPLE_SHADING)) {
 		// Extreme quality
 		ms.sampleShadingEnable = true;
 		ms.minSampleShading = 1.0f;
@@ -1143,6 +1143,10 @@ VKRGraphicsPipeline *VulkanRenderManager::CreateGraphicsPipeline(VKRGraphicsPipe
 	if (!desc->vertexShader || !desc->fragmentShader) {
 		ERROR_LOG(Log::G3D, "Can't create graphics pipeline with missing vs/ps: %p %p", desc->vertexShader, desc->fragmentShader);
 		return nullptr;
+	}
+
+	if (sampleShadingBroken_) {
+		pipelineFlags &= ~PipelineFlags::WANTS_SAMPLE_SHADING;
 	}
 
 	VKRGraphicsPipeline *pipeline = new VKRGraphicsPipeline(pipelineFlags, tag);
