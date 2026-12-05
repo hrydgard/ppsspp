@@ -2,7 +2,10 @@
 #include "libretro/LibretroGraphicsContext.h"
 #include "libretro/LibretroGLContext.h"
 #include "libretro/LibretroGLCoreContext.h"
+#include "ppsspp_config.h"
+#if !PPSSPP_PLATFORM(SWITCH)
 #include "libretro/LibretroVulkanContext.h"
+#endif
 #ifdef _WIN32
 #include "libretro/LibretroD3D11Context.h"
 #endif

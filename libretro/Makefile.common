@@ -1091,6 +1091,9 @@ SOURCES_C += \
     $(EXTDIR)/miniupnp/miniupnpc/src/upnpreplyparse.c
 endif
 
+# The Vulkan GPU backend and libretro context need the common Vulkan code
+# left out above
+ifeq (,$(filter libnx libounce,$(platform)))
 SOURCES_CXX += \
 	$(GPUDIR)/Vulkan/DrawEngineVulkan.cpp \
 	$(GPUDIR)/Vulkan/FramebufferManagerVulkan.cpp \
@@ -1102,6 +1105,7 @@ SOURCES_CXX += \
 	$(GPUDIR)/Vulkan/VulkanUtil.cpp \
 	$(LIBRETRODIR)/LibretroVulkanContext.cpp \
 	$(LIBRETRODIR)/LibretroVulkanPresentation.cpp
+endif
 
 
 ifeq ($(PLATFORM_EXT), win32)
