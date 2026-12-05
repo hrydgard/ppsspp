@@ -1017,6 +1017,9 @@ ifeq ($(WITH_DYNAREC),1)
 		endif
 	else ifeq ($(TARGET_ARCH),arm64)
       DYNAFLAGS += -D_ARCH_64
+      # libpng would call its NEON filters, which are only built for 32-bit ARM
+      # here (as in CMakeLists.txt)
+      DYNAFLAGS += -DPNG_ARM_NEON_OPT=0
       SOURCES_CXX += $(COMMONDIR)/Arm64Emitter.cpp \
 		     $(COREDIR)/MIPS/ARM64/Arm64IRAsm.cpp \
 		     $(COREDIR)/MIPS/ARM64/Arm64IRCompALU.cpp \
