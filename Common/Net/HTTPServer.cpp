@@ -96,8 +96,12 @@ ServerRequest::ServerRequest(int fd)
 
 	if (header_.ok) {
 		VERBOSE_LOG(Log::HTTP, "The request carried with it %i bytes", (int)header_.content_length);
+	} else if (header_.status >= 400) {
+		WARN_LOG(Log::HTTP, "Malformed request, answering %d", header_.status);
+		WriteHttpResponseHeader("1.0", header_.status, 0);
+		Write();
 	} else {
-	    Close();
+		Close();
 	}
 }
 
@@ -130,6 +134,7 @@ void ServerRequest::WriteHttpResponseHeader(const char *ver, int status, int64_t
 	case 410: statusStr = "Gone"; break;
 	case 416: statusStr = "Range Not Satisfiable"; break;
 	case 418: statusStr = "I'm a teapot"; break;
+	case 431: statusStr = "Request Header Fields Too Large"; break;
 	case 500: statusStr = "Internal Server Error"; break;
 	case 503: statusStr = "Service Unavailable"; break;
 	default: statusStr = "OK"; break;
