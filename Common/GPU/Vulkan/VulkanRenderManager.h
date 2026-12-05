@@ -528,6 +528,11 @@ public:
 		return queueRunner_.HasBackbuffers();
 	}
 
+	// Draws that can discard are shaded per sample with MSAA, unless this turns it off (Bugs::ADRENO_SAMPLE_SHADING_BROKEN).
+	void SetSampleShadingBroken(bool broken) {
+		sampleShadingBroken_ = broken;
+	}
+
 	void SetInflightFrames(int f) {
 		newInflightFrames_ = f < 1 || f > VulkanContext::MAX_INFLIGHT_FRAMES ? VulkanContext::MAX_INFLIGHT_FRAMES : f;
 	}
@@ -606,6 +611,7 @@ private:
 	int curHeight_ = -1;
 
 	bool insideFrame_ = false;
+	bool sampleShadingBroken_ = false;
 	// probably doesn't need to be atomic.
 	std::atomic<bool> runCompileThread_{};
 

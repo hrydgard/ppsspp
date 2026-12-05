@@ -1131,6 +1131,12 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		if (!turnip && ((adrenoModel >= 700 && adrenoModel < 900) || adrenoX)) {
 			bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO);
 		}
+		// With MSAA, per-sample shading (which we turn on for draws that can discard) corrupts the image in small
+		// blocks, in draws of all kinds: OutRun 2006's car, scenery and HUD. Seen on Adreno 840 (driver 512.842.19);
+		// the 630 (driver 415) is fine. The 7xx is unchecked, so it gets the same treatment as the 8xx.
+		if (!turnip && ((adrenoModel >= 700 && adrenoModel < 900) || adrenoX)) {
+			bugs_.Infest(Bugs::ADRENO_SAMPLE_SHADING_BROKEN);
+		}
 		// Color write mask not masking write in certain scenarios with a depth test, see #10421.
 		// Known still present on driver 0x80180000 and Adreno 5xx (possibly more.)
 		// Known working on driver 0x801EA000 and Adreno 620.
@@ -1254,6 +1260,8 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 	} else {
 		caps_.multiSampleLevelsMask = 1;
 	}
+
+	renderManager_.SetSampleShadingBroken(bugs_.Has(Bugs::ADRENO_SAMPLE_SHADING_BROKEN));
 
 	// Vulkan can support this through input attachments and various extensions, but not worth
 	// the trouble.

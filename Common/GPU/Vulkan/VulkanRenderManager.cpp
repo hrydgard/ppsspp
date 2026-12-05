@@ -1145,6 +1145,11 @@ VKRGraphicsPipeline *VulkanRenderManager::CreateGraphicsPipeline(VKRGraphicsPipe
 		return nullptr;
 	}
 
+	if (sampleShadingBroken_) {
+		// USES_DISCARD only turns on per-sample shading.
+		pipelineFlags &= ~PipelineFlags::USES_DISCARD;
+	}
+
 	VKRGraphicsPipeline *pipeline = new VKRGraphicsPipeline(pipelineFlags, tag);
 	pipeline->desc = desc;
 	pipeline->desc->AddRef();
