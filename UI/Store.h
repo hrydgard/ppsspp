@@ -61,7 +61,9 @@ struct StoreEntry {
 	u64 size;
 };
 
-class StoreScreen : public UISimpleBaseDialogScreen {
+// The game list goes in the two-pane screen's settings pane (left in landscape, at the bottom in portrait),
+// and the selected game's details in the content pane.
+class StoreScreen : public UITwoPaneBaseDialogScreen {
 public:
 	StoreScreen();
 	~StoreScreen();
@@ -70,15 +72,21 @@ public:
 	const char *tag() const override { return "Store"; }
 
 protected:
-	void CreateDialogViews(UI::ViewGroup *parent) override;
+	void BeforeCreateViews() override;
+	void CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) override;
+	void CreateContentViews(UI::ViewGroup *parent) override;
+	float SettingsWidth() const override { return 400.0f; }
 	void OnGameSelected(UI::EventParams &e);
 	void OnRetry(UI::EventParams &e);
 	void OnGameLaunch(UI::EventParams &e);
 
 	std::string_view GetTitle() const override;
+	ImageID GetTitleIcon() const override { return ImageID("I_HOMEBREW_STORE"); }
 private:
 	void StartListingDownload();
 	void ParseListing(const std::string &json);
+	void ShowProduct(const StoreEntry &entry);
+	void CreateStatusViews(UI::ViewGroup *parent);  // Loading, or the connection error.
 	ProductItemView *GetSelectedItem();
 
 	std::string GetTranslatedString(const json::JsonGet json, const std::string &key, const char *fallback = nullptr) const;
@@ -105,5 +113,23 @@ private:
 
 	UI::ViewGroup *scrollItemView_ = nullptr;
 	UI::ViewGroup *productPanel_ = nullptr;
+};
+
+// In portrait, the store screen is just the list, and a game's details open on this screen.
+class StoreProductScreen : public UISimpleBaseDialogScreen {
+public:
+	StoreProductScreen(const StoreEntry &entry);
+
+	void update() override;
+	const char *tag() const override { return "StoreProduct"; }
+
+protected:
+	void CreateDialogViews(UI::ViewGroup *parent) override;
+	std::string_view GetTitle() const override;
+	ImageID GetTitleIcon() const override { return ImageID("I_HOMEBREW_STORE"); }
+
+private:
+	StoreEntry entry_;
+	bool finishing_ = false;
 };
 

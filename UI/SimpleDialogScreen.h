@@ -25,6 +25,7 @@ public:
 	virtual void CreateDialogViews(UI::ViewGroup *parent) = 0;
 	virtual void CreateContextMenu(UI::ViewGroup *parent) {}  // only called if CustomContextMenu is set in flags.
 	virtual std::string_view GetTitle() const { return ""; }
+	virtual ImageID GetTitleIcon() const { return ImageID::invalid(); }  // Shown between the back button and the title.
 
 protected:
 	ViewLayoutMode LayoutMode() const override;
@@ -44,6 +45,8 @@ enum class TwoPaneFlags {
 	NoTopbarInLandscape = 32,
 	DropShadowTitle = 64,
 	NoBackButton = 128,
+	SpaceBetweenPanesInPortrait = 256,  // A gap between the content pane and the settings pane below it.
+	SettingsOnlyInPortrait = 512,  // No content pane in portrait, the settings pane gets the whole screen. For a list whose items open screens of their own.
 };
 ENUM_CLASS_BITOPS(TwoPaneFlags);
 
@@ -64,6 +67,7 @@ public:
 	virtual void CreateContentViews(UI::ViewGroup *parent) = 0;
 	virtual void CreateContextMenu(UI::ViewGroup *parent) {}  // only called if CustomContextMenu is set in flags.
 	virtual std::string_view GetTitle() const { return ""; }
+	virtual ImageID GetTitleIcon() const { return ImageID::invalid(); }  // Shown between the back button and the title.
 	virtual float SettingsWidth() const { return 350.0f; }
 
 protected:
