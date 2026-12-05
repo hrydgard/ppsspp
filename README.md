@@ -101,8 +101,8 @@ What's new in 2.0
   - The flashlight in Silent Hill: Origins and Shattered Memories now works on the hardware renderers ([#23105], [#23137], [#23139], [#23156])
   - SOCOM: Fireteam Bravo 3 no longer gets very dark in mission 4, and its sky is smooth ([#23102], [#23145]). The lens flare in Split/Second no longer shows through buildings ([#23119])
   - MSAA no longer changes how blur and glow effects look ([#22638]). New "Limit framerate to 30 fps" setting, for games that misbehave at 60 ([#23012], [#23160])
-  - Workarounds for GPU driver bugs on Adreno, Mali and PowerVR ([#22912], [#22919], [#23047], [#23146], [#23150], [#23152])
-  - Fixed stuck bloom in Kenka Banchou Bros ([#23177]), and lines along the terrain seams in MX vs ATV Reflex ([#23220])
+  - Workarounds for GPU driver bugs on Adreno, Mali and PowerVR ([#22912], [#22919], [#23047], [#23146], [#23150], [#23152], [#23280])
+  - Fixed stuck bloom in Kenka Banchou Bros ([#23177]), and lines along the terrain seams in MX vs ATV Reflex ([#23220]). Silent Hill: Origins save icons are no longer noise ([#23259])
   - Jackass: The Game is much faster on Vulkan ([#22547])
   - Less CPU spent on texture hashing ([#21808], [#22338]), and software depth rasterization (for lens flares in Wipeout, Syphon Filter etc) moved to a worker thread ([#22602])
   - The software renderer is now almost bit-exact with the PSP's GPU ([#22414], [#22435]), and is also much faster, close to twice as fast in heavy games on ARM ([#22433], [#22464], [#22486])
@@ -113,7 +113,7 @@ What's new in 2.0
   - GTA: Vice City Stories: the hovercraft no longer gets stuck in "White Lies" ([#22618])
   - God of War: Ghost of Sparta: fixed endless fight in the Vortex ([#22524])
   - Crazy Taxi: Fare Wars (EU) no longer hangs ([#22327])
-  - Syphon Filter: Logan's Shadow no longer crashes from explosion smoke at 60fps, and cutscenes in it and Dark Mirror play out right at 60fps ([#22717], [#22754])
+  - Syphon Filter: Logan's Shadow no longer crashes from explosion smoke at 60fps, and cutscenes and ladders in it and Dark Mirror work right at 60fps ([#22717], [#22754], [#23279])
   - Bejeweled 2 no longer randomly crashes after loading ([#22603]), Zuma aims properly with an analog stick ([#22731])
   - Activision Hits Remixed: the menus no longer run far too fast ([#22711]). MotoGP no longer complains about memory stick space ([#22979])
   - MX vs. ATV Untamed no longer crashes at boot without an installed firmware ([#22902]). Buzz! Quiz World question videos show ([#23071])
@@ -153,9 +153,10 @@ What's new in 2.0
     - New native Metal rendering backend ([#22659]). iOS now uses Metal only, and OpenGL and MoltenVK have been removed there ([#22034], [#22502], [#22980]). The minimum versions are now iOS 15 and macOS 12 ([#22452])
     - Microphone support on iOS ([#22490]), option to hide the status bar ([#22037]), Mac menu bar fixes ([#22346]), shortcuts use Cmd instead of Ctrl ([#22630])
   - VR
-    - VR on Quest now runs on Vulkan, with both eyes drawn in a single pass. OpenGL VR has been removed ([#22934], [#23054])
+    - VR on Quest now runs on Vulkan, with both eyes drawn in a single pass. OpenGL VR has been removed ([#22934], [#23054]). VR settings are available in the pause menu ([#23260])
   - LoongArch64 and RISC-V: now built and tested on CI, with JIT updates ([#22314], [#22586], [#21730])
-  - libretro: assorted fixes, including Vulkan fast-forward crashes ([#22160], [#22544], [#22605], [#21883]). Stereoscopic and VR support, by cscd98 ([#22761], [#23045]). The Switch core is now built from this tree instead of a 2022 fork ([#22153])
+  - libretro: assorted fixes, including Vulkan fast-forward crashes ([#22160], [#22544], [#22605], [#21883]). Stereoscopic and VR support, by cscd98 ([#22761], [#23045]). The Switch core is now built from this tree instead of a 2022 fork ([#22153]), and there's a new Switch 2 core, by WizzardSK ([#23262])
+  - Nintendo Switch: the standalone (non-libretro) build is back ([#23264], [#23268])
 
 - Debugger
   - The WebSocket debugger is now documented, thread-safe and has many new features ([#21984], [#22051], [#22093])
@@ -797,3 +798,10 @@ See [history.md](history.md).
 [#23234]: https://github.com/hrydgard/ppsspp/issues/23234 "Loader: Support multi-partition ISOs"
 [#23247]: https://github.com/hrydgard/ppsspp/issues/23247 "Lag sync: Start the clock when the boot is done"
 [#23253]: https://github.com/hrydgard/ppsspp/issues/23253 "Granular mixer: Fix overruns and underruns without lag sync, at boot and when the cap drops"
+[#23259]: https://github.com/hrydgard/ppsspp/issues/23259 "FramebufferManager: Read back Silent Hill: Origins' save icon block transfer"
+[#23260]: https://github.com/hrydgard/ppsspp/issues/23260 "VR: Fix stereo, make the pointer less prone to scrolling, add VR settings to the pause screen"
+[#23262]: https://github.com/hrydgard/ppsspp/issues/23262 "libretro: Nintendo Switch 2 (libounce) build"
+[#23264]: https://github.com/hrydgard/ppsspp/issues/23264 "Switch: Bring back the standalone SDL3 build as an .nro, with a CI job"
+[#23268]: https://github.com/hrydgard/ppsspp/issues/23268 "Switch: Build against p-sam's SDL3 port now that it has our touch and audio fixes"
+[#23279]: https://github.com/hrydgard/ppsspp/issues/23279 "Syphon Filter: Fix the LS ladder landing and the DM catwalk cutscene at 60fps"
+[#23280]: https://github.com/hrydgard/ppsspp/issues/23280 "Vulkan: Turn off per-sample shading with MSAA on Adreno 7xx, 8xx and X"
