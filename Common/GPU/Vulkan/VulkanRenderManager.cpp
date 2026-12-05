@@ -100,7 +100,7 @@ bool VKRGraphicsPipeline::Create(VulkanContext *vulkan, VkRenderPass compatibleR
 
 	VkPipelineMultisampleStateCreateInfo ms{ VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
 	ms.rasterizationSamples = multisample ? sampleCount : VK_SAMPLE_COUNT_1_BIT;
-	if (multisample && (flags_ & PipelineFlags::USES_DISCARD)) {
+	if (multisample && (flags_ & PipelineFlags::WANTS_SAMPLE_SHADING)) {
 		// Extreme quality
 		ms.sampleShadingEnable = true;
 		ms.minSampleShading = 1.0f;
@@ -1146,8 +1146,7 @@ VKRGraphicsPipeline *VulkanRenderManager::CreateGraphicsPipeline(VKRGraphicsPipe
 	}
 
 	if (sampleShadingBroken_) {
-		// USES_DISCARD only turns on per-sample shading.
-		pipelineFlags &= ~PipelineFlags::USES_DISCARD;
+		pipelineFlags &= ~PipelineFlags::WANTS_SAMPLE_SHADING;
 	}
 
 	VKRGraphicsPipeline *pipeline = new VKRGraphicsPipeline(pipelineFlags, tag);

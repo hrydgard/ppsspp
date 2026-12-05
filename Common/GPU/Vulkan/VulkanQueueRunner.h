@@ -49,7 +49,7 @@ enum class PipelineFlags : u8 {
 	USES_DEPTH_STENCIL = (1 << 2),  // Reads or writes the depth or stencil buffers.
 	// Note: (1 << 3) is free, it used to be USES_GEOMETRY_SHADER.
 	USES_MULTIVIEW = (1 << 4),  // Inherited from the render pass it was created with.
-	USES_DISCARD = (1 << 5),
+	WANTS_SAMPLE_SHADING = (1 << 5),  // Shade per sample with MSAA. Set for draws that can discard.
 	USES_FLAT_SHADING = (1 << 6),
 };
 ENUM_CLASS_BITOPS(PipelineFlags);

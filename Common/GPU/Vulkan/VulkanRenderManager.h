@@ -528,7 +528,7 @@ public:
 		return queueRunner_.HasBackbuffers();
 	}
 
-	// Draws that can discard are shaded per sample with MSAA, unless this turns it off (Bugs::ADRENO_SAMPLE_SHADING_BROKEN).
+	// Turns off WANTS_SAMPLE_SHADING for every pipeline (Bugs::ADRENO_SAMPLE_SHADING_BROKEN).
 	void SetSampleShadingBroken(bool broken) {
 		sampleShadingBroken_ = broken;
 	}
