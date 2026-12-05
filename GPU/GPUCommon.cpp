@@ -525,6 +525,13 @@ bool GPUCommon::GetMatrix24(GEMatrixType type, u32_le *result, u32 cmdbits) {
 
 void GPUCommon::ResetMatrices() {
 	// This means we restored a context, so update the visible matrix data.
+	CopyMatricesToVisible();
+
+	// Assume all the matrices changed, so dirty things related to them.
+	gstate_c.Dirty(DIRTY_WORLDMATRIX | DIRTY_VIEWMATRIX | DIRTY_PROJMATRIX | DIRTY_TEXMATRIX | DIRTY_FRAGMENTSHADER_STATE);
+}
+
+void GPUCommon::CopyMatricesToVisible() {
 	for (size_t i = 0; i < ARRAY_SIZE(gstate.boneMatrix); ++i)
 		matrixVisible.bone[i] = toFloat24(gstate.boneMatrix[i]);
 	for (size_t i = 0; i < ARRAY_SIZE(gstate.worldMatrix); ++i)
@@ -535,9 +542,6 @@ void GPUCommon::ResetMatrices() {
 		matrixVisible.proj[i] = toFloat24(gstate.projMatrix[i]);
 	for (size_t i = 0; i < ARRAY_SIZE(gstate.tgenMatrix); ++i)
 		matrixVisible.tgen[i] = toFloat24(gstate.tgenMatrix[i]);
-
-	// Assume all the matrices changed, so dirty things related to them.
-	gstate_c.Dirty(DIRTY_WORLDMATRIX | DIRTY_VIEWMATRIX | DIRTY_PROJMATRIX | DIRTY_TEXMATRIX | DIRTY_FRAGMENTSHADER_STATE);
 }
 
 u32 GPUCommon::EnqueueList(u32 listpc, u32 stall, int subIntrBase, PSPPointer<PspGeListArgs> args, bool head, bool *runList) {
@@ -1988,7 +1992,7 @@ struct DisplayList_v2 {
 };
 
 void GPUCommon::DoState(PointerWrap &p) {
-	auto s = p.Section("GPUCommon", 1, 8);
+	auto s = p.Section("GPUCommon", 1, 9);
 	if (!s)
 		return;
 
@@ -2092,9 +2096,17 @@ void GPUCommon::DoState(PointerWrap &p) {
 		paceListStartTicks_ = 0;
 	}
 
+	// A renderer that doesn't track the visible matrices saves the ones it uses, so the software renderer
+	// gets the game's matrices from its state. Older states may have come from one with stale values: the
+	// context a utility dialog saved and restored then had zeros for them, and Phantasy Star Portable 2
+	// Infinity drew nothing after "Connecting".
+	if (p.mode != PointerWrap::MODE_READ && !TracksVisibleMatrices()) {
+		CopyMatricesToVisible();
+	}
 	if (s >= 5) {
 		Do(p, matrixVisible.all);
-	} else if (p.mode == PointerWrap::MODE_READ) {
+	}
+	if (s < 9 && p.mode == PointerWrap::MODE_READ) {
 		ResetMatrices();
 	}
 	if (s >= 6) {
@@ -2714,10 +2726,13 @@ bool GPUCommon::PerformWriteColorFromMemory(u32 dest, int size) {
 
 void GPUCommon::PerformWriteFormattedFromMemory(u32 addr, int size, int frameWidth, GEBufferFormat format, int rectWidth) {
 	NoteVideoRange(addr, (u32)size, (u32)(rectWidth * BufferFormatBytesPerPixel(format)));
+	bool rectWritten = false;
 	if (Memory::IsVRAMAddress(addr)) {
-		framebufferManager_->PerformWriteFormattedFromMemory(addr, size, frameWidth, format, rectWidth);
+		rectWritten = framebufferManager_->PerformWriteFormattedFromMemory(addr, size, frameWidth, format, rectWidth);
 	}
-	InvalidateCache(addr, size, GPU_INVALIDATE_SAFE);
+	// SAFE also uploads a whole framebuffer starting at addr from memory, which a written rectangle
+	// makes unnecessary. FORCE invalidates the textures the same way without it.
+	InvalidateCache(addr, size, rectWritten ? GPU_INVALIDATE_FORCE : GPU_INVALIDATE_SAFE);
 }
 
 void GPUCommon::PerformWriteRectFromMemory(u32 addr, int stride, int width, int height, GEBufferFormat format) {

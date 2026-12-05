@@ -46,7 +46,6 @@ public:
 	std::string_view GetTitle() const override;
 private:
 	std::vector<TouchButtonToggle> toggles_;
-	bool nextToggleAll_ = true;
 };
 
 class RightAnalogMappingScreen : public UISimpleBaseDialogScreen {

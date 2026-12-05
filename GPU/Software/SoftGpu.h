@@ -250,6 +250,7 @@ public:
 
 	bool GetMatrix24(GEMatrixType type, u32_le *result, u32 cmdbits) override;
 	void ResetMatrices() override;
+	bool TracksVisibleMatrices() const override { return true; }
 
 	void Execute_ImmVertexAlphaPrim(u32 op, u32 diff);
 

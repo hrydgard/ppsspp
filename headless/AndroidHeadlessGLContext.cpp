@@ -39,8 +39,8 @@ bool AndroidHeadlessGLContext::InitAPI(void *wnd, std::string *deviceName, std::
 		return false;
 	}
 
-	// ES 3 first, like the app. ES 2 only if the driver has nothing else.
-	for (int version = 3; version >= 2; version--) {
+	// ES 3 first, like the app. ES 2 only if the driver has nothing else, or when forced.
+	for (int version = forceGLES2_ ? 2 : 3; version >= 2; version--) {
 		const EGLint configAttribs[] = {
 			EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
 			EGL_RENDERABLE_TYPE, version == 3 ? EGL_OPENGL_ES3_BIT_KHR : EGL_OPENGL_ES2_BIT,
@@ -80,6 +80,7 @@ bool AndroidHeadlessGLContext::InitAPI(void *wnd, std::string *deviceName, std::
 		return false;
 	}
 
+	SetForceGLES2(forceGLES2_);
 	CheckGLExtensions();
 	SetGPUBackend(GPUBackend::OPENGL);
 	draw_ = Draw::T3DCreateGLContext(false);

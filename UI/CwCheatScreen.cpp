@@ -115,7 +115,7 @@ private:
 	std::vector<CheatDatabaseDownloadInfo> cheatDbs_;
 };
 
-CwCheatDownloadPopupScreen::CwCheatDownloadPopupScreen() : PopupScreen(T(I18NCat::DIALOG, "Back")) {
+CwCheatDownloadPopupScreen::CwCheatDownloadPopupScreen() : PopupScreen(T(I18NCat::CWCHEATS, "Download cheat database"), T(I18NCat::DIALOG, "Back")) {
 	cheatsRequest_ = g_DownloadManager.StartDownload(g_cheatDBListUrl, Path(), http::RequestFlags::KeepInMemory, nullptr, "cheatdblist");
 }
 
@@ -134,12 +134,19 @@ void CwCheatDownloadPopupScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	using namespace UI;
 	auto cw = GetI18NCategory(I18NCat::CWCHEATS);
 
+	// The list of databases is downloaded, so it can be longer than the screen.
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	PopupChoiceGroupList *content = scroll->Add(new PopupChoiceGroupList());
+	content->SetSpacing(12.0f);
+
 	if (File::Exists(GetGlobalCheatFilePath())) {
-		parent->Add(new NoticeView(NoticeLevel::WARN, cw->T("A cheat database already exists. Downloading a new one will overwrite it."), ""));
+		content->Add(new ChoiceGroup())->Add(new NoticeView(NoticeLevel::WARN, cw->T("A cheat database already exists. Downloading a new one will overwrite it."), ""));
 	}
 
+	ChoiceGroup *dbs = content->Add(new ChoiceGroup());
+
 	for (auto &db : cheatDbs_) {
-		parent->Add(new Choice(db.name + " - " + db.maintainer, ImageID("I_DOWNLOAD")))->OnClick.Add([this, url = db.url](UI::EventParams &) {
+		dbs->Add(new Choice(db.name + " - " + db.maintainer, ImageID("I_DOWNLOAD")))->OnClick.Add([this, url = db.url](UI::EventParams &) {
 			INFO_LOG(Log::CwCheats, "Chosen cheat database URL: %s", url.c_str());
 			chosenUrl_ = url;
 			TriggerFinish(DialogResult::DR_OK);
@@ -555,7 +562,10 @@ bool CwCheatScreen::ImportCheats(const Path &cheatFile, int *cheatsFound) {
 			title.push_back(line);
 		} else if (parseCheatEntry && ((line[0] == '_' && (line[1] == 'C' || line[1] == 'L' || line[1] == 'M')) || line[0] == '/' || line[0] == '#')) {
 			newList.push_back(line);
-			(*cheatsFound)++;
+			// Only the name lines count, the rest are a cheat's codes and comments.
+			if (line[0] == '_' && line[1] == 'C') {
+				(*cheatsFound)++;
+			}
 		}
 	}
 	fclose(in);

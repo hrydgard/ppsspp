@@ -290,6 +290,66 @@ BlockDevice *ConstructBlockDevice(FileLoader *fileLoader, std::string *errorStri
 	return device;
 }
 
+bool PartitionBlockDevice::ReadBlock(int blockNumber, u8 *outPtr, bool uncached) {
+	if (blockNumber < 0 || (u32)blockNumber >= numBlocks_) {
+		memset(outPtr, 0, GetBlockSize());
+		return false;
+	}
+	if (!parent_->ReadBlock((int)(startBlock_ + blockNumber), outPtr, uncached)) {
+		memset(outPtr, 0, GetBlockSize());
+		return false;
+	}
+	return true;
+}
+
+bool PartitionBlockDevice::ReadBlocks(u32 minBlock, int count, u8 *outPtr) {
+	if (count < 0 || minBlock > numBlocks_ || (u32)count > numBlocks_ - minBlock) {
+		return false;
+	}
+	return parent_->ReadBlocks(startBlock_ + minBlock, count, outPtr);
+}
+
+static bool ReadVolumeSize(BlockDevice *bd, u32 startBlock, u32 *volumeSize) {
+	const u32 minVolumeBlocks = 18;
+	const u32 totalBlocks = bd->GetNumBlocks();
+	if (startBlock >= totalBlocks || totalBlocks - startBlock < minVolumeBlocks) {
+		return false;
+	}
+	u8 sector[2048];
+	if (!bd->ReadBlock((int)(startBlock + 16), sector)) {
+		return false;
+	}
+	if (sector[0] != 1 || memcmp(sector + 1, "CD001", 5) != 0) {
+		return false;
+	}
+	const u32 size = ReadLE32(sector + 80);
+	if (size < minVolumeBlocks || size > totalBlocks - startBlock) {
+		return false;
+	}
+	*volumeSize = size;
+	return true;
+}
+
+bool FindMediaVolume(BlockDevice *bd, u32 *startBlock, u32 *numBlocks) {
+	// Get the size of first volume.
+	u32 firstSize;
+	if (!ReadVolumeSize(bd, 0, &firstSize)) {
+		return false;
+	}
+	// Check for media volume directly after first volume.
+	if (ReadVolumeSize(bd, firstSize, numBlocks)) {
+		*startBlock = firstSize;
+		return true;
+	}
+	// Check for a media volume at the fixed UMD-Video location.
+	const u32 umdVideoVolumeBlock = 0x5400;
+	if (firstSize < umdVideoVolumeBlock && ReadVolumeSize(bd, umdVideoVolumeBlock, numBlocks)) {
+		*startBlock = umdVideoVolumeBlock;
+		return true;
+	}
+	return false;
+}
+
 void BlockDevice::NotifyReadError(std::string_view reason) {
 	if (!reportedError_) {
 		auto err = GetI18NCategory(I18NCat::ERRORS);

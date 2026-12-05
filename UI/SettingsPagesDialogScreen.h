@@ -40,8 +40,12 @@ public:
 	// If helpTag is set, the bar links to the docs. build may be called at any time (also for search), so it
 	// shouldn't create views.
 	void AddSettingsTab(const char *tag, std::string_view title, ImageID imageId, I18NCat cat, std::function<void(SettingsPage *)> build, const char *helpTag = nullptr);
+	// In portrait, puts a gap after the last tab added on the page linking to the tabs.
+	void AddSettingsTabGap();
 	// When the views are created, opens the page that the root page of tab tabTag links to with the text key linkKey.
 	void OpenPage(const char *tabTag, const char *linkKey);
+	// When the views are created, opens tab tabTag on its root page.
+	void OpenTab(const char *tabTag);
 	void CreateViews() override;
 	void update() override;
 	bool key(const KeyInput &key) override;
@@ -73,6 +77,7 @@ private:
 		std::string helpTag;
 		ImageID icon;
 		std::vector<UI::View *> views;  // One per item of the page shown, filled in when the tab is created.
+		bool gapAfter = false;  // See AddSettingsTabGap.
 	};
 
 	// Builds the page at path, which lists the links to follow from the tab's root page. Cuts the path
@@ -82,6 +87,9 @@ private:
 	void CreateSettingsTabContents(int settingsTab, UI::LinearLayout *parent);
 	void RecreateTabContents(int settingsTab);
 	void BuildStackRootPage(SettingsPage *page);
+	// The item on that page linking to a tab, and the other way around (-1 if the item isn't a link).
+	int StackRootItemForTab(int settingsTab) const;
+	int TabForStackRootItem(int item) const;
 	void CreateNavBar(UI::ViewGroup *parent, int settingsTab, const std::vector<std::string> &titles, const std::string &helpTag);
 	void CreateSearchResults(UI::ViewGroup *parent);
 	bool SearchPage(UI::ViewGroup *parent, int settingsTab, const std::vector<int> &path, const SettingsPage &page, const std::string &title, int depth);
@@ -107,7 +115,7 @@ private:
 	std::string searchEditText_;  // For the text input popup.
 
 	// In portrait there's no tab holder. Instead, the settings tab stackRootTab_ (added after the others) links
-	// to the others, and is the only one shown. Its link to each tab has the tab's index.
+	// to the others, and is the only one shown. See StackRootItemForTab for which item links to which tab.
 	bool stacked_ = false;
 	bool viewsCreated_ = false;  // So we know when rotating.
 	bool pageChange_ = false;

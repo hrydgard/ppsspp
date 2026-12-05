@@ -66,8 +66,8 @@ private:
 
 class GameImageView : public UI::InertView {
 public:
-	GameImageView(const Path &gamePath, GameInfoFlags image, float scale, UI::LayoutParams *layoutParams = 0)
-		: InertView(layoutParams), image_(image), gamePath_(gamePath), scale_(scale) {
+	GameImageView(const Path &gamePath, GameInfoFlags image, UI::LayoutParams *layoutParams = 0)
+		: InertView(layoutParams), image_(image), gamePath_(gamePath) {
 	}
 
 	void GetContentDimensions(const UIContext &dc, float &w, float &h) const override;
@@ -79,7 +79,6 @@ private:
 
 	Path gamePath_;
 	GameInfoFlags image_;
-	float scale_ = 1.0f;
 };
 
 class GameInfoBGView : public UI::InertView {

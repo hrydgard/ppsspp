@@ -51,6 +51,13 @@ void RestartMacApp();
 bool DarwinIsPanelOpen();
 #endif
 
+#if PPSSPP_PLATFORM(IOS) && defined(__OBJC__)
+#import <Foundation/Foundation.h>
+// For a file another app handed us, like the Files app's "Open in PPSSPP". Starts access to it if it's
+// outside our sandbox, and keeps a bookmark so it can be opened again after a restart.
+void DarwinAddBookmark(NSURL *url);
+#endif
+
 #if PPSSPP_PLATFORM(MAC) && defined(__OBJC__)
 #import <AppKit/AppKit.h>
 // Shows the panel as a sheet on the key (or main) window, so that focus returns to it afterwards.

@@ -43,6 +43,7 @@
 
 #define _USE_MATH_DEFINES
 #include <math.h>
+#include <mutex>
 #include <string.h>
 
 #include "float_dsp.h"
@@ -104,8 +105,11 @@ static void ff_sine_window_init(float *window, int n) {
 
 void ff_atrac3p_init_imdct(FFTContext *mdct_ctx)
 {
-    ff_sine_window_init(av_sine_64, 64);
-    ff_sine_window_init(av_sine_128, 128);
+    static std::once_flag once;
+    std::call_once(once, [] {
+        ff_sine_window_init(av_sine_64, 64);
+        ff_sine_window_init(av_sine_128, 128);
+    });
 
     /* Initialize the MDCT transform. */
     ff_mdct_init(mdct_ctx, 8, 1, -1.0);
@@ -119,7 +123,7 @@ static DECLARE_ALIGNED(32, float, sine_table)[2048]; ///< wave table
 static DECLARE_ALIGNED(32, float, hann_window)[256]; ///< Hann windowing function
 static float amp_sf_tab[64];   ///< scalefactors for quantized amplitudes
 
-void ff_atrac3p_init_wave_synth(void)
+static void init_wave_synth(void)
 {
     int i;
 
@@ -134,6 +138,12 @@ void ff_atrac3p_init_wave_synth(void)
     /* generate amplitude scalefactors table */
     for (i = 0; i < 64; i++)
         amp_sf_tab[i] = exp2f((i - 3) / 4.0f);
+}
+
+void ff_atrac3p_init_wave_synth(void)
+{
+    static std::once_flag once;
+    std::call_once(once, init_wave_synth);
 }
 
 /**

@@ -73,6 +73,9 @@ enum class LagSyncMode {
 LagSyncMode __DisplayGetLagSyncMode();
 // How far emulation recently fell behind the wall clock while pacing, in seconds (a decaying peak).
 double __DisplayGetLagSyncBehindPeak();
+// Starts lag sync's clock over at its next sync. For when host time has passed without emulation
+// running (the end of a boot: GPU init, the shader cache), which isn't a stall to catch up on.
+void __DisplayRestartLagSyncClock();
 
 void Register_sceDisplay_driver();
 void __DisplayWaitForVblanks(const char* reason, int vblanks, bool callbacks = false);

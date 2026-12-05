@@ -36,8 +36,8 @@ class GameInfo;
 // Icon dimensions in the list, and its padding around the icon.
 static constexpr float LIST_ICON_W = 144.0f;
 static constexpr float LIST_ICON_H = 80.0f;
-static constexpr float LIST_PAD = 6.0f;
-static constexpr float LIST_LEFT_PAD = 11.0f;
+static constexpr float LIST_PAD = 9.0f;
+static constexpr float LIST_LEFT_PAD = 9.0f;
 static constexpr float LIST_INFO_SIZE = 64.0f;
 
 enum class GameButtonType {
@@ -260,7 +260,6 @@ private:
 
 	const GameBrowserViewMode viewMode_;
 	const Path gamePath_;
-	std::string title_;
 
 	// The ICON1.PMF video, played in place of the icon in the list, like the XMB does.
 	std::unique_ptr<PMFVideoTexture> video_;

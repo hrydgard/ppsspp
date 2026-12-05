@@ -192,6 +192,10 @@ public:
 
 	// Use dev-store.ppsspp.org for the Homebrew Store (--dev-store). Not saved.
 	bool bDevStore = false;
+	// Shown on the main and About screens instead of PPSSPP_GIT_VERSION (--version-override). Not saved.
+	std::string sVersionOverride;
+	// No Exit button on the main screen, like the iOS App Store build (--no-exit-button). Not saved.
+	bool bHideExitButton = false;
 
 	// Debugger
 	bool bAutoRun;  // start immediately

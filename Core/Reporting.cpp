@@ -62,6 +62,7 @@ extern "C" {
 #include "Core/HLE/sceKernelModule.h"
 #include "Core/HLE/scePower.h"
 #include "Core/HW/Display.h"
+#include "Core/Util/GameDB.h"
 #include "Core/Util/PSARUnpack.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/GPUState.h"
@@ -82,10 +83,19 @@ namespace Reporting
 	static bool serverWorking = true;
 	// The latest compatibility result from the server.
 	static std::vector<std::string> lastCompatResult;
+	// A compatibility report has been sent and not answered yet.
+	static std::atomic<bool> compatPending(false);
 
 	static std::string lastModuleName;
 	static int lastModuleVersion;
 	static uint32_t lastModuleCrc;
+
+	// The disc image's size, and how it compares with GameDB: worked out on the first report of a
+	// boot. Both empty without a disc image.
+	static std::mutex discInfoLock;
+	static bool discInfoValid = false;
+	static std::string discSize;
+	static std::string discDB;
 
 	enum class RequestType {
 		NONE,
@@ -100,6 +110,8 @@ namespace Reporting
 		int int1;
 		int int2;
 		int int3;
+		// Crash reports only: 1 if the user asked for it, 0 if automatic. -1 leaves the field out.
+		int crashManual = -1;
 		// Where to send it, if not the configured server.
 		std::string host;
 	};
@@ -378,6 +390,9 @@ namespace Reporting
 		lastModuleName.clear();
 		lastModuleVersion = 0;
 		lastModuleCrc = 0;
+
+		std::lock_guard<std::mutex> guard(discInfoLock);
+		discInfoValid = false;
 	}
 
 	void Shutdown() {
@@ -459,6 +474,45 @@ namespace Reporting
 		return cachedContainer;
 	}
 
+	// Tells an original disc from a modified one: a patched ISO keeps the game's ID but not its size,
+	// and some mods make up IDs that no disc has. disc_db is "match" when GameDB has an entry with the
+	// ID and this size, "size_mismatch" when it has the ID but not at this size, and "unknown_id"
+	// when it doesn't have the ID at all.
+	static void UpdateDiscInfo() {
+		std::lock_guard<std::mutex> guard(discInfoLock);
+		if (discInfoValid) {
+			return;
+		}
+		discInfoValid = true;
+		discSize.clear();
+		discDB.clear();
+
+		// ISO, CSO and CHD. Not a PSN PBP (PSP_ISO_NP), which GameDB doesn't list.
+		if (PSP_CoreParameter().fileType != IdentifiedFileType::PSP_ISO) {
+			return;
+		}
+		IFileSystem *fs = pspFileSystem.GetSystem("umd0:");
+		std::shared_ptr<BlockDevice> blockDevice = fs ? fs->GetBlockDevice() : nullptr;
+		if (!blockDevice || !blockDevice->IsDisc()) {
+			return;
+		}
+		const uint64_t size = blockDevice->GetUncompressedSize();
+		discSize = StringFromFormat("%llu", (unsigned long long)size);
+
+		std::vector<GameDBInfo> infos;
+		if (!g_gameDB.GetGameInfos(StripTrailingNull(g_paramSFO.GetDiscID()), &infos)) {
+			discDB = "unknown_id";
+			return;
+		}
+		discDB = "size_mismatch";
+		for (const GameDBInfo &info : infos) {
+			if (info.size == size) {
+				discDB = "match";
+				break;
+			}
+		}
+	}
+
 	void AddGameInfo(UrlEncoder &postdata)
 	{
 		postdata.Add("game", CurrentGameID());
@@ -469,6 +523,11 @@ namespace Reporting
 		postdata.Add("module_name", lastModuleName);
 		postdata.Add("module_ver", lastModuleVersion);
 		postdata.Add("module_crc", lastModuleCrc);
+
+		UpdateDiscInfo();
+		std::lock_guard<std::mutex> guard(discInfoLock);
+		postdata.Add("disc_size", discSize);
+		postdata.Add("disc_db", discDB);
 	}
 
 	void AddSystemInfo(UrlEncoder &postdata)
@@ -556,6 +615,9 @@ namespace Reporting
 			// TODO: Add CRC?
 			postdata.Add("message", payload.string1);
 			postdata.Add("value", payload.string2);
+			if (payload.crashManual >= 0) {
+				postdata.Add("crash_manual", payload.crashManual ? "1" : "0");
+			}
 			// We tend to get corrupted data, this acts as a very primitive verification check.
 			postdata.Add("verify", payload.string1 + payload.string2);
 
@@ -578,7 +640,11 @@ namespace Reporting
 
 			postdata.Finish();
 			serverWorking = true;
+			// Until the answer is in, there's nothing to say about this report (or its suggestions).
+			lastCompatResult.clear();
+			compatPending = !host.empty();
 			SendReportRequest(host, "/report/compat", postdata.ToString(), postdata.GetMimeType(), [=](http::Request &req) {
+				compatPending = false;
 				if (req.Failed()) {
 					serverWorking = false;
 					return;
@@ -653,6 +719,8 @@ namespace Reporting
 	}
 
 	ReportStatus GetStatus() {
+		if (compatPending)
+			return ReportStatus::BUSY;
 		if (!serverWorking)
 			return ReportStatus::FAILING;
 		return ReportStatus::WORKING;
@@ -702,8 +770,10 @@ namespace Reporting
 	}
 
 	bool CrashReportsOff() {
-		// The VSH crashes too often for its reports to be worth having.
-		return __KernelIsRunningVSH();
+		// The VSH crashes too often for its reports to be worth having. Homebrew it launches (such as
+		// ARK's menu) still has the VSH's ID, though not g_runningVSH: LoadExec clears that, but not
+		// PARAM.SFO.
+		return __KernelIsRunningVSH() || StripTrailingNull(g_paramSFO.GetDiscID()) == VSH_DISC_ID;
 	}
 
 	// Crashes reported this run, by game ID and formatted crash. Resuming, resetting or loading a
@@ -786,6 +856,7 @@ namespace Reporting
 		payload.type = RequestType::MESSAGE;
 		payload.string1 = message;
 		payload.string2 = value;
+		payload.crashManual = userRequested ? 1 : 0;
 		if (userRequested) {
 			payload.host = DEFAULT_HOST;
 		}

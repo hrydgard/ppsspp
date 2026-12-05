@@ -275,6 +275,13 @@ std::string System_GetProperty(SystemProperty prop) {
 		}
 		case SYSPROP_DEVICE_MODEL:
 			return [UIDevice currentDevice].model.UTF8String;
+#if PPSSPP_PLATFORM(IOS_APP_STORE)
+		case SYSPROP_IAP_GOLD_PRICE:
+		{
+			NSString *price = [[IAPManager sharedIAPManager] goldPrice];
+			return price ? price.UTF8String : "";
+		}
+#endif
 		default:
 			return "";
 	}
@@ -564,6 +571,11 @@ bool System_MakeRequest(SystemRequestType type, int requestId, const std::string
 		}
 		NSString *filename = [NSString stringWithUTF8String:param2.c_str()];
 		dispatch_async(dispatch_get_main_queue(), ^{
+			if (!sharedViewController) {
+				// Restarting.
+				g_requestManager.PostSystemFailure(requestId);
+				return;
+			}
 			[sharedViewController pickPhoto:filename requestId:requestId];
 		});
 		return true;

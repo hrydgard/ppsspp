@@ -255,33 +255,19 @@ void DevMenuScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	auto dev = GetI18NCategory(I18NCat::DEVELOPER);
 	auto sy = GetI18NCategory(I18NCat::SYSTEM);
 
-	ScrollView *scroll = new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f));
-	LinearLayout *items = new LinearLayout(ORIENT_VERTICAL);
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	PopupChoiceGroupList *groups = scroll->Add(new PopupChoiceGroupList());
+	groups->SetSpacing(12.0f);
 
-	items->SetSpacing(0.0f);
+	// Debuggers and the developer settings.
+	ChoiceGroup *debugGroup = groups->Add(new ChoiceGroup());
 
-	items->Add(new Choice(dev->T("Log View")))->OnClick.Add([this](UI::EventParams & e) {
-		UpdateUIState(UISTATE_PAUSEMENU);
-		screenManager()->push(new LogViewScreen());
-	});
-
-	items->Add(new Choice(dev->T("Logging Channels")))->OnClick.Add([this](UI::EventParams & e) {
-		UpdateUIState(UISTATE_PAUSEMENU);
-		screenManager()->push(new LogConfigScreen());
-	});
-
-	if (PSP_CoreParameter().fileType != IdentifiedFileType::PPSSPP_GE_DUMP) {
-		items->Add(new Choice(dev->T("Create frame dump")))->OnClick.Add([](UI::EventParams &e) {
-			SaveFrameDump();
-		});
-	}
-
-	items->Add(new Choice(dev->T("Debugger"), ImageID("I_DEBUGGER")))->OnClick.Add([](UI::EventParams &e) {
+	debugGroup->Add(new Choice(dev->T("Debugger"), ImageID("I_DEBUGGER")))->OnClick.Add([](UI::EventParams &e) {
 		g_Config.bShowImDebugger = !g_Config.bShowImDebugger;
 	});
 
 	if (WebServerRunning(WebServerFlags::DEBUGGER)) {
-		items->Add(new Choice(dev->T("Remote debugger"), ImageID("I_NETWORK")))->OnClick.Add([](UI::EventParams &e) {
+		debugGroup->Add(new Choice(dev->T("Remote debugger"), ImageID("I_NETWORK")))->OnClick.Add([](UI::EventParams &e) {
 			int port = g_Config.iRemoteISOPort;  // Also used for serving a local remote debugger.
 			if (g_Config.bRemoteDebuggerLocal) {
 				// TODO: Need to modify this URL to add /cpu when we upgrade to the latest version of the web debugger.
@@ -294,27 +280,66 @@ void DevMenuScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		});
 	}
 
-	items->Add(new Choice(sy->T("Developer Tools")))->OnClick.Add([this](UI::EventParams &e) {
+	debugGroup->Add(new Choice(sy->T("Developer Tools")))->OnClick.Add([this](UI::EventParams &e) {
 		UpdateUIState(UISTATE_PAUSEMENU);
 		GameSettingsScreen *settings = new GameSettingsScreen(gamePath_);
 		settings->OpenDeveloperTools();
 		screenManager()->push(settings);
 	});
 
-	// Debug overlay
-	AddOverlayList(items, screenManager());
+	// Graphics.
+	ChoiceGroup *graphicsGroup = groups->Add(new ChoiceGroup());
 
-	items->Add(new Choice(dev->T("Jit Compare")))->OnClick.Add([this](UI::EventParams &e) {
-		UpdateUIState(UISTATE_PAUSEMENU);
-		screenManager()->push(new JitCompareScreen());
-	});
-	items->Add(new Choice(dev->T("Shader Viewer")))->OnClick.Add([this](UI::EventParams &e) {
+	if (PSP_CoreParameter().fileType != IdentifiedFileType::PPSSPP_GE_DUMP) {
+		graphicsGroup->Add(new Choice(dev->T("Create frame dump")))->OnClick.Add([](UI::EventParams &e) {
+			SaveFrameDump();
+		});
+	}
+
+	// Debug overlay
+	AddOverlayList(graphicsGroup, screenManager());
+
+	graphicsGroup->Add(new Choice(dev->T("Shader Viewer")))->OnClick.Add([this](UI::EventParams &e) {
 		UpdateUIState(UISTATE_PAUSEMENU);
 		if (gpu)  // Avoid crashing if chosen while the game is being loaded.
 			screenManager()->push(new ShaderListScreen());
 	});
 
-	items->Add(new Choice(dev->T("Toggle Freeze")))->OnClick.Add([](UI::EventParams &e) {
+	// Logging.
+	ChoiceGroup *logGroup = groups->Add(new ChoiceGroup());
+
+	logGroup->Add(new Choice(dev->T("Log View")))->OnClick.Add([this](UI::EventParams & e) {
+		UpdateUIState(UISTATE_PAUSEMENU);
+		screenManager()->push(new LogViewScreen());
+	});
+
+	logGroup->Add(new Choice(dev->T("Logging Channels")))->OnClick.Add([this](UI::EventParams & e) {
+		UpdateUIState(UISTATE_PAUSEMENU);
+		screenManager()->push(new LogConfigScreen());
+	});
+
+	logGroup->Add(new Choice(dev->T("Reset limited logging")))->OnClick.Add([](UI::EventParams &e) {
+		Reporting::ResetCounts();
+	});
+
+	// This one is not very useful these days, and only really on desktop. Hide it on other platforms.
+	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_DESKTOP) {
+		logGroup->Add(new Choice(dev->T("Dump next frame to log")))->OnClick.Add([](UI::EventParams &e) {
+			if (gpu) {
+				gpu->DumpNextFrame();
+			}
+		});
+	}
+
+	// The CPU and the emulated system.
+	ChoiceGroup *systemGroup = groups->Add(new ChoiceGroup());
+
+	systemGroup->Add(new Choice(dev->T("Jit Compare")))->OnClick.Add([this](UI::EventParams &e) {
+		UpdateUIState(UISTATE_PAUSEMENU);
+		screenManager()->push(new JitCompareScreen());
+	});
+
+	systemGroup->Add(new Choice(dev->T("Toggle Freeze")))->OnClick.Add([](UI::EventParams &e) {
 		// Freezing restores a savestate every frame, so it's not allowed in hardcore mode.
 		if (Achievements::WarnUserIfHardcoreModeActive(false)) {
 			return;
@@ -326,22 +351,11 @@ void DevMenuScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		}
 	});
 
-	items->Add(new Choice(dev->T("Reset limited logging")))->OnClick.Add([](UI::EventParams &e) {
-		Reporting::ResetCounts();
-	});
-
-	items->Add(new Choice(dev->T("GPI/GPO switches/LEDs")))->OnClick.Add([this, dev](UI::EventParams &e) {
+	systemGroup->Add(new Choice(dev->T("GPI/GPO switches/LEDs")))->OnClick.Add([this, dev](UI::EventParams &e) {
 		screenManager()->push(new GPIGPOScreen(dev->T("GPI/GPO switches/LEDs")));
 	});
 
-	// This one is not very useful these days, and only really on desktop. Hide it on other platforms.
-	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_DESKTOP) {
-		items->Add(new Choice(dev->T("Dump next frame to log")))->OnClick.Add([](UI::EventParams &e) {
-			gpu->DumpNextFrame();
-		});
-	}
-
-	items->Add(new Choice(dev->T("Compatibility flags")))->OnClick.Add([this](UI::EventParams &e) {
+	systemGroup->Add(new Choice(dev->T("Compatibility flags")))->OnClick.Add([this](UI::EventParams &e) {
 		auto dev = GetI18NCategory(I18NCat::DEVELOPER);
 		auto di = GetI18NCategory(I18NCat::DIALOG);
 		std::string activeFlags = PSP_CoreParameter().compat.GetActiveFlagsString();
@@ -363,9 +377,6 @@ void DevMenuScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		screenManager()->push(new MessagePopupScreen(dev->T("Compatibility flags"), compatText, di->T("OK"), ""));
 	});
 
-	scroll->Add(items);
-	parent->Add(scroll);
-
 	g_logManager.EnableOutput(LogOutput::RingBuffer);
 }
 
@@ -379,10 +390,12 @@ void DevMenuScreen::dialogFinished(const Screen *dialog, DialogResult result) {
 void GPIGPOScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	using namespace UI;
 	auto dev = GetI18NCategory(I18NCat::DEVELOPER);
-	parent->Add(new CheckBox(&g_Config.bShowGPOLEDs, dev->T("Show GPO LEDs")));
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	ChoiceGroup *content = scroll->Add(new ChoiceGroup());
+	content->Add(new CheckBox(&g_Config.bShowGPOLEDs, dev->T("Show GPO LEDs")));
 	for (int i = 0; i < 8; i++) {
 		std::string name = ApplySafeSubstitutions(dev->T("GPI switch %1"), i);
-		parent->Add(new BitCheckBox(&g_GPIBits, 1 << i, name));
+		content->Add(new BitCheckBox(&g_GPIBits, 1 << i, name));
 	}
 }
 
@@ -644,6 +657,10 @@ const bool IsSameExceptForVertexFormat(const VulkanPipelineKey &a, const VulkanP
 void ShaderListScreen::AddPipelineAnalysis(UI::LinearLayout *tabContent) {
 #if !PPSSPP_PLATFORM(UWP)
 	GPU_Vulkan *vgpu = dynamic_cast<GPU_Vulkan *>(gpu);
+	// The software renderer can run on the Vulkan backend too.
+	if (!vgpu) {
+		return;
+	}
 	const PipelineManagerVulkan *pipelineManager = vgpu->GetPipelineManager();
 	// Collect all pipeline keys in a vector.
 	std::vector<VulkanPipelineKey> keys;
@@ -785,7 +802,9 @@ void FrameDumpTestScreen::update() {
 		listing_ = g_DownloadManager.StartDownload(framedumpsBaseUrl, Path(), http::RequestFlags::ProgressBar | http::RequestFlags::ProgressBarDelayed, acceptMime);
 	}
 
-	if (listing_ && listing_->Done() && files_.empty()) {
+	// Once: an empty or failed listing would otherwise come back here every frame.
+	if (listing_ && listing_->Done() && !listingHandled_) {
+		listingHandled_ = true;
 		if (listing_->ResultCode() == 200) {
 			std::string listingHtml;
 			listing_->buffer().TakeAll(&listingHtml);
@@ -1021,6 +1040,10 @@ void TouchTestScreen::OnImmersiveModeChange(UI::EventParams &e) {
 }
 
 void TouchTestScreen::OnRenderingBackend(UI::EventParams &e) {
+	// Picking the one that's running comes here too.
+	if (g_Config.iGPUBackend == (int)GetGPUBackend()) {
+		return;
+	}
 	g_Config.Save("GameSettingsScreen::RenderingBackend");
 	System_RestartApp("--start-screen=touchscreentest");
 }

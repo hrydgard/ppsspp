@@ -471,13 +471,13 @@ static void ProcessHeldKeys(ViewGroup *root) {
 }
 
 DialogResult UpdateViewHierarchy(ViewGroup *root, bool canEnableFocusMovement) {
-	ProcessHeldKeys(root);
 	frameCount++;
 
 	if (!root) {
 		ERROR_LOG(Log::UI, "Tried to update a view hierarchy from a zero pointer root");
 		return DR_NONE;
 	}
+	ProcessHeldKeys(root);
 
 	std::vector<FocusMove> moves;
 	{

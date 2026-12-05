@@ -150,6 +150,7 @@ enum SystemProperty {
 	SYSPROP_GPUDRIVER_VERSION,
 	SYSPROP_BUILD_VERSION,
 	SYSPROP_COMPUTER_NAME,
+	SYSPROP_IAP_GOLD_PRICE,  // Localized, like "4,99 €". Empty if unknown.
 
 	// Separate SD cards or similar.
 	// Need hacky solutions to get at this.

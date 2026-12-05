@@ -753,10 +753,12 @@ void MetaFileSystem::DoStatePositionalMounts(PointerWrap &p) {
 	// sections for mounts that didn't exist yet, and we have to leave out exactly those to stay
 	// lined up. We only know how many are missing (n), not which, hence the list below.
 	//
-	// Mounts added before version 2, newest first: a state missing k mounts is missing the k most
-	// recently added ones. Mounts added since don't go here (version 2 states name their mounts),
-	// but old states still rely on the existing mounts keeping their relative order.
-	static const char * const mountsAddedOverTime[] = { "flash1:", "pfat0:" };
+	// Mounts added over time, newest first: a state missing k mounts is missing the k most recently
+	// added ones. A mount added since version 2 goes at the front too. Version 2 states name their
+	// mounts, but no version 1 state has it, and without an entry here it reads the section of the
+	// mount after it (msoem0: took flash0:'s, and the open files on flash0: were lost).
+	// Old states also rely on the existing mounts keeping their relative order.
+	static const char * const mountsAddedOverTime[] = { "msoem0:", "flash1:", "pfat0:" };
 
 	const size_t missing = n < (u32)fileSystems.size() ? fileSystems.size() - n : 0;
 	if (n > (u32)fileSystems.size() || missing > ARRAY_SIZE(mountsAddedOverTime)) {

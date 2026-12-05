@@ -16,6 +16,8 @@
 
 bool InitController(GCController *controller);
 void ShutdownController(GCController *controller);
+// Lifts every gamepad button and centers the axes. Releases that happen while we're inactive never reach us.
+void ReleaseControllerInputs();
 
 // Returns false unless the controller is a Siri Remote (a micro gamepad profile, no extended one and no B button).
 bool InitSiriRemote(GCController *controller);

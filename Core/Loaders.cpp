@@ -485,6 +485,10 @@ bool UmdHasBootableGame(FileLoader *fileLoader) {
 	if (!bd) {
 		return false;
 	}
+	return UmdHasBootableGame(bd);
+}
+
+bool UmdHasBootableGame(std::shared_ptr<BlockDevice> bd) {
 	SequentialHandleAllocator handles;
 	ISOFileSystem umd(&handles, bd);
 	for (const char *path : { "/PSP_GAME/SYSDIR/EBOOT.BIN", "/PSP_GAME/SYSDIR/BOOT.BIN" }) {

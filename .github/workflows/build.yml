@@ -119,7 +119,7 @@ jobs:
         Compress-Archive -Path "ppsspp/*" -Update -DestinationPath "releases/PPSSPP-${{ github.ref_name }}-Windows-${{ matrix.platform }}.zip"
 
     - name: Upload release
-      uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+      uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
       if: github.ref_type == 'tag'
       with:
         files: releases/*.zip
@@ -174,7 +174,7 @@ jobs:
     # PATH and has no make. path-type: inherit keeps the Windows PATH, which the Makefile needs for
     # reg.exe (Windows SDK lookup) and git.
     - name: Setup MSYS2
-      uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+      uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
       with:
         msystem: ${{ matrix.msystem }}
         path-type: inherit
@@ -420,7 +420,7 @@ jobs:
         echo "#define PPSSPP_GIT_VERSION_NO_UPDATE 1" >> git-version.cpp
 
     - name: Setup ccache
-      uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+      uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
       # Disable ccache on macos for now, it's become buggy for some reason.
       if: matrix.id != 'macos'
       with:
@@ -534,7 +534,7 @@ jobs:
       run: mv PPSSPPSDL.zip PPSSPPSDL-macOS-${GITHUB_REF_NAME}.zip
 
     - name: Upload macOS & iOS release
-      uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+      uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
       if: github.ref_type == 'tag' && (matrix.id == 'macos' || matrix.id == 'ios')
       with:
         files: |
@@ -623,7 +623,7 @@ jobs:
         .github/checkout-submodules.sh
 
     - name: Setup ccache
-      uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+      uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
       with:
         key: alpine
         # See the other ccache setup.
@@ -655,7 +655,7 @@ jobs:
         chown -R $(id -u):$(id -g) $PWD
 
     - name: Setup ccache
-      uses: hendrikmuhs/ccache-action@d62db5f07c26379fc4b4e0916f098a92573c3b03 # v1.2.23
+      uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
       with:
         key: libretro-switch
 
@@ -670,3 +670,89 @@ jobs:
       with:
         name: ppsspp-libretro-switch
         path: libretro/ppsspp_libretro_libnx.a
+
+  build_libretro_switch2:
+    runs-on: ubuntu-latest
+    container:
+      image: reallibretroretroarch/libretro-build-libounce-devkitpro
+      options: --user root
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+
+    - name: Fix git detected dubious ownership in repository
+      run: |
+        chown -R $(id -u):$(id -g) $PWD
+
+    - name: Build
+      shell: bash
+      run: |
+        export OUNCE_SHARED=1
+        source $DEVKITPRO/switch2vars.sh
+        cd libretro
+        make platform=libounce -j$(nproc)
+
+    - name: Package build
+      if: success()
+      uses: actions/upload-artifact@v7
+      with:
+        name: ppsspp-libretro-switch2
+        path: libretro/ppsspp_libretro_libounce.nro
+
+  build_switch_standalone:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkita64
+    env:
+      # p-sam's SDL3 Switch port (branch switch-sdl-3.4.12-audout). See docs/switch.md.
+      SWITCH_SDL_REPO: https://github.com/p-sam/SDL
+      SWITCH_SDL_SHA: 656b5a746340a038803db61eb07d3ea40fba049f
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+
+    - name: Fix git detected dubious ownership in repository
+      run: |
+        chown -R $(id -u):$(id -g) $PWD
+        git config --global --add safe.directory $PWD
+
+    - name: Cache SDL3
+      id: cache-sdl
+      uses: actions/cache@v6.1.0
+      with:
+        path: switch-sdl-prefix
+        key: switch-sdl3-${{ env.SWITCH_SDL_SHA }}
+
+    - name: Build SDL3
+      if: steps.cache-sdl.outputs.cache-hit != 'true'
+      run: |
+        git init switch-sdl
+        cd switch-sdl
+        git fetch --depth 1 $SWITCH_SDL_REPO $SWITCH_SDL_SHA
+        git checkout FETCH_HEAD
+        cmake -B build -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$GITHUB_WORKSPACE/switch-sdl-prefix \
+          -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+        cmake --build build -j$(nproc)
+        cmake --install build
+
+    - name: Setup ccache
+      uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
+      with:
+        key: switch-standalone
+
+    - name: Build
+      run: |
+        cmake -B build-switch -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$GITHUB_WORKSPACE/switch-sdl-prefix -DUSE_LIBNX=ON \
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        cmake --build build-switch -j$(nproc) --target PPSSPPSDL_nro
+
+    - name: Package build
+      if: success()
+      uses: actions/upload-artifact@v7
+      with:
+        name: ppsspp-switch
+        path: build-switch/PPSSPPSDL.nro

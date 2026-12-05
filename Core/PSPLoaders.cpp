@@ -118,6 +118,29 @@ void DumpBlockDeviceAsync(std::shared_ptr<BlockDevice> bd, Path destPath, std::s
 	}
 }
 
+static bool HasUmdPlaylist(const std::shared_ptr<BlockDevice> &bd) {
+	SequentialHandleAllocator handles;
+	ISOFileSystem iso(&handles, bd);
+	return iso.GetFileInfo("/UMD_VIDEO/PLAYLIST.UMD").exists || iso.GetFileInfo("/UMD_AUDIO/PLAYLIST.UMD").exists;
+}
+
+// Detect and choose the correct media volume for multi-volume disc images
+static std::shared_ptr<BlockDevice> ChooseMediaVolume(FileLoader *fileLoader, const std::shared_ptr<BlockDevice> &bd) {
+	u32 secondStart, secondBlocks;
+	// Use the 1st volume if there's no 2nd one (the cheaper check, and the usual case), or if it
+	// already has the UMD-Video playlist.
+	if (!FindMediaVolume(bd.get(), &secondStart, &secondBlocks) || HasUmdPlaylist(bd)) {
+		return bd;
+	}
+	auto second = std::make_shared<PartitionBlockDevice>(fileLoader, bd, secondStart, secondBlocks);
+	// Validate that found 2nd volume has valid UMD-Video content
+	if (!HasUmdPlaylist(second)) {
+		return bd;
+	}
+	INFO_LOG(Log::Loader, "Using the media volume at block %u of %s", secondStart, fileLoader->GetPath().c_str());
+	return second;
+}
+
 bool MountGameISO(FileLoader *fileLoader, std::string *errorString) {
 	std::shared_ptr<IFileSystem> fileSystem;
 	std::shared_ptr<IFileSystem> blockSystem;
@@ -130,6 +153,11 @@ bool MountGameISO(FileLoader *fileLoader, std::string *errorString) {
 		if (!bd) {
 			// Can only fail if the ISO is bad.
 			return false;
+		}
+
+		// If launching via XMB and the disc has no bootable game, mount the media volume instead.
+		if (PSP_CoreParameter().fileToStart.GetFilename() == "vshmain.prx" && !UmdHasBootableGame(bd)) {
+			bd = ChooseMediaVolume(fileLoader, bd);
 		}
 
 		auto iso = std::make_shared<ISOFileSystem>(&pspFileSystem, bd);
@@ -557,6 +585,11 @@ bool Load_PSP_ELF_PBP(FileLoader *fileLoader, std::string_view discId, bool load
 	if (PSP_CoreParameter().mountIsoLoader != nullptr) {
 		std::shared_ptr<BlockDevice> bd(ConstructBlockDevice(PSP_CoreParameter().mountIsoLoader, error_string));
 		if (bd) {
+			// If launching via XMB, mount the media volume if the disc has one.
+			if (fileLoader->GetPath().GetFilename() == "vshmain.prx") {
+				bd = ChooseMediaVolume(PSP_CoreParameter().mountIsoLoader, bd);
+			}
+
 			auto umd2 = std::make_shared<ISOFileSystem>(&pspFileSystem, bd);
 			auto blockSystem = std::make_shared<ISOBlockSystem>(umd2);
 

@@ -311,6 +311,7 @@ public:
 		VkPhysicalDevicePushDescriptorPropertiesKHR pushDescriptorProperties;
 		VkPhysicalDeviceExternalMemoryHostPropertiesEXT externalMemoryHostProperties;
 		VkPhysicalDeviceDepthStencilResolveProperties depthStencilResolve;
+		VkDriverId driverID;  // 0 when the device is below Vulkan 1.2.
 	};
 
 	struct AllPhysicalDeviceFeatures {

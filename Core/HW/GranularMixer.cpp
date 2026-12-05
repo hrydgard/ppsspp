@@ -80,8 +80,10 @@ void GranularMixer::Mix(s16 *samples, u32 num_samples, int outSampleRate, float 
 	if (!samples)
 		return;
 	memset(samples, 0, num_samples * 2 * sizeof(s16));
-	// The estimate is 0 until a second has gone by.
-	frameTimeEstimate_ = 1.0f / std::max(fpsEstimate, 1.0f);
+	// The estimate is 0 until a second has gone by. Assume 30 fps until then: taking it as 1 fps made
+	// room for a second-long burst, so the cap was the largest queue there is, and filling a gap at the
+	// first underrun after boot rewound the playhead by half of it.
+	frameTimeEstimate_ = 1.0f / (fpsEstimate > 0.0f ? std::max(fpsEstimate, 1.0f) : 30.0f);
 	outSampleRate_ = outSampleRate;
 
 	smoothedReadSize_ = smoothedReadSize_ == 0 ? num_samples : (smoothedReadSize_ * 0.95f + num_samples * 0.05f);
@@ -115,6 +117,9 @@ void GranularMixer::Mix(s16 *samples, u32 num_samples, int outSampleRate, float 
 	// audio arrives every millisecond or two instead, so there's no frame burst to make room for,
 	// only for how far emulation has recently fallen behind (the target includes that too), up to
 	// a frame, which is what bursting makes room for. Nothing drains an overfull queue but an overrun.
+	// Without lag sync, half the cap (what an overrun leaves) also has to last until the next frame's
+	// burst comes in and one more read is served, or the cut is followed by an underrun. That happened
+	// whenever the cap dropped (the FPS estimate coming in, or going up), and over and over with long reads.
 	// One more granule on top, for the two half-overlapping granules being played.
 	const int targetSamples = StereoResampler::TargetBufferSize();
 	const bool pacing = __DisplayGetLagSyncMode() == LagSyncMode::PACING;
@@ -122,7 +127,8 @@ void GranularMixer::Mix(s16 *samples, u32 num_samples, int outSampleRate, float 
 	const int frameSamples = pacing ? 0 : burstSamples;
 	const int behindSamples = pacing ? std::min((int)(__DisplayGetLagSyncBehindPeak() * inSampleRate), burstSamples) : 0;
 	const int readSamples = (int)(smoothedReadSize_ * inSampleRate / out_sample_rate);
-	const u32 buffer_size_samples = std::max({ targetSamples, frameSamples + targetSamples / 2, readSamples * 2 + behindSamples }) + GRANULE_SIZE;
+	const int afterCutSamples = pacing ? 0 : 2 * (frameSamples + readSamples) + GRANULE_SIZE;
+	const u32 buffer_size_samples = std::max({ targetSamples, frameSamples + targetSamples / 2, readSamples * 2 + behindSamples, afterCutSamples }) + GRANULE_SIZE;
 	queuedSamplesTarget_ = buffer_size_samples;
 
 	// Limit the possible queue sizes to any number between 4 and 64.

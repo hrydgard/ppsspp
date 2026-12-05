@@ -222,8 +222,8 @@ void GameImageView::Draw(UIContext &dc) {
 
 	Draw::Texture *texture = tex->texture;
 
-	float textureWidth_ = texture->Width() * scale_;
-	float textureHeight_ = texture->Height() * scale_;
+	float textureWidth_ = texture->Width();
+	float textureHeight_ = texture->Height();
 
 	// Fade icon with the backgrounds.
 	double loadTime = info->icon.timeLoaded;

@@ -222,6 +222,26 @@ else ifeq ($(platform), libnx)
    HAVE_NEON = 1
    TARGET_ARCH = arm64
 
+# Nintendo Switch 2 (libounce): a dynamic core, a shared object turned into an NRO by elf2nro
+else ifeq ($(platform), libounce)
+   .DEFAULT_GOAL := all
+   include $(DEVKITPRO)/libounce/switch2_rules
+   CC := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-gcc
+   CXX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-g++
+   AS := $(CC)
+   TARGET := $(TARGET_NAME)_libretro_$(platform).nro
+   fpic := $(SWITCH2_SHARED_ARCH)
+   PLATCFLAGS = $(CPPFLAGS) -I$(LIBNX)/include -D_GNU_SOURCE -D__SWITCH__=1 -D__SWITCH2__ -DNO_MMAP -DMASKED_PSP_MEMORY -DMOBILE_DEVICE -DHAVE_LIBNX -DEGL
+   PLATCFLAGS += -D__unix -DENET_IPV4_ONLY
+   # switch2vars.sh with OUNCE_SHARED=1 (the buildbot) has the specs in LDFLAGS already; given
+   # twice, the linker script is an error
+   LDFLAGS := $(if $(findstring switch_shared.specs,$(LDFLAGS)),$(LDFLAGS),$(LDFLAGS) -specs=$(SWITCH2_SHARED_SPECS)) \
+      $(SWITCH2_SHARED_LIBPATHS) -shared -Wl,-soname,$(TARGET) -Wl,--version-script=link.T -Wl,-Bsymbolic
+   GL_LIB := $(LIBS)
+   WITH_DYNAREC = 1
+   HAVE_NEON = 1
+   TARGET_ARCH = arm64
+
 # Android
 else ifneq (,$(findstring android,$(platform)))
 	fpic = -fPIC
@@ -420,7 +440,7 @@ COREFLAGS += -D__LIBRETRO__ -DPPSSPP
 
 # The Switch builds neither miniupnp nor glew (see Makefile.common), so the
 # defines that go with them would only promise something that is not there.
-ifneq ($(platform), libnx)
+ifeq (,$(filter libnx libounce,$(platform)))
 	COREFLAGS += -DWITH_UPNP -DGLEW_STATIC -DGLEW_NO_GLU -DMINIUPNP_STATICLIB
 endif
 
@@ -428,7 +448,7 @@ endif
 # sources in ext/ffmpeg have not been built or tested for it yet, and the
 # portlibs one is far newer than the media code here expects -
 # avcodec_find_decoder returns const AVCodec* there, for one.
-ifeq (,$(filter emscripten libnx,$(platform)))
+ifeq (,$(filter emscripten libnx libounce,$(platform)))
 	COREFLAGS += -DUSE_FFMPEG
 	BUILD_FFMPEG := 1
 endif
@@ -543,6 +563,9 @@ $(FFMPEGDIR)/libffmpeg.a: $(FFMPEG_OBJECTS)
 $(TARGET): $(OBJECTS) $(FFMPEG_LIB)
 ifeq ($(STATIC_LINKING), 1)
 	$(AR) rcs $(TARGET) $(OBJECTS)
+else ifeq ($(platform), libounce)
+	$(LD) $(LINKOUT)$(@:.nro=.elf) $(OBJECTS) $(FFMPEG_LIB) $(LDFLAGS) $(GL_LIB)
+	$(DEVKITPRO)/tools/bin/elf2nro $(@:.nro=.elf) $@
 else
 	$(LD) $(LINKOUT)$@ $(OBJECTS) $(FFMPEG_LIB) $(LDFLAGS) $(GL_LIB)
 endif

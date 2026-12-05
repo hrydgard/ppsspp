@@ -32,6 +32,7 @@
 #include "Common/System/System.h"
 #include "Common/UI/PopupScreens.h"
 #include "Common/UI/ScreenManager.h"
+#include "Common/UI/ScrollView.h"
 #include "Common/UI/View.h"
 #include "Common/UI/ViewGroup.h"
 #include "Core/Config.h"
@@ -104,6 +105,10 @@ void GameSettingsScreen::OpenDeveloperTools() {
 	OpenPage("GameSettingsTools", "Developer Tools");
 }
 
+void GameSettingsScreen::OpenVRSettings() {
+	OpenTab("GameSettingsVR");
+}
+
 void GameSettingsScreen::PreCreateViews() {
 	if (RecreatingForPageChange()) {
 		return;
@@ -125,16 +130,17 @@ struct PageDef {
 	// Null for the tabs that also take systemState_, given instead.
 	void (*build)(SettingsPage *page);
 	void (*buildWithState)(SettingsPage *page, SystemPageState *state);
+	bool gap;
 };
 
 static const PageDef pageDefs[] = {
 	{ "GameSettingsGeneral", "General", "I_SLIDERS", nullptr, I18NCat::SYSTEM, nullptr, &BuildGeneralSettings },
-	{ "GameSettingsSystem", "System", "I_PSP", "system", I18NCat::SYSTEM, nullptr, &BuildSystemSettings},
+	{ "GameSettingsSystem", "System", "I_PSP", "system", I18NCat::SYSTEM, nullptr, &BuildSystemSettings, true },
 	{ "GameSettingsGraphics", "Graphics", "I_DISPLAY", "graphics", I18NCat::GRAPHICS, &BuildGraphicsSettings },
 	{ "GameSettingsAudio", "Audio", "I_SPEAKER_MAX", "audio", I18NCat::AUDIO, &BuildAudioSettings },
-	{ "GameSettingsControls", "Controls", "I_CONTROLLER", "controls", I18NCat::CONTROLS, &BuildControlsSettings },
+	{ "GameSettingsControls", "Controls", "I_CONTROLLER", "controls", I18NCat::CONTROLS, &BuildControlsSettings, nullptr, true},
 	{ "GameSettingsNetworking", "Networking", "I_WIFI", "network", I18NCat::NETWORKING, &BuildNetworkingSettings },
-	{ "GameSettingsTools", "Tools", "I_TOOLS", "tools", I18NCat::MAINSETTINGS, &BuildToolsSettings },
+	{ "GameSettingsTools", "Tools", "I_TOOLS", "tools", I18NCat::MAINSETTINGS, &BuildToolsSettings, nullptr, true },
 	{ "GameSettingsVR", "VR", "I_VR", nullptr, I18NCat::VR, &BuildVRSettings},
 };
 
@@ -155,6 +161,9 @@ void GameSettingsScreen::CreateTabs() {
 			};
 		}
 		AddSettingsTab(def.tag, T(I18NCat::MAINSETTINGS, def.title), def.icon ? ImageID(def.icon) : ImageID::invalid(), def.cat, build, def.helpTag);
+		if (def.gap) {
+			AddSettingsTabGap();
+		}
 	}
 }
 
@@ -297,12 +306,16 @@ void RestoreSettingsScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		"RestoreDefaultSettings",
 		"Restore these settings back to their defaults?\nYou can't undo this.\nPlease restart PPSSPP after restoring settings.");
 
-	TextView *textView = parent->Add(new TextView(text, FLAG_WRAP_TEXT, false));
-	textView->SetPadding(Margins(10));
+	// Scrolls when the window is too short, so the buttons below stay on screen.
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	PopupChoiceGroupList *content = scroll->Add(new PopupChoiceGroupList());
 
-	parent->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::SETTINGS, ga->T("Game Settings")));
-	parent->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::CONTROLS, ms->T("Controls")));
-	parent->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::RECENT, mm->T("Recent")));
+	content->Add(new TextView(text, FLAG_WRAP_TEXT, true));
+
+	ChoiceGroup *boxes = content->Add(new ChoiceGroup());
+	boxes->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::SETTINGS, ga->T("Game Settings")));
+	boxes->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::CONTROLS, ms->T("Controls")));
+	boxes->Add(new BitCheckBox(&restoreFlags_, (int)RestoreSettingsBits::RECENT, mm->T("Recent")));
 }
 
 void RestoreSettingsScreen::OnCompleted(DialogResult result) {

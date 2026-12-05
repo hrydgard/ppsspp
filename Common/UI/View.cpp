@@ -378,6 +378,11 @@ bool StickyChoice::Touch(const TouchInput &touch) {
 		return contains;
 	}
 
+	// Ignore buttons other than the left one.
+	if ((touch.flags & TouchInputFlags::MOUSE) && (touch.buttons & 1) == 0) {
+		return contains;
+	}
+
 	if (touch.flags & TouchInputFlags::DOWN) {
 		if (contains) {
 			dragging_ = true;
@@ -1387,12 +1392,18 @@ void TextEdit::Draw(UIContext &dc) {
 
 	textBounds.x = textX - scrollPos_;
 
-	std::string textToDisplay = text_;
-	if (passwordMasking_) {
-		for (int i = 0; i < textToDisplay.size(); i++) {
-			textToDisplay[i] = '*';
+	// What's shown of the text up to a byte offset. Masked, that's one star per character, not per byte.
+	auto displayPrefix = [this](int end) {
+		if (!passwordMasking_) {
+			return text_.substr(0, end);
 		}
-	}
+		int numChars = 0;
+		for (int i = 0; i < end; u8_inc(text_.c_str(), &i)) {
+			numChars++;
+		}
+		return std::string(numChars, '*');
+	};
+	const std::string textToDisplay = displayPrefix((int)text_.size());
 
 	if (text_.empty()) {
 		if (placeholderText_.size()) {
@@ -1404,7 +1415,7 @@ void TextEdit::Draw(UIContext &dc) {
 	}
 
 	// Hack to find the caret position. Might want to find a better way...
-	dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, textToDisplay.substr(0, caret_), &w, &h, ALIGN_VCENTER | ALIGN_LEFT | align_);
+	dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, displayPrefix(caret_), &w, &h, ALIGN_VCENTER | ALIGN_LEFT | align_);
 	float caretX = w - scrollPos_;
 	if (caretX > origTextBounds.w) {
 		scrollPos_ += caretX - origTextBounds.w;
@@ -1418,7 +1429,7 @@ void TextEdit::Draw(UIContext &dc) {
 	if (selectAtX_ >= 0) {
 		caret_ = -1;
 		for (int i = 0; i <= text_.size(); ) {
-			dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, textToDisplay.substr(0, i), &w, &h, ALIGN_VCENTER | ALIGN_LEFT | align_);
+			dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, displayPrefix(i), &w, &h, ALIGN_VCENTER | ALIGN_LEFT | align_);
 			float charX = w - scrollPos_;
 			if (charX >= selectAtX_ - 3) {
 				caret_ = i;
@@ -1601,12 +1612,15 @@ bool TextEdit::Key(const KeyInput &input) {
 
 						size_t maxPaste = maxLen_ - text_.size();
 						if (clipText.size() > maxPaste) {
+							// Keep the whole characters that fit.
 							int end = 0;
-							while ((size_t)end < maxPaste) {
-								u8_inc(clipText.c_str(), &end);
-							}
-							if (end > 0) {
-								u8_dec(clipText.c_str(), &end);
+							while (true) {
+								int next = end;
+								u8_inc(clipText.c_str(), &next);
+								if ((size_t)next > maxPaste) {
+									break;
+								}
+								end = next;
 							}
 							clipText = clipText.substr(0, end);
 						}
@@ -1616,7 +1630,10 @@ bool TextEdit::Key(const KeyInput &input) {
 				}
 				break;
 			case NKCODE_Z:
-				text_ = undo_;
+				if (text_ != undo_) {
+					text_ = undo_;
+					textChanged = true;
+				}
 				break;
 			default:
 				break;
@@ -1657,6 +1674,10 @@ bool TextEdit::Key(const KeyInput &input) {
 void TextEdit::InsertAtCaret(const char *text) {
 	_dbg_assert_(caret_ >= 0 && caret_ <= (int)text_.size());
 	size_t len = strlen(text);
+	// The on-screen keyboard comes straight here.
+	if (text_.size() + len > maxLen_) {
+		return;
+	}
 	for (size_t i = 0; i < len; i++) {
 		text_.insert(text_.begin() + caret_, text[i]);
 		caret_++;
@@ -1821,7 +1842,7 @@ bool Slider::ApplyKey(InputKeyCode keyCode) {
 		case NKCODE_DPAD_LEFT:
 		case NKCODE_MINUS:
 		case NKCODE_NUMPAD_SUBTRACT:
-		case NKCODE_PAGE_DOWN:
+		case NKCODE_PAGE_UP:
 			if (curIndex >= 1) {
 				*value_ = fixedChoices_[curIndex - 1];
 			}
@@ -1829,7 +1850,7 @@ bool Slider::ApplyKey(InputKeyCode keyCode) {
 		case NKCODE_DPAD_RIGHT:
 		case NKCODE_PLUS:
 		case NKCODE_NUMPAD_ADD:
-		case NKCODE_PAGE_UP:
+		case NKCODE_PAGE_DOWN:
 			if (curIndex < numFixedChoices_ - 1) {
 				*value_ = fixedChoices_[curIndex + 1];
 			}
@@ -1872,6 +1893,8 @@ bool Slider::ApplyKey(InputKeyCode keyCode) {
 		}
 	}
 
+	// So the handler doesn't see a value past the ends.
+	Clamp();
 	EventParams params{};
 	params.v = this;
 	params.a = (uint32_t)(*value_);
@@ -2031,6 +2054,7 @@ bool SliderFloat::ApplyKey(InputKeyCode keyCode) {
 
 	_dbg_assert_(!my_isnanorinf(*value_));
 
+	Clamp();
 	EventParams params{};
 	params.v = this;
 	params.a = (uint32_t)(*value_);

@@ -32,7 +32,7 @@ private:
 	UI::TextEdit *chatEdit_ = nullptr;
 	UI::ScrollView *scroll_ = nullptr;
 	UI::LinearLayout *chatVert_ = nullptr;
-	UI::ViewGroup *box_ = nullptr;
+	UI::LinearLayout *box_ = nullptr;
 	ScreenManager *screenManager_;
 
 	int chatChangeID_ = 0;

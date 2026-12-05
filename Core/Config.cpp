@@ -2111,9 +2111,8 @@ bool Config::Save(const char *saveReason) {
 		if (!IsGameSpecific()) {
 			// These settings can be game specific, and so are handled in SaveGameConfig().
 			IniFile controllerIniFile;
-			if (!controllerIniFile.Load(controllerIniFilename_)) {
-				ERROR_LOG(Log::Config, "Error saving controller config - can't read ini first '%s'", controllerIniFilename_.c_str());
-			}
+			// Keeps what's in the file already. It doesn't exist yet on the first run, which is fine.
+			controllerIniFile.Load(controllerIniFilename_);
 			KeyMap::SaveToIni(controllerIniFile);
 			if (!controllerIniFile.Save(controllerIniFilename_)) {
 				ERROR_LOG(Log::Config, "Error saving config - can't write ini '%s'", controllerIniFilename_.c_str());
@@ -2243,7 +2242,7 @@ bool Config::SupportsUpgradeCheck() const {
 
 #if 0  // DO NOT COMMIT WITH THIS SET TO 1.
 // Use for debugging the version check without messing with the server
-#define NEW_VERSION_OVERRIDE "v1.100.3-gaaaaaaaaa"
+#define NEW_VERSION_OVERRIDE "v3.100.3-gaaaaaaaaa"
 constexpr int UPDATE_CHECK_FREQ = 1;
 #else
 constexpr int UPDATE_CHECK_FREQ = 5;

@@ -179,6 +179,8 @@ namespace MainWindow {
 	static bool memoryMapLoadPending = false;
 	static bool g_wasMinimized = false;
 	static bool g_inForcedResize = false;
+	// --xres/--yres: the window may be larger than the desktop.
+	static bool g_forcedClientSize = false;
 
 
 	// gross hack
@@ -239,6 +241,22 @@ namespace MainWindow {
 		AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, TRUE);
 		*windowWidth = rc.right - rc.left;
 		*windowHeight = rc.bottom - rc.top;
+	}
+
+	void ForceClientSize(int xres, int yres) {
+		g_forcedClientSize = true;
+		g_Config.bFullScreen = false;
+		g_Config.iWindowSizeState = (int)WindowSizeState::Normal;
+		// At the top left, so that part of a window larger than the screen can be seen.
+		g_Config.iWindowX = 0;
+		g_Config.iWindowY = 0;
+		GetWindowSizeAtResolution(xres, yres, &g_Config.iWindowWidth, &g_Config.iWindowHeight);
+		g_Config.DoNotSaveSetting(&g_Config.bFullScreen);
+		g_Config.DoNotSaveSetting(&g_Config.iWindowSizeState);
+		g_Config.DoNotSaveSetting(&g_Config.iWindowX);
+		g_Config.DoNotSaveSetting(&g_Config.iWindowY);
+		g_Config.DoNotSaveSetting(&g_Config.iWindowWidth);
+		g_Config.DoNotSaveSetting(&g_Config.iWindowHeight);
 	}
 
 	void SetWindowSize(int zoom) {
@@ -795,6 +813,11 @@ namespace MainWindow {
 				AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, TRUE);
 				minmax->ptMinTrackSize.x = rc.right - rc.left;
 				minmax->ptMinTrackSize.y = rc.bottom - rc.top;
+				if (g_forcedClientSize) {
+					// Windows otherwise limits a window to about the size of the desktop.
+					minmax->ptMaxTrackSize.x = std::max(minmax->ptMaxTrackSize.x, (LONG)g_Config.iWindowWidth);
+					minmax->ptMaxTrackSize.y = std::max(minmax->ptMaxTrackSize.y, (LONG)g_Config.iWindowHeight);
+				}
 				return 0;
 			}
 

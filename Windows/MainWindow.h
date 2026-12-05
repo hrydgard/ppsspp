@@ -78,6 +78,8 @@ namespace MainWindow
 	void ToggleDebugConsoleVisibility();
 	void SetInternalResolution(int res = -1);
 	void SetWindowSize(int zoom);
+	// Sizes the window so that its client area is xres x yres, for this run only. Call before Show().
+	void ForceClientSize(int xres, int yres);
 	void RunCallbackInWndProc(void (*callback)(void *window, void *userdata), void *userdata);
 	void SetKeepScreenBright(bool keepBright);
 	void CreateGameWindow();

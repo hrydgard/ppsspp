@@ -349,14 +349,14 @@ void GameScreen::CreateContentViews(UI::ViewGroup *parent) {
 		mainGameInfo = new LinearLayout(ORIENT_VERTICAL);
 		leftColumn->Add(new Spacer(8.0f));
 		if (fileTypeHasIcon && !(info_->icon.dataLoaded && info_->icon.data.empty())) {
-			leftColumn->Add(new GameImageView(gamePath_, GameInfoFlags::ICON, 2.0f, new LinearLayoutParams(144 * 2, 80 * 2, UI::Margins(0))));
+			leftColumn->Add(new GameImageView(gamePath_, GameInfoFlags::ICON, new LinearLayoutParams(144 * 2, 80 * 2, UI::Margins(0))));
 		}
 		leftColumn->Add(mainGameInfo);
 	} else {
 		mainGameInfo = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(1.0f));
 		ViewGroup *badgeHolder = new LinearLayout(ORIENT_HORIZONTAL);
 		if (fileTypeHasIcon && !(info_->icon.dataLoaded && info_->icon.data.empty())) {
-			badgeHolder->Add(new GameImageView(gamePath_, GameInfoFlags::ICON, 2.0f, new LinearLayoutParams(144 * 2, 80 * 2, UI::Margins(0))));
+			badgeHolder->Add(new GameImageView(gamePath_, GameInfoFlags::ICON, new LinearLayoutParams(144 * 2, 80 * 2, UI::Margins(0))));
 		}
 		badgeHolder->Add(mainGameInfo);
 		leftColumn->Add(badgeHolder);
@@ -442,8 +442,7 @@ void GameScreen::CreateContentViews(UI::ViewGroup *parent) {
 	// Most game discs carry a firmware updater, which holds files we'd like to have, like the fonts.
 	if ((knownFlags_ & GameInfoFlags::BUNDLED_UPDATE_INFO) && info_->bundledUpdate.present) {
 		char temp[256];
-		snprintf(temp, sizeof(temp), "%s: %s, %s", ga->T_cstr("Firmware update on disc"),
-			info_->bundledUpdate.Describe().c_str(), NiceSizeFormat(info_->bundledUpdate.archiveSize).c_str());
+		snprintf(temp, sizeof(temp), "%s: %s", ga->T_cstr("Firmware update on disc"), info_->bundledUpdate.Describe().c_str());
 		TextView *tvUpdate = mainGameInfo->Add(new TextView(temp, ALIGN_LEFT, true, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 		tvUpdate->SetShadow(true);
 	}
@@ -462,7 +461,19 @@ void GameScreen::CreateContentViews(UI::ViewGroup *parent) {
 		}
 	}
 
-	infoLayout->Add(new TextView(GetFriendlyPath(gamePath_), ALIGN_LEFT | FLAG_WRAP_TEXT, true, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)))->SetShadow(true);
+	ClickableTextView *path = infoLayout->Add(new ClickableTextView(GetFriendlyPath(gamePath_), ALIGN_LEFT | FLAG_WRAP_TEXT, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+	path->SetShadow(true);
+	path->SetTextSize(UI::TextSize::Small);
+#ifdef _DEBUG
+	path->OnClick.Add([](UI::EventParams &e) {
+		TextView *view = dynamic_cast<TextView *>(e.v);
+		if (view) {
+			System_CopyStringToClipboard(view->GetText());
+		}
+		auto di = GetI18NCategory(I18NCat::DIALOG);
+		g_OSD.Show(OSDType::MESSAGE_INFO, ApplySafeSubstitutions(di->T("Copied to clipboard: %1"), view->GetText()), 0.0f, "copyToClip");
+	});
+#endif
 
 	std::string timeStr;
 	if (g_Config.TimeTracker().GetPlayedTimeString(info_->id, &timeStr)) {
@@ -588,7 +599,7 @@ void GameScreen::CreateContentViews(UI::ViewGroup *parent) {
 		}
 	}
 
-	infoLayout->Add(new GameImageView(gamePath_, GameInfoFlags::PIC0, 2.0f, new LinearLayoutParams(UI::Margins(0))));
+	infoLayout->Add(new GameImageView(gamePath_, GameInfoFlags::PIC0, new LinearLayoutParams(UI::Margins(0))));
 
 	if (GamePacker::IsBusy()) {
 		leftColumn->Add(new Spacer(PACK_BAR_HEIGHT));
@@ -622,7 +633,8 @@ void GameScreen::CreateSettingsViews(UI::ViewGroup *rightColumn, bool inPopup) {
 		play->SetEnabled(!GamePacker::IsPacking(gamePath_));
 	}
 
-	ChoiceGroup *choices = rightColumnItems->Add(new ChoiceGroup());
+	// Only added if something ends up in it.
+	ChoiceGroup *choices = new ChoiceGroup();
 
 	if (!info_->id.empty() && !inGame_) {
 		if (info_->hasConfig) {
@@ -652,6 +664,11 @@ void GameScreen::CreateSettingsViews(UI::ViewGroup *rightColumn, bool inPopup) {
 			Reporting::QueueCRC(gamePath_);
 			CRC32string = "...";  // signal that we're waiting for it. Kinda ugly.
 		});
+	}
+	if (choices->GetNumSubviews() > 0) {
+		rightColumnItems->Add(choices);
+	} else {
+		delete choices;
 	}
 
 	packBarShown_ = GamePacker::IsBusy();
@@ -701,17 +718,6 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 		});
 	}
 
-	// TODO: This is synchronous, bad!
-	if (!inGame_ && g_recentFiles.ContainsFile(gamePath_.ToString())) {
-		Choice *removeButton = parent->Add(new Choice(ga->T("Remove From Recent"), ImageID("I_UNPIN")));
-		removeButton->OnClick.Add([this](UI::EventParams &e) {
-			g_recentFiles.Remove(gamePath_.ToString());
-			System_PostUIMessage(UIMessage::GAME_SELECTED, "");
-			// We're under the context menu, so close in update() once it's gone.
-			gameRemoved_ = true;
-		});
-	}
-
 	if (System_GetPropertyBool(SYSPROP_HAS_DEEP_LINKS)) {
 		Choice *btnCopyDeepLink = parent->Add(new Choice(di->T("Copy deep link"), ImageID("I_FILE_COPY")));
 		btnCopyDeepLink->OnClick.Add([this](UI::EventParams &e) {
@@ -723,21 +729,34 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 		});
 	}
 
+	// The groups are only added if something ends up in them.
+	ChoiceGroup *saveOptions = new ChoiceGroup();
+
 	if (info_->saveDataSize || info_->installDataSize) {
 		auto sa = GetI18NCategory(I18NCat::SAVEDATA);
-		parent->Add(new Choice(sa->T("Savedata Manager"), ImageID("I_FILE_SAVE")))->OnClick.Add([this](UI::EventParams &e) {
+		saveOptions->Add(new Choice(sa->T("Savedata Manager"), ImageID("I_FILE_SAVE")))->OnClick.Add([this](UI::EventParams &e) {
 			screenManager()->push(new SavedataScreen(gamePath_));
 		});
 	}
 	if (info_->saveDataSize && CanShareFiles()) {
 		auto sa = GetI18NCategory(I18NCat::SAVEDATA);
-		parent->Add(new Choice(sa->T("Export all saves for this game"), ImageID("I_SHARE")))->OnClick.Add([this](UI::EventParams &e) {
+		saveOptions->Add(new Choice(sa->T("Export all saves for this game"), ImageID("I_SHARE")))->OnClick.Add([this](UI::EventParams &e) {
 			ExportAllGameSavesForGame(info_.get());
 		});
 	}
-	if (info_->saveDataSize) {
+	// Not from under a running game.
+	if (info_->saveDataSize && !inGame_) {
 		Choice *btnDeleteSaveData = new Choice(ga->T("Delete Save Data"), ImageID("I_TRASHCAN"));
-		parent->Add(btnDeleteSaveData)->OnClick.Handle(this, &GameScreen::OnDeleteSaveData);
+		saveOptions->Add(btnDeleteSaveData)->OnClick.Handle(this, &GameScreen::OnDeleteSaveData);
+	}
+	if (!inGame_ && lookups_.hasInstalledUpdate) {
+		Choice *btnDeleteUpdate = saveOptions->Add(new Choice(ga->T("Delete game update"), ImageID("I_TRASHCAN")));
+		btnDeleteUpdate->OnClick.Handle(this, &GameScreen::OnDeleteGameUpdate);
+	}
+	if (saveOptions->GetNumSubviews() > 0) {
+		parent->Add(saveOptions);
+	} else {
+		delete saveOptions;
 	}
 
 	if (info_->pic1.texture) {
@@ -751,14 +770,19 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 			std::shared_ptr<GameInfo> info_ = g_gameInfoCache->GetInfo(NULL, gamePath_, GameInfoFlags::PARAM_SFO, &hasFlags);
 			if (hasFlags & GameInfoFlags::PARAM_SFO) {
 				System_CreateGameShortcut(gamePath_, info_->GetTitle());
-				g_OSD.Show(OSDType::MESSAGE_SUCCESS, GetI18NCategory(I18NCat::DIALOG)->T("Desktop shortcut created"), 2.0f);
+				g_OSD.Show(OSDType::MESSAGE_SUCCESS, GetI18NCategory(I18NCat::GAME)->T("Desktop shortcut created"), 2.0f);
 			}
 		});
 	}
-
-	if (!inGame_ && lookups_.hasInstalledUpdate) {
-		Choice *btnDeleteUpdate = parent->Add(new Choice(ga->T("Delete game update"), ImageID("I_TRASHCAN")));
-		btnDeleteUpdate->OnClick.Handle(this, &GameScreen::OnDeleteGameUpdate);
+	// TODO: This is synchronous, bad!
+	if (!inGame_ && g_recentFiles.ContainsFile(gamePath_.ToString())) {
+		Choice *removeButton = parent->Add(new Choice(ga->T("Remove From Recent"), ImageID("I_UNPIN")));
+		removeButton->OnClick.Add([this](UI::EventParams &e) {
+			g_recentFiles.Remove(gamePath_.ToString());
+			System_PostUIMessage(UIMessage::GAME_SELECTED, "");
+			// We're under the context menu, so close in update() once it's gone.
+			gameRemoved_ = true;
+		});
 	}
 
 	// Most discs carry a firmware updater, and the firmware inside it is what our flash0 wants.
@@ -772,15 +796,17 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 		});
 	}
 
+	ChoiceGroup *gameHandling = new ChoiceGroup();
+
 	if (GamePacker::IsPacking(gamePath_)) {
-		parent->Add(new Choice(di->T("Cancel"), ImageID("I_STOP")))->OnClick.Add([](UI::EventParams &) {
+		gameHandling->Add(new Choice(di->T("Cancel"), ImageID("I_STOP")))->OnClick.Add([](UI::EventParams &) {
 			GamePacker::Abort();
 		});
 	} else if (!inGame_ && !isHomebrew_ && FileTypeSupportsCRC(info_->fileType)) {
 		// Homebrew and PS1 EBOOTs aren't disc images.
 		const GamePacker::Container packContainer = GamePacker::DetectContainer(gamePath_, nullptr);
 		if (packContainer != GamePacker::Container::None) {
-			Choice *compress = parent->Add(new Choice(ga->T("Compress game"), ImageID("I_UMD")));
+			Choice *compress = gameHandling->Add(new Choice(ga->T("Compress game"), ImageID("I_UMD")));
 			compress->OnClick.Add([this, packContainer](UI::EventParams &) {
 				screenManager()->push(new GamePackPopupScreen(gamePath_, packContainer));
 			});
@@ -791,8 +817,13 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 
 	// Don't want to be able to delete the game while it's running, or being compressed.
 	if (!inGame_ && !GamePacker::IsPacking(gamePath_)) {
-		Choice *deleteChoice = parent->Add(new Choice(ga->T("Delete Game"), ImageID("I_WARNING")));
+		Choice *deleteChoice = gameHandling->Add(new Choice(ga->T("Delete Game"), ImageID("I_WARNING")));
 		deleteChoice->OnClick.Handle(this, &GameScreen::OnDeleteGame);
+	}
+	if (gameHandling->GetNumSubviews() > 0) {
+		parent->Add(gameHandling);
+	} else {
+		delete gameHandling;
 	}
 }
 
@@ -918,7 +949,11 @@ void GameScreen::OnDeleteGame(UI::EventParams &e) {
 				[this, gamePath](bool yes) {
 			if (yes) {
 				std::shared_ptr<GameInfo> info_ = g_gameInfoCache->GetInfo(NULL, gamePath, GameInfoFlags::PARAM_SFO);
-				info_->Delete();
+				if (!info_->Delete()) {
+					// Not every file type can be deleted from here, and a delete can fail.
+					g_OSD.Show(OSDType::MESSAGE_ERROR, GetI18NCategory(I18NCat::SYSTEM)->T("Failed"), GetFriendlyPath(gamePath));
+					return;
+				}
 				g_gameInfoCache->Clear();
 				g_recentFiles.Remove(gamePath.c_str());
 				// We're under this popup (and maybe the context menu), so close in update() once they're gone.

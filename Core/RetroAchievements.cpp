@@ -1018,7 +1018,7 @@ void DoState(PointerWrap &p) {
 
 	if (!IsActive()) {
 		Do(p, data_size);
-		if (p.mode == PointerWrap::MODE_READ) {
+		if (p.mode == PointerWrap::MODE_READ && data_size != 0) {
 			WARN_LOG(Log::Achievements, "Save state contained achievement data, but achievements are not active. Ignore.");
 		}
 		p.SkipBytes(data_size);
@@ -1228,7 +1228,7 @@ void SetGame(const Path &path, IdentifiedFileType fileType, FileLoader *fileLoad
 	}
 
 	if (!g_rcClient || !IsLoggedIn()) {
-		if (g_Config.bAchievementsEnable && HasToken()) {
+		if (g_Config.bAchievementsEnable && !g_Config.sAchievementsUserName.empty() && HasToken()) {
 			ShowNotLoggedInMessage();
 		}
 		// Nothing to do.

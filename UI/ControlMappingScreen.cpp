@@ -248,11 +248,15 @@ void ControlMappingScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPop
 	}
 
 	ChoiceGroup *resetChoices = groups->Add(new ChoiceGroup());
-	resetChoices->Add(new Choice(km->T("Clear All")))->OnClick.Add([](UI::EventParams &) {
-		KeyMap::ClearAllMappings();
+	resetChoices->Add(new Choice(km->T("Clear All")))->OnClick.Add([this, km](UI::EventParams &) {
+		ConfirmAction(screenManager(), km->T("Clear All"), [] {
+			KeyMap::ClearAllMappings();
+		});
 	});
-	resetChoices->Add(new Choice(km->T("Default All")))->OnClick.Add([](UI::EventParams &) {
-		KeyMap::RestoreDefault();
+	resetChoices->Add(new Choice(km->T("Default All")))->OnClick.Add([this, km](UI::EventParams &) {
+		ConfirmAction(screenManager(), km->T("Default All"), [] {
+			KeyMap::RestoreDefault();
+		});
 	});
 
 	ChoiceGroup *moreChoices = groups->Add(new ChoiceGroup());
@@ -604,13 +608,16 @@ void AnalogCalibrationScreen::CreateContentViews(UI::ViewGroup *parent) {
 }
 
 void AnalogCalibrationScreen::OnResetToDefaults(UI::EventParams &e) {
-	g_Config.fAnalogDeadzone = 0.15f;
-	g_Config.fAnalogInverseDeadzone = 0.0f;
-	g_Config.fAnalogSensitivity = 1.1f;
-	g_Config.bAnalogIsCircular = false;
-	g_Config.fAnalogAutoRotSpeed = 8.0f;
-	// Advanced settings
-	g_Config.iAnalogDeadzoneShape = 1;  // Square (matches legacy default)
-	g_Config.fAnalogAxialDeadzone = 0.0f;
-	g_Config.iAnalogResponseCurve = 0;
+	auto co = GetI18NCategory(I18NCat::CONTROLS);
+	UI::ConfirmAction(screenManager(), co->T("Reset to defaults"), [] {
+		g_Config.fAnalogDeadzone = 0.15f;
+		g_Config.fAnalogInverseDeadzone = 0.0f;
+		g_Config.fAnalogSensitivity = 1.1f;
+		g_Config.bAnalogIsCircular = false;
+		g_Config.fAnalogAutoRotSpeed = 8.0f;
+		// Advanced settings
+		g_Config.iAnalogDeadzoneShape = 1;  // Square (matches legacy default)
+		g_Config.fAnalogAxialDeadzone = 0.0f;
+		g_Config.iAnalogResponseCurve = 0;
+	});
 }

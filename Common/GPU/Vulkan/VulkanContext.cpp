@@ -378,6 +378,10 @@ VkResult VulkanContext::FinishInstanceInit() {
 			ChainStruct(props2, &pushProps);
 			ChainStruct(props2, &extHostMemProps);
 			ChainStruct(props2, &depthStencilResolveProps);
+			VkPhysicalDeviceDriverProperties driverProps{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+			if (tempProps.apiVersion >= VK_API_VERSION_1_2) {
+				ChainStruct(props2, &driverProps);
+			}
 			vkGetPhysicalDeviceProperties2(physical_devices_[i], &props2);
 
 			// Don't want bad pointers sitting around. Probably not really necessary.
@@ -389,6 +393,7 @@ VkResult VulkanContext::FinishInstanceInit() {
 			physicalDeviceProperties_[i].pushDescriptorProperties = pushProps;
 			physicalDeviceProperties_[i].externalMemoryHostProperties = extHostMemProps;
 			physicalDeviceProperties_[i].depthStencilResolve = depthStencilResolveProps;
+			physicalDeviceProperties_[i].driverID = driverProps.driverID;
 		}
 	} else {
 		for (uint32_t i = 0; i < gpu_count; i++) {
@@ -399,7 +404,7 @@ VkResult VulkanContext::FinishInstanceInit() {
 	// Log the list of devices.
 	INFO_LOG(Log::G3D, "%d Vulkan devices found:", (int)physicalDeviceProperties_.size());
 	for (const auto &props : physicalDeviceProperties_) {
-		INFO_LOG(Log::G3D, "%s (vendor: %08x)", props.properties.deviceName, props.properties.vendorID);
+		INFO_LOG(Log::G3D, "%s (vendor: %08x, device: %08x, driver version: %08x, driver ID: %d)", props.properties.deviceName, props.properties.vendorID, props.properties.deviceID, props.properties.driverVersion, (int)props.driverID);
 	}
 
 	if (extensionsLookup_.EXT_debug_utils) {

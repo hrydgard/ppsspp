@@ -168,7 +168,9 @@ usage: frametests.py [OPTIONS] [CONFIG.json]
 | `--strict`         | Treat missing reference images as failures (a configuration error).    |
 | `--out-mode=all\|failures` | `all` keeps everything in the output dir; `failures` keeps only artifacts of non-passing tests (smaller CI artifacts). Default: `all`. |
 | `--variants=NAME=ARGS,...` | Run these variants instead of the config's. |
-| `--adb[=SERIAL]`   | Run on an Android device instead; see "Running on Android" below. |
+| `--adb[=SERIAL]`   | Run on an Android device instead (`SERIAL,SERIAL,...` for several at once); see "Running on Android" below. |
+| `--serve`          | With `--adb`: stream the dumps to the device over HTTP instead of copying them. |
+| `--sample=N`       | Run only N of the dumps, picked at random but the same N every time. |
 | `--ios[=DEVICE]`   | Run on an iPhone or iPad instead; see "Running on iOS" below. |
 
 The headless binary is located, in order of preference:
@@ -205,7 +207,25 @@ asked for run. `--ios` copies only the matching dumps in the same way. The varia
 --dump-compat`, and `--host-args` (default `--graphics=vulkan --dump-compat`) sets how the host renders its
 side. `--dump-compat` applies the game's `compat.ini` settings, which headless otherwise skips for dumps;
 without them some games look wrong on every backend (Coded Arms needs `AccurateSplines`). A failing test's diff image shows host, device and the
-differences side by side. Runs go to the device one at a time.
+differences side by side.
+
+Each variant runs as batches of up to 100 dumps in one headless process (a list file with `--screenshot-dir`
+and `--results`). A dump that crashes the process ends its batch and fails as "crashed on the device"; the
+rest go into the next batch. A dump whose shaders failed to compile fails even when the picture matches.
+OpenGL ES 2.0 can be tested on any device with a `gles2=--graphics=gles2 --dump-compat` variant, which
+treats the driver's context as 2.0.
+
+`--serve` streams the dumps from this machine (`Tools/serve_games.py`, over `adb reverse` on a port of its own)
+instead of pushing them, as fast as local files for the dumps tried so far. It and `--sample=N` make a quick
+check of a new device cheap:
+
+```bash
+python3 frametests.py ../ppsspp-framedumps/frametests.json --adb=SERIAL1,SERIAL2 --serve --sample=100 \
+    --device-dir=/data/local/tmp/my-run
+```
+
+With several devices, each runs on a thread of its own, and every variant appears once per device in the
+report (`SERIAL-gl`, ...). Other sessions may be using the same phones: give a run a `--device-dir` of its own.
 
 ## Running on iOS
 

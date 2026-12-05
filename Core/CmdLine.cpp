@@ -239,13 +239,15 @@ static const CommandLineParam g_autoParams[] = {
 	{POFF(screenshotFilename), CmdParamType::String, "screenshot", '\0', "Compare rendered output against a reference screenshot FILE", CmdLineMode::Headless},
 	{POFF(screenshotFilenameSave), CmdParamType::String, "screenshot-save", '\0', "Save rendered screenshot to specified path (PNG if the path ends in .png, BMP otherwise)", CmdLineMode::Headless},
 	{POFF(screenshotDir), CmdParamType::String, "screenshot-dir", '\0', "Save each test's screenshot as DIR/<test path>.png (relative test paths keep their folders)", CmdLineMode::Headless},
+	{POFF(resultsFile), CmdParamType::String, "results", '\0', "Append a line per test to FILE as it finishes: name, status, milliseconds, shader compile errors", CmdLineMode::Headless},
 	{POFF(replayEnd), CmdParamType::Int, "replay-end", '\0', "When replaying a GE frame dump, only draw primitives up to this one (1-based)", CmdLineMode::Headless},
 	{POFF(dumpCompat), CmdParamType::Bool, "dump-compat", '\0', "Apply the game's compat.ini settings when replaying a GE frame dump (off by default)", CmdLineMode::Headless},
 	{POFF(hardwareTransform), CmdParamType::Bool, "hardware-transform", '\0', "Transform vertices on the GPU (default true); false transforms them on the CPU", CmdLineMode::Headless},
 	{POFF(vertexJit), CmdParamType::Bool, "vertex-jit", '\0', "Decode vertices with the JIT where the host can (default; =false for the C++ decoder)", CmdLineMode::Headless},
 	{POFF(emulateMediaEngine), CmdParamType::Bool, "me-core", '\0', "Emulate the Media Engine for homebrew that runs code on it (default false)"},
 	{POFF(shaderCache), CmdParamType::Bool, "shader-cache", '\0', "Load and save the per-game shader cache (default true); =false to time shader compiles like a first boot"},
-	{POFF(disableGPUFeatures), CmdParamType::String, "disable-gpu-features", '\0', "Act as if the GPU lacked these, to test the fallbacks: comma-separated clip-distance, cull-distance, depth-clamp, framebuffer-fetch, dual-source-blend", CmdLineMode::Headless},
+	{POFF(disableGPUFeatures), CmdParamType::String, "disable-gpu-features", '\0', "Act as if the GPU lacked these, to test the fallbacks: comma-separated clip-distance, cull-distance, depth-clamp, framebuffer-fetch, dual-source-blend, fragment-depth-write", CmdLineMode::Headless},
+	{POFF(ignoreGPUBugs), CmdParamType::String, "ignore-gpu-bugs", '\0', "Skip the workarounds for these driver bugs, to check whether a GPU still has them: comma-separated names as in Draw::Bugs, like RASTER_DEPTH_COPY_INEXACT", CmdLineMode::Headless},
 	{POFF(depthFilenameSave), CmdParamType::String, "depth-save", '\0', "Save the depth buffer to FILE along with the screenshot (u32 width, u32 height, u16 depths; float depths if FILE ends in .f32)", CmdLineMode::Headless},
 	{POFF(stencilFilenameSave), CmdParamType::String, "stencil-save", '\0', "Save the stencil buffer to FILE along with the screenshot (u32 width, u32 height, u8 per pixel)", CmdLineMode::Headless},
 	{POFF(screenshotRenderTarget), CmdParamType::Bool, "screenshot-render-target", '\0', "Take screenshots of the current render target instead of the displayed framebuffer", CmdLineMode::Headless},
@@ -313,12 +315,18 @@ static const CommandLineParam g_autoParams[] = {
 	{POFF(logNativeCrashes), CmdParamType::Bool, "log-native-crashes", '\0', "Log a native stack trace (Windows only) on an otherwise-unhandled crash", CmdLineMode::Both},
 	{POFF(verbose), CmdParamType::Bool, "verbose", '\0', "Enable verbose output", CmdLineMode::Both},
 	{POFF(printEqualLines), CmdParamType::Bool, "print-equal-lines", '\0', "Print lines that are equal during comparison", CmdLineMode::Headless},
-	{POFF(xres), CmdParamType::Int, "xres", '\0', "Set X resolution", CmdLineMode::Application},
-	{POFF(yres), CmdParamType::Int, "yres", '\0', "Set Y resolution", CmdLineMode::Application},
-	{POFF(dpi), CmdParamType::Double, "dpi", '\0', "Set DPI", CmdLineMode::Application},
+	{POFF(xres), CmdParamType::Int, "xres", '\0', "Set the width of the window's contents in pixels, for this run", CmdLineMode::Application},
+	{POFF(yres), CmdParamType::Int, "yres", '\0', "Set the height of the window's contents in pixels, for this run", CmdLineMode::Application},
+	{POFF(dpi), CmdParamType::Double, "dpi", '\0', "Set the display scale factor (1.0 = 96 DPI)", CmdLineMode::Application},
 	{POFF(scale), CmdParamType::Double, "scale", '\0', "Set scale", CmdLineMode::Application},
 	{POFF(skipLogo), CmdParamType::Bool, "skip-logo", '\0', "Skip the logo screen", CmdLineMode::Application},
 	{POFF(devStore), CmdParamType::Bool, "dev-store", '\0', "Use dev-store.ppsspp.org for the Homebrew Store", CmdLineMode::Application},
+	{POFF(versionOverride), CmdParamType::String, "version-override", '\0', "Show this version on the main and About screens instead of the build's own", CmdLineMode::Application},
+	{POFF(mobileUI), CmdParamType::Bool, "mobile-ui", '\0', "Show the phone and tablet UI (Windows)", CmdLineMode::Application},
+	{POFF(hideExitButton), CmdParamType::Bool, "no-exit-button", '\0', "Leave the Exit button out of the main screen, like the iOS App Store build", CmdLineMode::Application},
+	{POFF(safeInsets), CmdParamType::String, "safe-insets", '\0', "Display safe insets in pixels, as LEFT,TOP,RIGHT,BOTTOM (Windows)", CmdLineMode::Application},
+	{POFF(screenshotFilenameSave), CmdParamType::String, "screenshot-save", '\0', "Save a PNG screenshot of the window's contents to FILE after --screenshot-delay, then exit", CmdLineMode::Application},
+	{POFF(screenshotDelay), CmdParamType::Double, "screenshot-delay", '\0', "Seconds to wait before the --screenshot-save screenshot (default 0.5)", CmdLineMode::Application},
 	// TODO: At some point we should maybe simply expose all config settings to be set directly from the command line automatically?
 };
 
@@ -600,6 +608,55 @@ CommandLineParseResult CommandLineOptions::Parse(int argc, const char *argv[], C
 	return CommandLineParseResult::Continue;
 }
 
+// Quotes an argument the way CommandLineToArgvW splits it: backslashes are only special
+// before a quote, where each needs doubling.
+static void AppendQuotedArg(std::string &out, std::string_view option, std::string_view value) {
+	std::string arg = std::string(option) + std::string(value);
+	if (!out.empty()) {
+		out += ' ';
+	}
+	out += '"';
+	size_t backslashes = 0;
+	for (char c : arg) {
+		if (c == '\\') {
+			backslashes++;
+			continue;
+		}
+		if (c == '"') {
+			out.append(backslashes * 2 + 1, '\\');
+		} else {
+			out.append(backslashes, '\\');
+		}
+		backslashes = 0;
+		out += c;
+	}
+	out.append(backslashes * 2, '\\');
+	out += '"';
+}
+
+std::string CommandLineOptions::FolderArgsForRestart() const {
+	std::string args;
+	if (memStick.has_value()) {
+		AppendQuotedArg(args, "--memstick=", memStick.value());
+	}
+	if (nand.has_value()) {
+		AppendQuotedArg(args, "--nand=", nand.value());
+	}
+	if (root.has_value()) {
+		AppendQuotedArg(args, "--root=", root.value());
+	}
+	if (appendConfig.has_value()) {
+		AppendQuotedArg(args, "--appendconfig=", appendConfig.value());
+	}
+	if (!configFilename.empty()) {
+		AppendQuotedArg(args, "--config=", configFilename);
+	}
+	if (!controlsConfigFilename.empty()) {
+		AppendQuotedArg(args, "--controlconfig=", controlsConfigFilename);
+	}
+	return args;
+}
+
 void CommandLineOptions::ApplyToConfig() const {
 	if (profileLog.has_value() || profileHitchMs.has_value()) {
 #ifdef USE_PROFILER
@@ -747,6 +804,12 @@ void CommandLineOptions::ApplyToConfig() const {
 	}
 	if (devStore.has_value()) {
 		g_Config.bDevStore = devStore.value();
+	}
+	if (versionOverride.has_value()) {
+		g_Config.sVersionOverride = versionOverride.value();
+	}
+	if (hideExitButton.has_value()) {
+		g_Config.bHideExitButton = hideExitButton.value();
 	}
 
 	if (root.has_value()) {

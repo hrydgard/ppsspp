@@ -107,8 +107,6 @@ void JitCompareScreen::CreateTabs() {
 		blockName_ = blockTopBar->Add(new TextView(dev->T("No block")));
 		blockStats_ = blockTopBar->Add(new TextView(""));
 
-		tabContent->Add(new Button("test"));
-
 		LinearLayout *columns = tabContent->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(1.0f)));
 
 		ScrollView *midColumnScroll = columns->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(1.0f)));
@@ -291,7 +289,7 @@ void JitCompareScreen::UpdateDisasm() {
 		for (int i = 0; i < std::min(200, (int)blockList_.size()); i++) {
 			int blockNum = blockList_[i];
 			JitBlockMeta meta = blockCacheDebug->GetBlockMeta(blockNum);
-			char temp[512], small[512];
+			char temp[512];
 			if (profiling) {
 				JitBlockProfileStats stats = blockCacheDebug->GetBlockProfileStats(blockNum);
 				int execs = (int)stats.executions;
@@ -301,8 +299,7 @@ void JitCompareScreen::UpdateDisasm() {
 			} else {
 				snprintf(temp, sizeof(temp), "%08x: %d instrs", meta.addr, meta.sizeInBytes / 4);
 			}
-			snprintf(small, sizeof(small), "Small text");
-			Choice *blockChoice = blockListContainer_->Add(new Choice(temp, small));
+			Choice *blockChoice = blockListContainer_->Add(new Choice(temp));
 			blockChoice->OnClick.Handle(this, &JitCompareScreen::OnBlockClick);
 		}
 	}
@@ -348,10 +345,23 @@ void JitCompareScreen::OnAddressChange(UI::EventParams &e) {
 		return;
 	if (1 == sscanf(blockAddr_->GetText().c_str(), "%08x", &addr)) {
 		if (Memory::IsValidAddress(addr)) {
-			currentBlock_ = blockCache->GetBlockNumberFromStartAddress(addr);
+			SelectBlockNum(blockCache->GetBlockNumberFromStartAddress(addr));
 			UpdateDisasm();
 		}
 	}
+}
+
+// currentBlock_ indexes the filtered and sorted list, not the block cache.
+void JitCompareScreen::SelectBlockNum(int blockNum) {
+	FillBlockList();
+	auto iter = std::find(blockList_.begin(), blockList_.end(), blockNum);
+	if (iter == blockList_.end() && blockNum >= 0 && listType_ != ListType::ALL_BLOCKS) {
+		// Filtered out, so show them all.
+		listType_ = ListType::ALL_BLOCKS;
+		FillBlockList();
+		iter = std::find(blockList_.begin(), blockList_.end(), blockNum);
+	}
+	currentBlock_ = iter != blockList_.end() ? (int)(iter - blockList_.begin()) : -1;
 }
 
 void JitCompareScreen::OnSelectBlock(UI::EventParams &e) {
@@ -372,7 +382,7 @@ void JitCompareScreen::OnBlockAddress(UI::EventParams &e) {
 		return;
 
 	if (Memory::IsValidAddress(e.a)) {
-		currentBlock_ = blockCache->GetBlockNumberFromStartAddress(e.a);
+		SelectBlockNum(blockCache->GetBlockNumberFromStartAddress(e.a));
 	} else {
 		currentBlock_ = -1;
 	}
@@ -423,11 +433,15 @@ void AddressPromptScreen::CreatePopupContents(UI::ViewGroup *parent) {
 
 	auto dev = GetI18NCategory(I18NCat::DEVELOPER);
 
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	LinearLayout *content = scroll->Add(new LinearLayout(ORIENT_VERTICAL));
+	content->SetSpacing(12.0f);
+
 	addrView_ = new TextView(dev->T("Enter address"), ALIGN_HCENTER, false);
-	parent->Add(addrView_);
+	content->Add(addrView_);
 
 	ViewGroup *grid = new GridLayout(GridLayoutSettings(60, 40));
-	parent->Add(grid);
+	content->Add(grid);
 
 	for (int i = 0; i < 16; ++i) {
 		char temp[16];
@@ -436,7 +450,7 @@ void AddressPromptScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		grid->Add(buttons_[i])->OnClick.Handle(this, &AddressPromptScreen::OnDigitButton);
 	}
 
-	parent->Add(new Button(dev->T("Backspace")))->OnClick.Handle(this, &AddressPromptScreen::OnBackspace);
+	content->Add(new Button(dev->T("Backspace")))->OnClick.Handle(this, &AddressPromptScreen::OnBackspace);
 }
 
 void AddressPromptScreen::OnCompleted(DialogResult result) {

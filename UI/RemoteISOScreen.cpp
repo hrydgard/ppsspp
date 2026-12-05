@@ -55,7 +55,6 @@ static const char * const REPORT_HOSTNAME = "report.ppsspp.org";
 static const int REPORT_PORT = 80;
 
 static bool scanCancelled = false;
-static bool scanAborted = false;
 
 enum class ServerAllowStatus {
 	NO,
@@ -435,8 +434,8 @@ void RemoteISOScreen::CreateSettingsTab(UI::ViewGroup *remoteisoSettings) {
 static void CleanupRemoteISOSubdir() {
 	// Replace spaces and force forward slashes.
 	// TODO: Maybe we should uri escape this after?
-	ReplaceAll(g_Config.sRemoteISOSubdir, " ", "%20");
-	ReplaceAll(g_Config.sRemoteISOSubdir, "\\", "/");
+	g_Config.sRemoteISOSubdir = ReplaceAll(g_Config.sRemoteISOSubdir, " ", "%20");
+	g_Config.sRemoteISOSubdir = ReplaceAll(g_Config.sRemoteISOSubdir, "\\", "/");
 	// Make sure it begins with /.
 	if (g_Config.sRemoteISOSubdir.empty() || g_Config.sRemoteISOSubdir[0] != '/')
 		g_Config.sRemoteISOSubdir = "/" + g_Config.sRemoteISOSubdir;
@@ -469,7 +468,6 @@ void RemoteISOScreen::HandleBrowse(UI::EventParams &e) {
 
 RemoteISOConnectScreen::RemoteISOConnectScreen() {
 	scanCancelled = false;
-	scanAborted = false;
 
 	scanThread_ = std::thread([](RemoteISOConnectScreen *thiz) {
 		SetCurrentThreadName("RemoteISOScan");
@@ -478,16 +476,8 @@ RemoteISOConnectScreen::RemoteISOConnectScreen() {
 }
 
 RemoteISOConnectScreen::~RemoteISOConnectScreen() {
-	int maxWait = 5000;
+	// The thread uses this screen, so it has to be gone before we are. Cancelling makes that quick.
 	scanCancelled = true;
-	while (GetStatus() == ScanStatus::SCANNING || GetStatus() == ScanStatus::LOADING) {
-		sleep_ms(1, "remote-iso-scan");
-		if (--maxWait < 0) {
-			// If it does ever wake up, it may crash... but better than hanging?
-			scanAborted = true;
-			break;
-		}
-	}
 	if (scanThread_.joinable())
 		scanThread_.join();
 }
@@ -575,9 +565,6 @@ void RemoteISOConnectScreen::update() {
 
 void RemoteISOConnectScreen::ExecuteScan() {
 	FindServer(host_, port_);
-	if (scanAborted) {
-		return;
-	}
 
 	std::lock_guard<std::mutex> guard(statusLock_);
 	status_ = host_.empty() ? ScanStatus::FAILED : ScanStatus::FOUND;
@@ -596,9 +583,6 @@ void RemoteISOConnectScreen::ExecuteLoad() {
 	std::string subdir = RemoteSubdir();
 	url_ = FormatRemoteISOUrl(host_.c_str(), port_, subdir.c_str());
 	bool result = LoadGameList(Path(url_), games_);
-	if (scanAborted) {
-		return;
-	}
 
 	if (result && !games_.empty() && !g_Config.bRemoteISOManual) {
 		g_Config.sLastRemoteISOServer = host_;
@@ -607,6 +591,15 @@ void RemoteISOConnectScreen::ExecuteLoad() {
 
 	std::lock_guard<std::mutex> guard(statusLock_);
 	status_ = result ? ScanStatus::LOADED : ScanStatus::FAILED;
+}
+
+bool RemoteISOBrowseScreen::key(const KeyInput &key) {
+	// MainScreen::key() has no Back, since it's normally the bottom screen.
+	if ((key.flags & KeyInputFlags::DOWN) && UI::IsEscapeKey(key)) {
+		TriggerFinish(DR_BACK);
+		return true;
+	}
+	return MainScreen::key(key);
 }
 
 void RemoteISOBrowseScreen::CreateViews() {

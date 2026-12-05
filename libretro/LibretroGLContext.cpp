@@ -7,9 +7,6 @@
 
 #if PPSSPP_PLATFORM(SWITCH)
 #include "Common/GPU/OpenGL/GLCommon.h"
-#include <glsym/rglgen.h>
-// not in libretro-common's glsym map (GLSwitch.h)
-PPSSPP_PFNGLCLIPCONTROLPROC ppsspp_glClipControl;
 #endif
 #include "libretro/LibretroGLContext.h"
 
@@ -25,8 +22,12 @@ void LibretroGLContext::CreateDrawContext() {
 #if PPSSPP_PLATFORM(SWITCH)
     // No glew here - entry points come from eglGetProcAddress through glsym.
     if (!glewInitDone) {
-        rglgen_resolve_symbols(&eglGetProcAddress);
-        ppsspp_glClipControl = (PPSSPP_PFNGLCLIPCONTROLPROC)eglGetProcAddress("glClipControl");
+#ifdef __SWITCH2__
+        // A dynamic core: EGL is the frontend's
+        ResolveSwitchGLSymbols((GLSwitchProc (*)(const char *))hw_render_.get_proc_address);
+#else
+        ResolveSwitchGLSymbols(&eglGetProcAddress);
+#endif
         glewInitDone = true;
     }
 #elif !defined(USING_GLES2)

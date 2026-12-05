@@ -16,6 +16,7 @@ private:
 
 	// Uses the current ListType
 	void FillBlockList();
+	void SelectBlockNum(int blockNum);
 
 	UI::LinearLayout *leftDisasm_ = nullptr;
 	UI::LinearLayout *rightDisasm_ = nullptr;

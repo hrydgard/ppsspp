@@ -133,6 +133,13 @@ static void BuildGeneralPage(SettingsPage *page) {
 	using namespace UI;
 	SettingsPageHost *host = page->Host();
 
+	page->Header();
+	page->Setting(&g_Config.bShowDeveloperMenu);
+	page->Custom("Debug overlay", [host](UI::ViewGroup *parent) -> UI::View * {
+		AddOverlayList(parent, host->PageScreenManager());
+		return parent->GetViewByIndex(parent->GetNumSubviews() - 1);
+	});
+
 	page->Header({ I18NCat::SYSTEM, "CPU Core" });
 
 	bool canUseJit = System_GetPropertyBool(SYSPROP_CAN_JIT);
@@ -160,12 +167,6 @@ static void BuildGeneralPage(SettingsPage *page) {
 
 	page->Choice("JIT debug tools").OpensScreen().OnClick([host](UI::EventParams &e) {
 		OnJitDebugTools(host);
-	});
-	page->Setting(&g_Config.bShowDeveloperMenu);
-
-	page->Custom("Debug overlay", [host](UI::ViewGroup *parent) -> UI::View * {
-		AddOverlayList(parent, host->PageScreenManager());
-		return parent->GetViewByIndex(parent->GetNumSubviews() - 1);
 	});
 
 	page->Header({ I18NCat::MAINSETTINGS, "General" });
@@ -195,16 +196,19 @@ static void BuildGeneralPage(SettingsPage *page) {
 		page->Setting(&g_Config.bGpuLogProfiler);
 	}
 
+	page->Setting(&g_Config.bAutoSaveLoadSymbols);
+
 	auto debuggerAllowed = [] {
 		return !WebServerStopped(WebServerFlags::DEBUGGER);
 	};
+
+	page->Header({ I18NCat::DEVELOPER, "Remote debugger" });
 	page->Bool("Allow remote debugger", debuggerAllowed, &SetRemoteDebuggerAllowed).EnabledFunc([] {
 		return !WebServerStopping(WebServerFlags::DEBUGGER);
 	});
 	page->Setting(&g_Config.bRemoteDebuggerLocal).EnabledFunc(debuggerAllowed);
 
-	page->Setting(&g_Config.bAutoSaveLoadSymbols);
-
+	page->Header();
 	page->Choice("GPI/GPO switches/LEDs").OnClick([host](UI::EventParams &e) {
 		host->PageScreenManager()->push(new GPIGPOScreen(T(I18NCat::DEVELOPER, "GPI/GPO switches/LEDs")));
 	});
@@ -510,6 +514,13 @@ static void BuildGraphicsPage(SettingsPage *page) {
 
 	page->Setting(&g_Config.iDisplayRefreshRate);
 
+	page->Setting(&g_Config.iDepthRasterMode).Disabled(&g_Config.bSoftwareRendering).Setup([](View *view) {
+		PopupMultiChoice *depthRasterMode = static_cast<PopupMultiChoice *>(view);
+		depthRasterMode->SetDefault(DefaultDepthRaster());
+		depthRasterMode->SetChoiceIcon(3, ImageID("I_WARNING"));  // It's a performance trap.
+	});
+
+	// Shown on every backend: the overlays setting is how you get back into Vulkan when one crashes it.
 	page->Header({ I18NCat::GRAPHICS, "Vulkan" });
 	page->Setting(&g_Config.bVulkanDisableImplicitLayers);
 
@@ -526,15 +537,9 @@ static void BuildGraphicsPage(SettingsPage *page) {
 		});
 	}
 
-	page->Setting(&g_Config.iDepthRasterMode).Disabled(&g_Config.bSoftwareRendering).Setup([](View *view) {
-		PopupMultiChoice *depthRasterMode = static_cast<PopupMultiChoice *>(view);
-		depthRasterMode->SetDefault(DefaultDepthRaster());
-		depthRasterMode->SetChoiceIcon(3, ImageID("I_WARNING"));  // It's a performance trap.
-	});
-
-	page->Header("Ubershaders");
 	if (draw->GetShaderLanguageDesc().bitwiseOps && !draw->GetBugs().Has(Draw::Bugs::UNIFORM_INDEXING_BROKEN)) {
 		// If the above if fails, the checkbox is redundant since it'll be force disabled anyway.
+		page->Header("Ubershaders");
 		page->Setting(&g_Config.bUberShaderVertex);
 	}
 

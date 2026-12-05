@@ -13,17 +13,19 @@ TabHolder::TabHolder(Orientation orientation, float stripSize, TabHolderFlags fl
 	SetSpacing(0.0f);
 	if (orientation == ORIENT_HORIZONTAL) {
 		// This orientation supports adding a back button.
-		tabStrip_ = new ChoiceStrip(orientation, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+		tabStrip_ = new ChoiceStrip(orientation, new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT));
 		tabStrip_->SetTopTabs(true);
+		SetPadding(Margins(0, 12, 0, 0));
 
 		if (flags & TabHolderFlags::BackButton) {
-			ViewGroup *container = new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT));
-			Choice *c = new Choice(ImageID("I_CHEVRON_LEFT"), new LinearLayoutParams(ITEM_HEIGHT, ITEM_HEIGHT));
-			c->OnClick.Add([](EventParams &e) {
+			LinearLayout *container = new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 0, 0, 0)));
+			container->SetSpacing(12);
+			Choice *backButton = new Choice(ImageID("I_CHEVRON_LEFT"), new LinearLayoutParams(ITEM_HEIGHT, ITEM_HEIGHT));
+			backButton->OnClick.Add([](EventParams &e) {
 				e.bubbleResult = DR_BACK;
 			});
-			c->SetRoundCorners(RoundCorners::All);
-			container->Add(c);
+			backButton->SetRoundCorners(RoundCorners::Top);
+			container->Add(backButton);
 			tabScroll_ = new ScrollView(orientation, new LinearLayoutParams(1.0f));
 			tabScroll_->Add(tabStrip_);
 			container->Add(tabScroll_);

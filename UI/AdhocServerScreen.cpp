@@ -21,6 +21,7 @@
 #include "Common/UI/ScreenManager.h"
 #include "Common/Data/Text/Parsers.h"
 #include "Common/StringUtils.h"
+#include "Common/Thread/ThreadUtil.h"
 #include "Common/Net/HTTPClient.h"
 #include "Core/HLE/sceNetAdhoc.h"
 #include "UI/MiscViews.h"
@@ -217,7 +218,7 @@ private:
 };
 
 AdhocServerCompactInfo::AdhocServerCompactInfo(const AdhocServerListEntry &entry, UI::LayoutParams *layoutParams)
-	: UI::LinearLayout(ORIENT_HORIZONTAL, new UI::LinearLayoutParams(UI::FILL_PARENT, UI::WRAP_CONTENT)), entry_(entry) {
+	: UI::LinearLayout(ORIENT_HORIZONTAL, layoutParams ? layoutParams : new UI::LinearLayoutParams(UI::FILL_PARENT, UI::WRAP_CONTENT)), entry_(entry) {
 	using namespace UI;
 
 	SetSpacing(5.0f);
@@ -395,13 +396,17 @@ void AdhocServerInfoScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		if (!entry_.statusWebUrl.empty()) {
 			buttonStrip->Add(CreateLinkButton(entry_.statusWebUrl, ni->T("Status")));
 		}
-		if (!entry_.statusXmlUrl.empty()) {
-			buttonStrip->Add(CreateLinkButton(entry_.statusXmlUrl, ni->T("Status")));
-		}
+	} else if (statusFailed_) {
+		auto di = GetI18NCategory(I18NCat::DIALOG);
+		content->Add(new NoticeView(NoticeLevel::WARN, di->T("Failed to connect to server, check your internet connection."), ""))->SetWrapText(true);
 	} else {
 		CreateAdhocServerGameList(content, games_, statusRequest_.get() ? true : false);
 	}
 
+	if (buttonStrip->GetNumSubviews() == 0) {
+		// No links for this server.
+		buttonStrip->SetVisibility(V_GONE);
+	}
 	buttonStrip->SetRoundCorners();
 
 	scroll->Add(content);
@@ -412,8 +417,11 @@ void AdhocServerInfoScreen::update() {
 	UI::PopupScreen::update();
 	if (statusRequest_ && statusRequest_->Done()) {
 		std::string data;
+		statusFailed_ = statusRequest_->Failed();
 		statusRequest_->buffer().TakeAll(&data);
-		if (endsWith(statusRequest_->url(), ".xml")) {
+		if (statusFailed_) {
+			games_.clear();
+		} else if (endsWith(statusRequest_->url(), ".xml")) {
 			games_ = ParseStatusXML(data);
 		} else {
 			games_ = ParseDataJson(data);
@@ -546,20 +554,17 @@ AdhocServerRow::AdhocServerRow(std::string *editValue, const AdhocServerListEntr
 
 AdhocServerScreen::AdhocServerScreen(std::string *value, std::string_view title)
 	: UI::PopupScreen(title, T(I18NCat::DIALOG, "OK"), T(I18NCat::DIALOG, "Cancel")), value_(value) {
-	resolver_ = std::thread([](AdhocServerScreen *thiz) {
-		thiz->ResolverThread();
-	}, this);
+	resolver_ = std::make_shared<Resolver>();
+	std::thread(&AdhocServerScreen::ResolverThread, resolver_).detach();
 	editValue_ = *value;
 	AdhocLoadServerList(AdhocLoadListMode::AllSourcesAsync);
 }
 
 AdhocServerScreen::~AdhocServerScreen() {
-	{
-		std::unique_lock<std::mutex> guard(resolverLock_);
-		resolverState_ = ResolverState::QUIT;
-		resolverCond_.notify_one();
-	}
-	resolver_.join();
+	// The thread exits on its own, after any lookup it's in the middle of.
+	std::unique_lock<std::mutex> guard(resolver_->lock);
+	resolver_->state = ResolverState::QUIT;
+	resolver_->cond.notify_one();
 }
 
 void AdhocServerScreen::sendMessage(UIMessage message, const char *value) {
@@ -607,6 +612,9 @@ void AdhocServerScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		localhostEntry.name = "localhost";
 		localhostEntry.host = "localhost";
 		localEntries.push_back(localhostEntry);
+		if (editValue_ == localhostEntry.host) {
+			currentServerFound = true;
+		}
 
 		std::vector<std::string> listIP;
 		net::GetLocalIP4List(listIP);
@@ -691,10 +699,12 @@ void AdhocServerScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		row->SetTag(entry.host);
 	};
 
-	if (!customEntries.empty()) {
+	// The current server gets a custom entry if it's in none of the lists.
+	const bool addCurrentServer = !currentServerFound && !editValue_.empty();
+	if (!customEntries.empty() || addCurrentServer) {
 		CollapsibleSection *customSection = innerView->Add(new CollapsibleSection(n->T("Custom server list"), new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
-		if (!currentServerFound) {
+		if (addCurrentServer) {
 			// Add the entry to one of the lists.
 			AdhocServerListEntry entry;
 			entry.name = editValue_;
@@ -735,23 +745,34 @@ void AdhocServerScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	progressView_->SetVisibility(UI::V_GONE);
 }
 
-void AdhocServerScreen::ResolverThread() {
-	std::unique_lock<std::mutex> guard(resolverLock_);
+void AdhocServerScreen::ResolverThread(std::shared_ptr<Resolver> resolver) {
+	SetCurrentThreadName("AdhocResolver");
+	std::unique_lock<std::mutex> guard(resolver->lock);
 
-	while (resolverState_ != ResolverState::QUIT) {
-		resolverCond_.wait(guard);
-
-		if (resolverState_ == ResolverState::QUEUED) {
-			resolverState_ = ResolverState::PROGRESS;
-
-			addrinfo *resolved = nullptr;
-			std::string err;
-			toResolveResult_ = net::DNSResolve(toResolve_, "80", &resolved, err);
-			if (resolved)
-				net::DNSResolveFree(resolved);
-
-			resolverState_ = ResolverState::READY;
+	while (true) {
+		resolver->cond.wait(guard, [&] {
+			return resolver->state == ResolverState::QUEUED || resolver->state == ResolverState::QUIT;
+		});
+		if (resolver->state == ResolverState::QUIT) {
+			break;
 		}
+		resolver->state = ResolverState::PROGRESS;
+		const std::string host = resolver->toResolve;
+
+		// Not under the lock, this can block for a long time.
+		guard.unlock();
+		addrinfo *resolved = nullptr;
+		std::string err;
+		const bool result = net::DNSResolve(host, "80", &resolved, err);
+		if (resolved)
+			net::DNSResolveFree(resolved);
+		guard.lock();
+
+		if (resolver->state == ResolverState::QUIT) {
+			break;
+		}
+		resolver->result = result;
+		resolver->state = ResolverState::READY;
 	}
 }
 
@@ -766,12 +787,8 @@ bool AdhocServerScreen::CanComplete(DialogResult result) {
 		return true;
 	}
 
-	// Currently running.
-	if (resolverState_ == ResolverState::PROGRESS)
-		return false;
-
-	std::lock_guard<std::mutex> guard(resolverLock_);
-	switch (resolverState_) {
+	std::lock_guard<std::mutex> guard(resolver_->lock);
+	switch (resolver_->state) {
 	case ResolverState::PROGRESS:
 	case ResolverState::QUIT:
 		return false;
@@ -781,12 +798,12 @@ bool AdhocServerScreen::CanComplete(DialogResult result) {
 		break;
 
 	case ResolverState::READY:
-		if (toResolve_ == value) {
+		if (resolver_->toResolve == value) {
 			// Reset the state, nothing there now.
-			resolverState_ = ResolverState::WAITING;
-			toResolve_.clear();
+			resolver_->state = ResolverState::WAITING;
+			resolver_->toResolve.clear();
 			lastResolved_ = value;
-			lastResolvedResult_ = toResolveResult_;
+			lastResolvedResult_ = resolver_->result;
 
 			if (lastResolvedResult_) {
 				progressView_->SetVisibility(UI::V_GONE);
@@ -802,9 +819,9 @@ bool AdhocServerScreen::CanComplete(DialogResult result) {
 		break;
 	}
 
-	resolverState_ = ResolverState::QUEUED;
-	toResolve_ = value;
-	resolverCond_.notify_one();
+	resolver_->state = ResolverState::QUEUED;
+	resolver_->toResolve = value;
+	resolver_->cond.notify_one();
 
 	progressView_->SetText(n->T("Validating address..."));
 	progressView_->SetLevel(NoticeLevel::INFO);

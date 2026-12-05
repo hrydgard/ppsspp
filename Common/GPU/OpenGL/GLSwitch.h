@@ -6742,7 +6742,7 @@ extern PFNGLCOPYIMAGESUBDATAOES __glCopyImageSubDataOES;
 #endif // glWindowPos2dARB
 #define glWindowPos2dARB __glWindowPos2dARB
 #ifdef glWindowPos2dv
-#undef 
+#undef glWindowPos2dv
 #endif // glWindowPos2dv
 #define glWindowPos2dv __glWindowPos2dv
 #ifdef glWindowPos2dvARB

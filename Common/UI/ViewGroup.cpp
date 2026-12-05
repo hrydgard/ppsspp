@@ -301,6 +301,36 @@ bool ViewGroup::SubviewFocused(View *queryView) {
 	return false;
 }
 
+void ViewGroup::AutoRoundChildren(RoundCorners outerCorners, Orientation orientation, float spacing) {
+	// Easy case first: There's spacing, just apply round corners to all subviews.
+	if (spacing > 0.0f) {
+		for (View *view : views_) {
+			view->SetRoundCorners(outerCorners);
+		}
+		return;
+	}
+
+	// Harder: There's no space, so only the first and last view will get rounded corners.
+	bool seenVisible = false;
+	View *lastVisible = nullptr;
+	for (View *view : views_) {
+		if (view->GetVisibility() == V_GONE) {
+			continue;
+		}
+		if (!seenVisible) {
+			// First visible view, round the leading edge.
+			view->SetRoundCorners((RoundCorners)((u32)(orientation == ORIENT_HORIZONTAL ? RoundCorners::Left : RoundCorners::Top) & (u32)outerCorners));
+			seenVisible = true;
+		} else {
+			view->SetRoundCorners(RoundCorners::None);
+		}
+		lastVisible = view;
+	}
+	if (lastVisible) {
+		lastVisible->SetRoundCorners(lastVisible->GetRoundCorners() | (RoundCorners)((u32)(orientation == ORIENT_HORIZONTAL ? RoundCorners::Right : RoundCorners::Bottom) & (u32)outerCorners));
+	}
+}
+
 // Directional focus moves, the way Android's FocusFinder (and the W3C spatial navigation draft)
 // do them. Only views that lie in the direction of the move are candidates. Of those, one that the
 // origin's "beam" (its extent across the direction of the move) hits beats one off to the side,
@@ -674,7 +704,9 @@ void LinearLayout::Measure(const UIContext &dc, MeasureSpec horiz, MeasureSpec v
 		}
 	}
 
-	weightZeroSum += spacing_ * (numVisible - 1);
+	if (numVisible > 1) {
+		weightZeroSum += spacing_ * (numVisible - 1);
+	}
 
 	// Alright, got the sum. Let's take the remaining space after the fixed-size views,
 	// and distribute among the weighted ones.
@@ -854,33 +886,7 @@ void LinearLayout::Layout() {
 // Ignores invisible views.
 void LinearLayout::SetRoundCorners(RoundCorners outerCorners) {
 	roundCorners_ = outerCorners;
-	// Easy case first: There's spacing, just apply round corners to all subviews.
-	if (spacing_ > 0.0f) {
-		for (View *view : views_) {
-			view->SetRoundCorners(outerCorners);
-		}
-		return;
-	}
-
-	// Harder: There's no space, so only the first and last view will get rounded corners.
-	bool seenVisible = false;
-	View *lastVisible = nullptr;
-	for (View *view : views_) {
-		if (view->GetVisibility() == V_GONE) {
-			continue;
-		}
-		if (!seenVisible) {
-			// First visible view, round the leading edge.
-			view->SetRoundCorners((RoundCorners)((u32)(orientation_ == ORIENT_HORIZONTAL ? RoundCorners::Left : RoundCorners::Top) & (u32)outerCorners));
-			seenVisible = true;
-		} else {
-			view->SetRoundCorners(RoundCorners::None);
-		}
-		lastVisible = view;
-	}
-	if (lastVisible) {
-		lastVisible->SetRoundCorners(lastVisible->GetRoundCorners() | (RoundCorners)((u32)(orientation_ == ORIENT_HORIZONTAL ? RoundCorners::Right : RoundCorners::Bottom) & (u32)outerCorners));
-	}
+	AutoRoundChildren(outerCorners, orientation_, spacing_);
 }
 
 std::string LinearLayoutList::DescribeText() const {
@@ -1054,6 +1060,11 @@ void FlowLayout::Layout() {
 	}
 }
 
+void FlowLayout::SetRoundCorners(RoundCorners outerCorners) {
+	roundCorners_ = outerCorners;
+	AutoRoundChildren(outerCorners, ORIENT_HORIZONTAL, spacing_);
+}
+
 void AnchorLayout::Measure(const UIContext &dc, MeasureSpec horiz, MeasureSpec vert) {
 	MeasureBySpec(layoutParams_->width, 0.0f, horiz, &measuredWidth_);
 	MeasureBySpec(layoutParams_->height, 0.0f, vert, &measuredHeight_);
@@ -1216,7 +1227,7 @@ void GridLayout::Measure(const UIContext &dc, MeasureSpec horiz, MeasureSpec ver
 	if (numColumns_ <= 0) numColumns_ = 1;
 	int numRows = (numItems + (numColumns_ - 1)) / numColumns_;
 
-	float estimatedHeight = (settings_.rowHeight + settings_.spacing) * numRows + padding_.vert();
+	float estimatedHeight = (settings_.rowHeight + settings_.spacing) * numRows - settings_.spacing + padding_.vert();
 
 	MeasureBySpec(layoutParams_->height, estimatedHeight, vert, &measuredHeight_);
 }

@@ -144,6 +144,8 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 				// We copy the framebuffer here, as doing so will wipe any blend state if we do it later.
 				// fboTexNeedsBind_ won't be set if we can read directly from the target.
 				if (fboTexBindState == FBO_TEX_COPY_BIND_TEX) {
+					// A copy drawn with a shader binds its source to slot 0, which the draw's own texture is already in.
+					const GLRTextureBinding drawTexture = renderManager->GetTextureBinding(TEX_SLOT_PSP_TEXTURE);
 					// Note that this is positions, not UVs, that we need the copy from.
 					framebufferManager_->BindFramebufferAsColorTexture(1, framebufferManager_->GetCurrentRenderVFB(), ShaderReadBindFlags(), 0);
 					// If we are rendering at a higher resolution, linear is probably best for the dest color.
@@ -151,6 +153,7 @@ void DrawEngineGLES::ApplyDrawState(int prim) {
 					fboTexBound_ = true;
 
 					framebufferManager_->RebindFramebuffer("RebindFramebuffer - ApplyDrawState");
+					renderManager->RestoreTextureBinding(TEX_SLOT_PSP_TEXTURE, drawTexture);
 					// Must dirty blend state here so we re-copy next time.  Example: Lunar's spell effects.
 					dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE;
 					gstate_c.Dirty(DIRTY_BLEND_STATE);

@@ -30,7 +30,8 @@
 // EGL pbuffer, which stands in for the backbuffer.
 class AndroidHeadlessGLContext : public GraphicsContext {
 public:
-	AndroidHeadlessGLContext(int width, int height) : width_(width), height_(height) {}
+	// forceGLES2: create a 2.0 context and use only what 2.0 has, even where the driver has more.
+	AndroidHeadlessGLContext(int width, int height, bool forceGLES2) : width_(width), height_(height), forceGLES2_(forceGLES2) {}
 	~AndroidHeadlessGLContext() { delete draw_; }
 
 	bool InitAPI(void *wnd, std::string *deviceNameSetting, std::string *errorMessage) override;
@@ -72,6 +73,7 @@ private:
 	EGLContext context_ = EGL_NO_CONTEXT;
 	int width_;
 	int height_;
+	bool forceGLES2_;
 };
 
 #endif

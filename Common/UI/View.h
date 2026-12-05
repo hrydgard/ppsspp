@@ -1211,6 +1211,8 @@ class ClickableTextView : public TextView {
 public:
 	ClickableTextView(std::string_view text, LayoutParams *layoutParams = 0)
 		: TextView(text, layoutParams) {}
+	ClickableTextView(std::string_view text, int alignFlags, LayoutParams *layoutParams = 0)
+		: TextView(text, alignFlags, layoutParams) {}
 	bool Touch(const TouchInput &input) override;
 	bool Key(const KeyInput &input) override;
 

@@ -4241,6 +4241,26 @@ bool TestUmdDiscType() {
 	return true;
 }
 
+bool TestDirectoryFileSystemRemove() {
+	const Path root = UnitTestTempPath("unittest_dirfs_remove");
+	File::DeleteDirRecursively(root);
+	File::CreateFullPath(root / "Dir");
+	File::WriteStringToFile(false, "x", root / "Dir/File.bin");
+
+	EXPECT_FALSE(File::Delete(root / "Dir/missing.bin", true));
+
+	SequentialHandleAllocator handles;
+	DirectoryFileSystem fs(&handles, root);
+	EXPECT_FALSE(fs.RemoveFile("/Dir/missing.bin"));
+	// The PSP's file systems ignore case, so on a case-sensitive host this has to find the file.
+	EXPECT_TRUE(fs.RemoveFile("/dir/FILE.BIN"));
+	EXPECT_FALSE(File::Exists(root / "Dir/File.bin"));
+	EXPECT_FALSE(fs.RemoveFile("/dir/FILE.BIN"));
+
+	File::DeleteDirRecursively(root);
+	return true;
+}
+
 bool TestGEDumpGameID() {
 	std::string id;
 	// PPSSPP's own dump names.
@@ -5385,6 +5405,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(FatShortNames),
 	TEST_ITEM(GEDumpGameID),
 	TEST_ITEM(UmdDiscType),
+	TEST_ITEM(DirectoryFileSystemRemove),
 	TEST_ITEM(QueueBuf),
 	TEST_ITEM(RequestManager),
 	TEST_ITEM(StackWalk),

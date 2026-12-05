@@ -241,7 +241,7 @@ private:
 	// Open variables.
 	ImConfig cfg_{};
 
-	ImCommand externalCommand_;
+	ImCommand externalCommand_{};
 
 	// Quick scroll strip: the last debugger window the user touched (ImGui window ID).
 	ImGuiID quickScrollTarget_ = 0;

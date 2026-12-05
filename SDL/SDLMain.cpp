@@ -23,7 +23,10 @@ SDLJoystick *joystick = NULL;
 #include <thread>
 #include <locale>
 
+#if !PPSSPP_PLATFORM(SWITCH)
+// It runs an external program (zenity, kdialog...), and the Switch has none.
 #include "ext/portable-file-dialogs/portable-file-dialogs.h"
+#endif
 
 #include "ext/imgui/imgui.h"
 #include "ext/imgui/imgui_impl_platform.h"
@@ -89,6 +92,7 @@ SDLJoystick *joystick = NULL;
 #endif
 
 #if PPSSPP_PLATFORM(SWITCH)
+#include <sys/iosupport.h>  // devoptab_list
 #define LIBNX_SWKBD_LIMIT 500 // enforced by HOS
 extern u32 __nx_applet_type; // Not exposed through a header?
 #endif
@@ -888,7 +892,7 @@ bool System_MakeRequest(SystemRequestType type, int requestId, const std::string
 		DarwinFileSystemServices::presentDirectoryPanel(callback, /* allowFiles = */ false, /* allowDirectories = */ true);
 		return true;
 	}
-#else
+#elif !PPSSPP_PLATFORM(SWITCH)
 	case SystemRequestType::BROWSE_FOR_IMAGE:
 	{
 		// TODO: Add non-blocking support.
@@ -1363,6 +1367,8 @@ case SYSPROP_HAS_FOLDER_BROWSER:
 case SYSPROP_HAS_FILE_BROWSER:
 #if PPSSPP_PLATFORM(MAC)
 		return true;
+#elif PPSSPP_PLATFORM(SWITCH)
+		return false;
 #else
 		return pfd::settings::available();
 #endif
@@ -2061,7 +2067,13 @@ int main(int argc, char *argv[]) {
 
 #ifdef HAVE_LIBNX
 	socketInitializeDefault();
-	nxlinkStdio();
+	if (nxlinkStdio() < 0) {
+		// No nxlink host to log to. svcOutputDebugString reaches a debugger, and emulators
+		// (Ryujinx) put it in their own log.
+		consoleDebugInit(debugDevice_SVC);
+		devoptab_list[STD_OUT] = devoptab_list[STD_ERR];
+		setvbuf(stdout, nullptr, _IOLBF, 0);
+	}
 #else // HAVE_LIBNX
 	// Ignore sigpipe.
 	if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {

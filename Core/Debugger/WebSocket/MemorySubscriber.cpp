@@ -30,6 +30,12 @@
 #include "Core/Reporting.h"
 #include "Core/System.h"
 
+// A request waits in the CPU thread's queue, and the game can shut down meanwhile. The handlers
+// check this before queueing, to fail fast, and again on the CPU thread before touching memory.
+static bool MemoryGone() {
+	return !currentDebugMIPS->isAlive() || !Memory::IsActive();
+}
+
 DebuggerSubscriber *WebSocketMemoryInit(DebuggerEventHandlerMap &map) {
 	// No need to bind or alloc state, these are all global.
 	map["memory.read_u8"] = &WebSocketMemoryReadU8;
@@ -70,12 +76,20 @@ void WebSocketMemoryReadU8(DebuggerRequest &req) {
 
 	// Route the actual memory read to the CPU thread instead of poking at it directly
 	// from this WebSocket handler thread - see Core_RunOnCPUThread() in Core.h.
+	bool gone = false;
 	Core_RunOnCPUThread([&] {
+		if (MemoryGone()) {
+			gone = true;
+			return;
+		}
 		JsonWriter &json = req.Respond();
 		json.writeUint("value", Memory::ReadUnchecked_U8(addr));
 		// Alias: cpu.getReg and cpu.getAllRegs call this uintValue. Same number, both names.
 		json.writeUint("uintValue", Memory::ReadUnchecked_U8(addr));
 	});
+	if (gone) {
+		return req.Fail("CPU not started");
+	}
 }
 
 // Read two bytes from memory (memory.read_u16)
@@ -102,11 +116,19 @@ void WebSocketMemoryReadU16(DebuggerRequest &req) {
 
 	// Route the actual memory read to the CPU thread instead of poking at it directly
 	// from this WebSocket handler thread - see Core_RunOnCPUThread() in Core.h.
+	bool gone = false;
 	Core_RunOnCPUThread([&] {
+		if (MemoryGone()) {
+			gone = true;
+			return;
+		}
 		JsonWriter &json = req.Respond();
 		json.writeUint("value", Memory::ReadUnchecked_U16(addr));
 		json.writeUint("uintValue", Memory::ReadUnchecked_U16(addr));
 	});
+	if (gone) {
+		return req.Fail("CPU not started");
+	}
 }
 
 // Read four bytes from memory (memory.read_u32)
@@ -133,11 +155,19 @@ void WebSocketMemoryReadU32(DebuggerRequest &req) {
 
 	// Route the actual memory read to the CPU thread instead of poking at it directly
 	// from this WebSocket handler thread - see Core_RunOnCPUThread() in Core.h.
+	bool gone = false;
 	Core_RunOnCPUThread([&] {
+		if (MemoryGone()) {
+			gone = true;
+			return;
+		}
 		JsonWriter &json = req.Respond();
 		json.writeUint("value", Memory::ReadUnchecked_U32(addr));
 		json.writeUint("uintValue", Memory::ReadUnchecked_U32(addr));
 	});
+	if (gone) {
+		return req.Fail("CPU not started");
+	}
 }
 
 // Read bytes from memory (memory.read)
@@ -170,10 +200,18 @@ void WebSocketMemoryRead(DebuggerRequest &req) {
 	// happens back on this WebSocket thread afterward, so it doesn't block the CPU thread's frame
 	// pump for a large 'size'.
 	std::vector<uint8_t> raw(size);
+	bool gone = false;
 	Core_RunOnCPUThread([&] {
+		if (MemoryGone()) {
+			gone = true;
+			return;
+		}
 		if (size != 0)
 			memcpy(raw.data(), Memory::GetPointerUnchecked(addr), size);
 	});
+	if (gone) {
+		return req.Fail("CPU not started");
+	}
 
 	JsonWriter &json = req.Respond();
 	// Start a value without any actual data yet...
@@ -227,13 +265,21 @@ void WebSocketMemoryReadString(DebuggerRequest &req) {
 	// WebSocket handler thread - see Core_RunOnCPUThread() in Core.h. Only the raw copy happens on
 	// the CPU thread - the base64 encoding itself happens back on this WebSocket thread afterward.
 	std::string raw;
+	bool gone = false;
 	Core_RunOnCPUThread([&] {
+		if (MemoryGone()) {
+			gone = true;
+			return;
+		}
 		// Let's try to avoid crashing and get a safe length.
 		const uint8_t *p = Memory::GetPointerUnchecked(addr);
 		size_t longest = Memory::ClampValidSizeAt(addr, Memory::g_MemorySize);
 		size_t len = strnlen((const char *)p, longest);
 		raw.assign((const char *)p, len);
 	});
+	if (gone) {
+		return req.Fail("CPU not started");
+	}
 
 	JsonWriter &json = req.Respond();
 	if (type == "utf-8") {
@@ -272,7 +318,12 @@ void WebSocketMemoryWriteU8(DebuggerRequest &req) {
 
 	// Route the actual memory write to the CPU thread instead of poking at it directly
 	// from this WebSocket handler thread - see Core_RunOnCPUThread() in Core.h.
+	bool gone = false;
 	Core_RunOnCPUThread([&] {
+		if (MemoryGone()) {
+			gone = true;
+			return;
+		}
 		Memory::WriteUnchecked_U8(val, addr);
 		currentMIPS->InvalidateICacheRangeDeferred(addr, 1);
 		Reporting::NotifyDebugger();
@@ -282,6 +333,9 @@ void WebSocketMemoryWriteU8(DebuggerRequest &req) {
 		// Alias: cpu.getReg and cpu.getAllRegs call this uintValue. Same number, both names.
 		json.writeUint("uintValue", Memory::ReadUnchecked_U8(addr));
 	});
+	if (gone) {
+		return req.Fail("CPU not started");
+	}
 }
 
 // Write two bytes to memory (memory.write_u16)
@@ -310,7 +364,12 @@ void WebSocketMemoryWriteU16(DebuggerRequest &req) {
 
 	// Route the actual memory write to the CPU thread instead of poking at it directly
 	// from this WebSocket handler thread - see Core_RunOnCPUThread() in Core.h.
+	bool gone = false;
 	Core_RunOnCPUThread([&] {
+		if (MemoryGone()) {
+			gone = true;
+			return;
+		}
 		Memory::WriteUnchecked_U16(val, addr);
 		currentMIPS->InvalidateICacheRangeDeferred(addr, 2);
 		Reporting::NotifyDebugger();
@@ -319,6 +378,9 @@ void WebSocketMemoryWriteU16(DebuggerRequest &req) {
 		json.writeUint("value", Memory::ReadUnchecked_U16(addr));
 		json.writeUint("uintValue", Memory::ReadUnchecked_U16(addr));
 	});
+	if (gone) {
+		return req.Fail("CPU not started");
+	}
 }
 
 // Write four bytes to memory (memory.write_u32)
@@ -347,7 +409,12 @@ void WebSocketMemoryWriteU32(DebuggerRequest &req) {
 
 	// Route the actual memory write to the CPU thread instead of poking at it directly
 	// from this WebSocket handler thread - see Core_RunOnCPUThread() in Core.h.
+	bool gone = false;
 	Core_RunOnCPUThread([&] {
+		if (MemoryGone()) {
+			gone = true;
+			return;
+		}
 		Memory::WriteUnchecked_U32(val, addr);
 		currentMIPS->InvalidateICacheRangeDeferred(addr, 4);
 		Reporting::NotifyDebugger();
@@ -356,6 +423,9 @@ void WebSocketMemoryWriteU32(DebuggerRequest &req) {
 		json.writeUint("value", Memory::ReadUnchecked_U32(addr));
 		json.writeUint("uintValue", Memory::ReadUnchecked_U32(addr));
 	});
+	if (gone) {
+		return req.Fail("CPU not started");
+	}
 }
 
 // Write bytes to memory (memory.write)
@@ -388,7 +458,12 @@ void WebSocketMemoryWrite(DebuggerRequest &req) {
 
 	// Route the actual memory write to the CPU thread instead of poking at it directly
 	// from this WebSocket handler thread - see Core_RunOnCPUThread() in Core.h.
+	bool gone = false;
 	Core_RunOnCPUThread([&] {
+		if (MemoryGone()) {
+			gone = true;
+			return;
+		}
 		currentMIPS->InvalidateICacheRangeDeferred(addr, size);
 		if (size != 0) {
 			Memory::MemcpyUnchecked(addr, &value[0], size);
@@ -396,6 +471,9 @@ void WebSocketMemoryWrite(DebuggerRequest &req) {
 		Reporting::NotifyDebugger();
 		req.Respond();
 	});
+	if (gone) {
+		return req.Fail("CPU not started");
+	}
 }
 
 // Search memory for a value or byte pattern (memory.search)
@@ -505,7 +583,12 @@ void WebSocketMemorySearch(DebuggerRequest &req) {
 	// Note: 'size' has no cap beyond valid memory range, so a very large scan will still block the
 	// CPU thread's own frame pump for its duration - at least the parameter validation above no
 	// longer costs a round trip through the queue first.
+	bool gone = false;
 	Core_RunOnCPUThread([&] {
+		if (MemoryGone()) {
+			gone = true;
+			return;
+		}
 
 		const uint8_t *base = Memory::GetPointerUnchecked(addr);
 		std::vector<uint32_t> matches;
@@ -546,4 +629,7 @@ void WebSocketMemorySearch(DebuggerRequest &req) {
 		json.pop();
 		json.writeBool("truncated", truncated);
 	});
+	if (gone) {
+		return req.Fail("CPU not started");
+	}
 }

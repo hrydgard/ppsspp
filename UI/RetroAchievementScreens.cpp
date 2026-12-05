@@ -44,7 +44,10 @@ AudioFileChooser::AudioFileChooser(RequesterToken token, std::string *value, std
 		float achievementVolume = Volume100ToMultiplier(g_Config.iAchievementVolume);
 		g_BackgroundAudio.SFX().Play(sound_, achievementVolume);
 	});
-	Add(new FileChooserChoice(token, value, title, BrowseFileType::SOUND_EFFECT, new LinearLayoutParams(1.0f)))->OnChange.Add([sound, value](UI::EventParams &e) {
+	// The file chooser has already written the new path by the time it tells us, so this is what to go
+	// back to (and what's still loaded) if the new file gets rejected.
+	std::shared_ptr<std::string> accepted = std::make_shared<std::string>(*value);
+	Add(new FileChooserChoice(token, value, title, BrowseFileType::SOUND_EFFECT, new LinearLayoutParams(1.0f)))->OnChange.Add([sound, value, accepted](UI::EventParams &e) {
 		std::string path = e.s;
 		Sample *sample = Sample::Load(path);
 		if (sample) {
@@ -53,20 +56,22 @@ AudioFileChooser::AudioFileChooser(RequesterToken token, std::string *value, std
 				auto au = GetI18NCategory(I18NCat::AUDIO);
 				g_OSD.Show(OSDType::MESSAGE_ERROR, au->T("Audio file is too long. Maximum duration is 5 seconds."));
 				delete sample;
-				value->clear();
+				*value = *accepted;
 				return;
 			}
 			g_BackgroundAudio.SFX().UpdateSample(sound, sample);
+			*accepted = *value;
 		} else {
 			auto au = GetI18NCategory(I18NCat::AUDIO);
 			g_OSD.Show(OSDType::MESSAGE_ERROR, au->T("Audio file format not supported. Must be WAV or MP3."));
-			value->clear();
+			*value = *accepted;
 		}
 	});
 	Choice *trash = new Choice(ImageID("I_TRASHCAN"), new LinearLayoutParams(ITEM_HEIGHT, ITEM_HEIGHT));
-	trash->OnClick.Add([sound, value](UI::EventParams &) {
+	trash->OnClick.Add([sound, value, accepted](UI::EventParams &) {
 		g_BackgroundAudio.SFX().UpdateSample(sound, nullptr);
 		value->clear();
+		accepted->clear();
 	});
 	Add(trash);
 	trash->SetEnabledFunc([value]() {
@@ -390,7 +395,7 @@ void RetroAchievementsSettingsScreen::CreateAccountTab(UI::ViewGroup *viewGroup)
 	ChoiceGroupList *groups = viewGroup->Add(new ChoiceGroupList());
 
 	if (!g_Config.bAchievementsEnable) {
-		viewGroup->Add(new NoticeView(NoticeLevel::INFO, ac->T("Achievements are disabled"), "", new LinearLayoutParams(Margins(5))));
+		groups->Add(new NoticeView(NoticeLevel::INFO, ac->T("Achievements are disabled"), "", new LinearLayoutParams(Margins(5))))->SetRoundCorners();
 	} else if (Achievements::IsLoggedIn()) {
 		const rc_client_user_t *info = rc_client_get_user_info(Achievements::GetClient());
 
@@ -413,7 +418,7 @@ void RetroAchievementsSettingsScreen::CreateAccountTab(UI::ViewGroup *viewGroup)
 
 
 		if (Achievements::LoginProblems(&errorMessage)) {
-			viewGroup->Add(new NoticeView(NoticeLevel::WARN, ac->T("Failed logging in to RetroAchievements"), errorMessage));
+			groups->Add(new NoticeView(NoticeLevel::WARN, ac->T("Failed logging in to RetroAchievements"), errorMessage))->SetRoundCorners();
 			ChoiceGroup *actions = groups->Add(new ChoiceGroup());
 			actions->Add(new Choice(di->T("Log out")))->OnClick.Add([](UI::EventParams &) -> void {
 				Achievements::Logout();
