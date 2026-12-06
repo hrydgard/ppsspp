@@ -1376,17 +1376,32 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 					// The PSP adds the game's dither matrix before it drops the low bits. Here it's laid over the rendered
 					// pixels rather than the PSP's, which keeps it fine at higher resolutions: the bands the rounding would
 					// leave become a pattern that mostly averages out, like on the PSP's own screen. "Dither at PSP
-					// resolution" lays it over the PSP's pixels instead (GetDitherScale()).
+					// resolution" lays it over the PSP's pixels instead (GetDitherScale()), and blends the four nearest
+					// PSP pixels' results bilinearly, the way the PSP's image looks stretched to the screen: hard blocks
+					// of the pattern were much harsher than that.
 					const char *ditherScale = compat.shaderLanguage == GLSL_VULKAN || compat.shaderLanguage == HLSL_D3D11 ? "u_vpOffset.w" : "u_ditherScale";
-					WRITE(p, "    uint ditherX = uint(gl_FragCoord.x / %s);\n", ditherScale);
-					WRITE(p, "    uint ditherY = uint(gl_FragCoord.y / %s);\n", ditherScale);
-					WRITE(p, "    uint ditherIndex = (ditherY & 3u) * 4u + (ditherX & 3u);\n");
-					WRITE(p, "    uint ditherWord = ditherIndex < 8u ? u_ditherLo : u_ditherHi;\n");
-					WRITE(p, "    int ditherRaw = int((ditherWord >> ((ditherIndex & 7u) * 4u)) & 15u);\n");
-					WRITE(p, "    color8 = clamp(color8 + float(ditherRaw >= 8 ? ditherRaw - 16 : ditherRaw), 0.0, 255.0);\n");
+					WRITE(p, "    vec3 rounded = vec3(0.0, 0.0, 0.0);\n");
+					WRITE(p, "    vec2 ditherPos = gl_FragCoord.xy / %s - 0.5;\n", ditherScale);
+					WRITE(p, "    vec2 ditherBase = floor(ditherPos);\n");
+					WRITE(p, "    vec2 ditherFrac = %s > 1.0 ? ditherPos - ditherBase : vec2(0.0, 0.0);\n", ditherScale);
+					WRITE(p, "    if (%s <= 1.0) ditherBase = floor(gl_FragCoord.xy);\n", ditherScale);
+					WRITE(p, "    for (int k = 0; k < 4; k++) {\n");
+					WRITE(p, "      int dx = k & 1;\n");
+					WRITE(p, "      int dy = k >> 1;\n");
+					WRITE(p, "      float w = (dx == 1 ? ditherFrac.x : 1.0 - ditherFrac.x) * (dy == 1 ? ditherFrac.y : 1.0 - ditherFrac.y);\n");
+					WRITE(p, "      if (w <= 0.0) continue;\n");
+					WRITE(p, "      uint ditherIndex = uint(((int(ditherBase.y) + dy) & 3) * 4 + ((int(ditherBase.x) + dx) & 3));\n");
+					WRITE(p, "      uint ditherWord = ditherIndex < 8u ? u_ditherLo : u_ditherHi;\n");
+					WRITE(p, "      int ditherRaw = int((ditherWord >> ((ditherIndex & 7u) * 4u)) & 15u);\n");
+					WRITE(p, "      vec3 dithered = clamp(color8 + float(ditherRaw >= 8 ? ditherRaw - 16 : ditherRaw), 0.0, 255.0);\n");
+					WRITE(p, "      vec3 top = floor(dithered / %s);\n", step);
+					WRITE(p, "      rounded += (top * %s + floor(top / %s)) * w;\n", step, spread);
+					WRITE(p, "    }\n");
+					WRITE(p, "    v.rgb = rounded / 255.0;\n");
+				} else {
+					WRITE(p, "    vec3 top = floor(color8 / %s);\n", step);
+					WRITE(p, "    v.rgb = (top * %s + floor(top / %s)) / 255.0;\n", step, spread);
 				}
-				WRITE(p, "    vec3 top = floor(color8 / %s);\n", step);
-				WRITE(p, "    v.rgb = (top * %s + floor(top / %s)) / 255.0;\n", step, spread);
 				WRITE(p, "  }\n");
 			}
 		}
