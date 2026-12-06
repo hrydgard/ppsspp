@@ -2464,6 +2464,7 @@ void TextureCacheCommon::ApplySampler(const TextureApplyResult &result, bool fla
 	// Only when the texture is filtered both ways: the shader can't tell magnification from minification, and a
 	// nearest sample must stay exact.
 	gstate_c.SetTruncateBilinear(PSP_CoreParameter().compat.flags().TruncateBilinear && samplerKey.minFilt && samplerKey.magFilt);
+	gstate_c.SetTextureMagLinear(samplerKey.magFilt);
 	ApplySamplerByKey(samplerKey);
 }
 

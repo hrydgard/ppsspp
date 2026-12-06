@@ -207,6 +207,11 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 	// Rounding to 16-bit color (see FS_BIT_EFFECT_16BIT_LO), dithered where the shader language has the bitwise ops for it.
 	const int effect16Bit = (id.Bit(FS_BIT_EFFECT_16BIT_LO) ? 1 : 0) | (id.Bit(FS_BIT_EFFECT_16BIT_HI) ? 2 : 0);
 	const bool effect16BitDither = effect16Bit != 0 && compat.bitwiseOps;
+	// Rounded to 16 bits like the PSP (not smoothly): the texture filter's sample point, the texture function and,
+	// where the shader blends, the blend follow the GE's integer math. Each is a fraction of a level, but a level
+	// is what the rounding keeps or drops, and effects run many passes.
+	const bool geExactColor = effect16Bit != 0 && !gstate_c.Use(GPU_USE_SMOOTH_16BIT_COLOR);
+	const bool geExactBlend = geExactColor && replaceBlend == REPLACE_BLEND_READ_FRAMEBUFFER;
 	bool needFragCoord = readFramebufferTex || gstate_c.Use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT) || shaderDepalMode == ShaderDepalMode::CLUT8 || effect16BitDither;
 	bool writeDepth = (gstate_c.Use(GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT) || fsDepthClamp) && !forceDepthWritesOff && !id.Bit(FS_BIT_NO_DEPTH_WRITE);
 
@@ -664,6 +669,15 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 				doTextureProjection = false;
 			}
 
+			// Rounded like the PSP (geExactColor), the texture is filtered like the GE does it too: its interpolated
+			// texture coordinates come out a hair below the exact ones, its bilinear filter weighs texels in truncated
+			// 1/16ths, and each of its lerps truncates. So a point exactly halfway between two texels gets 7/16 of the
+			// far one, not half. That's what keeps a blur from spreading: Syphon Filter: Logan's Shadow blurs its
+			// bloom with four taps half a texel off each way, a dozen times, and with the GPU's filter its glow grew
+			// well past where the PSP's ends. FS_BIT_TRUNCATE_BILINEAR says the filter is linear here.
+			// Only where the texture isn't drawn smaller: there the GPU's mip levels and filter stay.
+			const bool geFilter = geExactColor && shaderDepalMode == ShaderDepalMode::OFF && !texture3D && !arrayTexture && !doTextureProjection && (compat.shaderLanguage == HLSL_D3D11 || compat.texelFetch);
+
 			switch (shaderDepalMode) {
 			case ShaderDepalMode::OFF:
 				if (compat.shaderLanguage == HLSL_D3D11) {
@@ -710,7 +724,41 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 						}
 					}
 				}
-				if (id.Bit(FS_BIT_TRUNCATE_BILINEAR)) {
+				if (geFilter) {
+					const bool hlsl = compat.shaderLanguage == HLSL_D3D11;
+					auto fetch = [&](const char *uv) {
+						return hlsl ? StringFromFormat("tex.SampleLevel(texSamp, %s, 0.0)", uv) : StringFromFormat("textureLod(tex, %s, 0.0)", uv);
+					};
+					if (hlsl) {
+						WRITE(p, "  float2 geSize; tex.GetDimensions(geSize.x, geSize.y);\n");
+					} else {
+						WRITE(p, "  highp vec2 geSize = vec2(textureSize(tex, 0));\n");
+					}
+					WRITE(p, "  highp vec2 geTexel = %s.xy * geSize;\n", texcoord);
+					WRITE(p, "  highp vec2 geStep = fwidth(geTexel);\n");
+					WRITE(p, "  if (max(geStep.x, geStep.y) <= 1.01) {\n");
+					// The GPU's own interpolation is off by a few 1/1000ths of a texel either way, as much as decides which
+					// side of a 1/16th it lands on, so it's first rounded to 1/64ths, then taken just below.
+					WRITE(p, "    highp vec2 geQ = floor(geTexel * 64.0 + 0.5) * 0.25;\n");
+					if (id.Bit(FS_BIT_TRUNCATE_BILINEAR)) {
+						WRITE(p, "    highp vec2 geB = floor(geQ - 8.01);\n");
+						WRITE(p, "    highp vec2 geI = floor(geB * (1.0 / 16.0));\n");
+						WRITE(p, "    highp vec2 geF = geB - geI * 16.0;\n");
+						WRITE(p, "    highp vec2 geC = (geI + 0.5) / geSize;\n");
+						WRITE(p, "    highp vec2 geD = 1.0 / geSize;\n");
+						WRITE(p, "    highp vec4 geTL = floor(%s * 255.0 + 0.5);\n", fetch("geC").c_str());
+						WRITE(p, "    highp vec4 geTR = floor(%s * 255.0 + 0.5);\n", fetch("geC + vec2(geD.x, 0.0)").c_str());
+						WRITE(p, "    highp vec4 geBL = floor(%s * 255.0 + 0.5);\n", fetch("geC + vec2(0.0, geD.y)").c_str());
+						WRITE(p, "    highp vec4 geBR = floor(%s * 255.0 + 0.5);\n", fetch("geC + geD").c_str());
+						WRITE(p, "    highp vec4 geTop = floor((geTL * (16.0 - geF.x) + geTR * geF.x) * (1.0 / 16.0));\n");
+						WRITE(p, "    highp vec4 geBot = floor((geBL * (16.0 - geF.x) + geBR * geF.x) * (1.0 / 16.0));\n");
+						WRITE(p, "    t = floor((geTop * (16.0 - geF.y) + geBot * geF.y) * (1.0 / 16.0)) * (1.0 / 255.0);\n");
+					} else {
+						// Nearest: the texel the point is in, without the half texel the filter takes off.
+						WRITE(p, "    t = %s;\n", fetch("(floor((geQ - 0.01) * (1.0 / 16.0)) + 0.5) / geSize").c_str());
+					}
+					WRITE(p, "  }\n");
+				} else if (id.Bit(FS_BIT_TRUNCATE_BILINEAR)) {
 					// The PSP's bilinear filter weighs the texels in 1/16ths and truncates each lerp to 8 bits (see SampleLinear
 					// in GPU/Software/Sampler.cpp), while the GPU keeps the fraction, which the output then rounds to nearest.
 					// Rounding down here makes them agree on all but a few pixels, though not bit for bit: the two truncations
@@ -979,7 +1027,17 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 
 			switch (texFunc) {
 			case GE_TEXFUNC_MODULATE:
-				WRITE(p, "  vec4 v = p * t%s;\n", secondary);
+				if (geExactColor) {
+					// The GE's: floor((c + 1) * t / 256), with t doubled for color doubling, from a texel its bilinear
+					// filter truncated. In float, a glow's faint edge gained most of a level at each pass that
+					// doubles it, and a blur over a few such passes kept it where the PSP's faded out.
+					const char *prec = gstate_c.Use(GPU_USE_FULL_PRECISION_IN_FRAGMENT) ? "highp" : "mediump";
+					WRITE(p, "  %s vec3 tex8 = floor(t.rgb * 255.0 + 0.01) * u_texNoAlphaMul.y;\n", prec);
+					WRITE(p, "  %s vec3 prim8 = floor(p.rgb * 255.0 + 0.5) + 1.0;\n", prec);
+					WRITE(p, "  vec4 v = vec4(floor(prim8 * tex8 / 256.0) / 255.0, p.a * t.a)%s;\n", secondary);
+				} else {
+					WRITE(p, "  vec4 v = p * t%s;\n", secondary);
+				}
 				break;
 			case GE_TEXFUNC_DECAL:
 				WRITE(p, "  vec4 v = vec4(mix(p.rgb, t.rgb, t.a), p.a)%s;\n", secondary);
@@ -1009,7 +1067,10 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 
 			// We only need a clamp if the color will be further processed directly in the shader.
 			// Otherwise the hardware color conversion will clamp for us (unless we start using FP formats for fake HDR but then we probably don't want the clamp...)
-			if (enableFog || enableColorTest || replaceBlend != REPLACE_BLEND_NO || simulateLogicOpType != LOGICOPTYPE_NORMAL || colorWriteMask || blueToAlpha) {
+			if (geExactColor && texFunc == GE_TEXFUNC_MODULATE) {
+				// Doubled above.
+				WRITE(p, "  v.rgb = clamp(v.rgb, 0.0, 1.0);\n");
+			} else if (enableFog || enableColorTest || replaceBlend != REPLACE_BLEND_NO || simulateLogicOpType != LOGICOPTYPE_NORMAL || colorWriteMask || blueToAlpha) {
 				WRITE(p, "  v.rgb = clamp(v.rgb * u_texNoAlphaMul.y, 0.0, 1.0);\n");
 			} else {
 				WRITE(p, "  v.rgb *= u_texNoAlphaMul.y;\n");
@@ -1222,7 +1283,33 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 			default:                            dstFactor = "u_blendFixB"; break;
 			}
 
-			switch (replaceBlendEq) {
+			// Rounded to 16 bits like the PSP (not smoothly), the blend has to be the GE's own integer math too: each
+			// product of a color and a factor is floor((2c+1)(2f+1)/1024), and the color going in is truncated
+			// (its bilinear filter truncates, see the software Sampler). Done in float, each blend comes out about
+			// half a level brighter, which the rounding after it then often keeps. A glow blurred over a dozen
+			// passes, with color doubling between them, kept spreading where the PSP's faded out: Syphon Filter:
+			// Logan's Shadow's bloom around a lit face grew well past the face.
+			if (geExactBlend) {
+				const char *prec = gstate_c.Use(GPU_USE_FULL_PRECISION_IN_FRAGMENT) ? "highp" : "mediump";
+				WRITE(p, "  %s vec3 srcF = floor((%s) * 255.0 + 0.5);\n", prec, srcFactor);
+				WRITE(p, "  %s vec3 dstF = floor((%s) * 255.0 + 0.5);\n", prec, dstFactor);
+				WRITE(p, "  %s vec3 src8 = floor(clamp(v.rgb, 0.0, 1.0) * 255.0 + 0.01);\n", prec);
+				WRITE(p, "  %s vec3 dst8 = floor(clamp(destColor.rgb, 0.0, 1.0) * 255.0 + 0.5);\n", prec);
+				// Factors below zero (the doubled inverses) subtract their term.
+				WRITE(p, "  %s vec3 srcT = sign(srcF) * floor((src8 * 2.0 + 1.0) * (abs(srcF) * 2.0 + 1.0) / 1024.0);\n", prec);
+				WRITE(p, "  %s vec3 dstT = sign(dstF) * floor((dst8 * 2.0 + 1.0) * (abs(dstF) * 2.0 + 1.0) / 1024.0);\n", prec);
+				switch (replaceBlendEq) {
+				case GE_BLENDMODE_MUL_AND_ADD: WRITE(p, "  v.rgb = (srcT + dstT) / 255.0;\n"); break;
+				case GE_BLENDMODE_MUL_AND_SUBTRACT: WRITE(p, "  v.rgb = (srcT - dstT) / 255.0;\n"); break;
+				case GE_BLENDMODE_MUL_AND_SUBTRACT_REVERSE: WRITE(p, "  v.rgb = (dstT - srcT) / 255.0;\n"); break;
+				case GE_BLENDMODE_MIN: WRITE(p, "  v.rgb = min(src8, dst8) / 255.0;\n"); break;
+				case GE_BLENDMODE_MAX: WRITE(p, "  v.rgb = max(src8, dst8) / 255.0;\n"); break;
+				case GE_BLENDMODE_ABSDIFF: WRITE(p, "  v.rgb = abs(src8 - dst8) / 255.0;\n"); break;
+				default:
+					*errorString = StringFromFormat("Bad replace blend eq: %d", (int)replaceBlendEq);
+					return false;
+				}
+			} else switch (replaceBlendEq) {
 			case GE_BLENDMODE_MUL_AND_ADD:
 				WRITE(p, "  v.rgb = v.rgb * %s + destColor.rgb * %s;\n", srcFactor, dstFactor);
 				break;

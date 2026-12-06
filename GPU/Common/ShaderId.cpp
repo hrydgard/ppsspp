@@ -377,7 +377,14 @@ void ComputeFragmentShaderID(FShaderID *id_out, const ComputedPipelineState &pip
 			}
 			id.SetBit(FS_BIT_DO_TEXTURE_PROJ, doTextureProjection);
 			// The other depal modes filter (or don't) on their own.
-			id.SetBit(FS_BIT_TRUNCATE_BILINEAR, gstate_c.truncateBilinear && (shaderDepalMode == ShaderDepalMode::OFF || shaderDepalMode == ShaderDepalMode::CLUT8));
+			// Rounded to 16 bits like the PSP (not smoothly), the shader filters like the GE (see the fragment shader's
+			// geFilter), and the bit says whether that's linear.
+			const bool geExactColor = GetColorRoundingMode() != EFFECT_16BIT_OFF && !gstate_c.Use(GPU_USE_SMOOTH_16BIT_COLOR);
+			if (geExactColor && shaderDepalMode == ShaderDepalMode::OFF) {
+				id.SetBit(FS_BIT_TRUNCATE_BILINEAR, gstate_c.textureMagLinear);
+			} else {
+				id.SetBit(FS_BIT_TRUNCATE_BILINEAR, gstate_c.truncateBilinear && (shaderDepalMode == ShaderDepalMode::OFF || shaderDepalMode == ShaderDepalMode::CLUT8));
+			}
 		}
 
 		id.SetBit(FS_BIT_LMODE, lmode);
