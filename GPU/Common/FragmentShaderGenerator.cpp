@@ -739,8 +739,8 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 					WRITE(p, "  highp vec2 geStep = fwidth(geTexel);\n");
 					WRITE(p, "  if (max(geStep.x, geStep.y) <= 1.01) {\n");
 					// The GPU's own interpolation is off by a few 1/1000ths of a texel either way, as much as decides which
-					// side of a 1/16th it lands on, so it's first rounded to 1/64ths, then taken just below.
-					WRITE(p, "    highp vec2 geQ = floor(geTexel * 64.0 + 0.5) * 0.25;\n");
+					// side of a 1/16th it lands on, so it's first rounded to 1/32nds, then taken just below.
+					WRITE(p, "    highp vec2 geQ = floor(geTexel * 32.0 + 0.5) * 0.5;\n");
 					if (id.Bit(FS_BIT_TRUNCATE_BILINEAR)) {
 						WRITE(p, "    highp vec2 geB = floor(geQ - 8.01);\n");
 						WRITE(p, "    highp vec2 geI = floor(geB * (1.0 / 16.0));\n");
