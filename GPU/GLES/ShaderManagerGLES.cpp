@@ -160,6 +160,7 @@ LinkedShader::LinkedShader(GLRenderManager *render, VShaderID VSID, Shader *vs, 
 	queries.push_back({ &u_depal_mask_shift_off_fmt, "u_depal_mask_shift_off_fmt" });
 	queries.push_back({ &u_ditherLo, "u_ditherLo" });
 	queries.push_back({ &u_ditherHi, "u_ditherHi" });
+	queries.push_back({ &u_ditherScale, "u_ditherScale" });
 	queries.push_back({ &u_mipBias, "u_mipBias" });
 	queries.push_back({ &u_texLodBias, "u_texLodBias" });
 
@@ -320,6 +321,9 @@ void LinkedShader::UpdateUniforms(const ShaderID &vsid, const ShaderLanguageDesc
 		SetFloatUniform4(render_, &u_xywh, xywh);
 		float nan = std::numeric_limits<float>::quiet_NaN();
 		render_->SetUniformF1(&u_NaN, nan);
+		if (u_ditherScale != -1) {
+			render_->SetUniformF1(&u_ditherScale, GetDitherScale());
+		}
 	}
 	if (dirty & DIRTY_TEXENV) {
 		SetColorUniform3(render_, &u_texenv, gstate.texenvcolor);
@@ -432,6 +436,9 @@ void LinkedShader::UpdateUniforms(const ShaderID &vsid, const ShaderLanguageDesc
 			GetDitherUniform(&ditherLo, &ditherHi);
 			render_->SetUniformUI1(&u_ditherLo, ditherLo);
 			render_->SetUniformUI1(&u_ditherHi, ditherHi);
+			if (u_ditherScale != -1) {
+				render_->SetUniformF1(&u_ditherScale, GetDitherScale());
+			}
 		}
 		SetColorUniform3(render_, &u_blendFixA, GetBlendFixA());
 		SetColorUniform3(render_, &u_blendFixB, GetBlendFixB());

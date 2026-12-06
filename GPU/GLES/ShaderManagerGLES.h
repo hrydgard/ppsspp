@@ -86,6 +86,7 @@ public:
 	int u_depal_mask_shift_off_fmt;  // the params
 	int u_ditherLo;
 	int u_ditherHi;
+	int u_ditherScale;
 
 	// Fragment processing inputs
 	int u_alphacolorref;

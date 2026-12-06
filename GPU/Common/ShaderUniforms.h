@@ -28,7 +28,7 @@ struct alignas(16) UB_VS_FS_Base {
 	float tex[12];
 	float xywh[4];  // later, we could invert w and h here to avoid division.
 	float vpScale[3]; float NaN;
-	float vpOffset[3]; float padding2;
+	float vpOffset[3]; float ditherScale;  // ditherScale: see GetDitherScale(). The shader reads it as u_vpOffset.w.
 	float rasterOffset[2]; float minZmaxZ[2];
 	float uvScaleOffset[4];
 	float matAmbient[4];
@@ -54,7 +54,7 @@ R"(  mat4 u_proj;
   mat3x4 u_texmtx;
   vec4 u_xywh;
   vec3 u_vpScale; float u_NaN;
-  vec4 u_vpOffset;
+  vec4 u_vpOffset;  // w: the dither scale
   vec2 u_rasterOffset; vec2 u_minZmaxZ;
   vec4 u_uvscaleoffset;
   vec4 u_matambientalpha;

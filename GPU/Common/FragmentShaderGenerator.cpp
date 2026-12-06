@@ -415,7 +415,8 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		if (effect16BitDither) {
 			WRITE(p, "uniform uint u_ditherLo;\n");
 			WRITE(p, "uniform uint u_ditherHi;\n");
-			*uniformMask |= DIRTY_SHADERBLEND;
+			WRITE(p, "uniform float u_ditherScale;\n");
+			*uniformMask |= DIRTY_SHADERBLEND | DIRTY_FRAMEBUFFER_DIM;
 		}
 
 		if (colorWriteMask) {
@@ -1374,8 +1375,12 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 				if (effect16BitDither) {
 					// The PSP adds the game's dither matrix before it drops the low bits. Here it's laid over the rendered
 					// pixels rather than the PSP's, which keeps it fine at higher resolutions: the bands the rounding would
-					// leave become a pattern that mostly averages out, like on the PSP's own screen.
-					WRITE(p, "    uint ditherIndex = (uint(gl_FragCoord.y) & 3u) * 4u + (uint(gl_FragCoord.x) & 3u);\n");
+					// leave become a pattern that mostly averages out, like on the PSP's own screen. "Dither at PSP
+					// resolution" lays it over the PSP's pixels instead (GetDitherScale()).
+					const char *ditherScale = compat.shaderLanguage == GLSL_VULKAN || compat.shaderLanguage == HLSL_D3D11 ? "u_vpOffset.w" : "u_ditherScale";
+					WRITE(p, "    uint ditherX = uint(gl_FragCoord.x / %s);\n", ditherScale);
+					WRITE(p, "    uint ditherY = uint(gl_FragCoord.y / %s);\n", ditherScale);
+					WRITE(p, "    uint ditherIndex = (ditherY & 3u) * 4u + (ditherX & 3u);\n");
 					WRITE(p, "    uint ditherWord = ditherIndex < 8u ? u_ditherLo : u_ditherHi;\n");
 					WRITE(p, "    int ditherRaw = int((ditherWord >> ((ditherIndex & 7u) * 4u)) & 15u);\n");
 					WRITE(p, "    color8 = clamp(color8 + float(ditherRaw >= 8 ? ditherRaw - 16 : ditherRaw), 0.0, 255.0);\n");

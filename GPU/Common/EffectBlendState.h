@@ -23,6 +23,7 @@
 
 #include <algorithm>
 
+#include "Core/Config.h"
 #include "GPU/GPUState.h"
 
 enum Effect16BitMode : u8 {
@@ -64,6 +65,15 @@ inline bool BlendReplacesDst() {
 
 // The dither matrix for the 16-bit color rounding, 4 bits a value, rows 0-1 in lo and 2-3 in hi. All zero while
 // dithering is off. Smooth (GPU_USE_SMOOTH_16BIT_COLOR) only needs its average: lo is the sum of its 16 values.
+// How many rendered pixels one of the dither matrix's cells covers across: 1, or with "Dither at PSP resolution" the
+// render target's scale, so the pattern is laid over the PSP's pixels as on its screen.
+inline float GetDitherScale() {
+	if (!g_Config.bRound16BitColorPSPDither || gstate_c.curRTWidth == 0) {
+		return 1.0f;
+	}
+	return std::max(1.0f, (float)gstate_c.curRTRenderWidth / (float)gstate_c.curRTWidth);
+}
+
 inline void GetDitherUniform(u32 *lo, u32 *hi) {
 	if (!gstate.isDitherEnabled()) {
 		*lo = 0;

@@ -90,6 +90,7 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 	}
 	if (dirtyUniforms & DIRTY_SHADERBLEND) {
 		GetDitherUniform(&ub->ditherLo, &ub->ditherHi);
+		ub->ditherScale = GetDitherScale();
 		Uint8x3ToFloat3(ub->blendFixA, GetBlendFixA());
 		Uint8x3ToFloat3(ub->blendFixB, GetBlendFixB());
 	}
@@ -114,6 +115,7 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 		ub->xywh[1] = (float)gstate_c.curRTOffsetY;
 		ub->xywh[2] = (float)(2.0 / gstate_c.curRTWidth);  // intentionally do double precision here.
 		ub->xywh[3] = (float)(2.0 / gstate_c.curRTHeight);
+		ub->ditherScale = GetDitherScale();
 
 		ub->rotation = useBufferedRendering ? 0 : (float)g_display.rotation;
 	}
