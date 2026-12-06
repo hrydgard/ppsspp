@@ -84,21 +84,14 @@ int RequestHeader::ParseHttpHeader(const char *buffer) {
 		}
 		SkipSpace(&buffer);
 
-		// Step 2: Resource, params (what's after the ?, if any)
+		// Step 2: Resource, params (what's after the ?, if any), then the version.
+		// A line without a version ("GET /", HTTP/0.9) isn't supported.
 		const char *endptr = strchr(buffer, ' ');
-		const char *q_ptr = strchr(buffer, '?');
-		if (!endptr) {
-			// No trailing space. Fall back to
-			// the end of the line instead of leaving endptr null.
-			// Nemo's repro (python):
-			// import socket
-			// SERVER_IP = "127.0.0.1"
-			// PORT = 65199  # my port
-			// message = "GET /\n"
-			// client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-			// client_socket.connect((SERVER_IP, PORT)); client_socket.sendall(message.encode('utf-8'))
-			endptr = buffer + strlen(buffer);
+		if (!endptr || strncmp(endptr + 1, "HTTP/", 5) != 0) {
+			status = 400;
+			return -1;
 		}
+		const char *q_ptr = (const char *)memchr(buffer, '?', endptr - buffer);
 
 		int resource_name_len;
 		if (q_ptr)
@@ -114,16 +107,10 @@ int RequestHeader::ParseHttpHeader(const char *buffer) {
 		resource[resource_name_len] = '\0';
 		if (q_ptr) {
 			int param_length = (int)(endptr - q_ptr - 1);
-			if (param_length < 0)  // This is likely just paranoia.
-				param_length = 0;
 			params = new char[param_length + 1];
 			memcpy(params, q_ptr + 1, param_length);
 			params[param_length] = '\0';
 		}
-		if (strstr(buffer, "HTTP/"))
-			type = FULL;
-		else
-			type = SIMPLE;
 		return 0;
 	}
 
@@ -166,6 +153,7 @@ int RequestHeader::ParseHttpHeader(const char *buffer) {
 
 void RequestHeader::ParseHeaders(net::InputSink *sink) {
 	int line_count = 0;
+	bool failed = false;
 	size_t total_bytes = 0;
 	const double deadline = time_now_d() + MAX_HEADER_SECONDS;
 	std::string line;
@@ -182,17 +170,16 @@ void RequestHeader::ParseHeaders(net::InputSink *sink) {
 			return;
 		}
 
-		ParseHttpHeader(line.c_str());
-		line_count++;
-		if (type == SIMPLE) {
-			// Done!
-			VERBOSE_LOG(Log::HTTP, "Simple: Done parsing http request.");
-			break;
+		// After an error, keep reading up to the blank line without parsing, so the error response
+		// isn't lost to a reset from closing a socket with unread data.
+		if (!failed && ParseHttpHeader(line.c_str()) < 0) {
+			failed = true;
 		}
+		line_count++;
 	}
 
 	VERBOSE_LOG(Log::HTTP, "finished parsing request.");
-	ok = line_count > 1 && resource != nullptr;
+	ok = !failed && resource != nullptr;
 }
 
 }  // namespace http

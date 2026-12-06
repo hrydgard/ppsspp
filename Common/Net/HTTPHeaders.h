@@ -26,10 +26,6 @@ public:
 
 	int content_length = -1;
 	std::unordered_map<std::string, std::string> other;
-	enum RequestType {
-		SIMPLE, FULL,
-	};
-	RequestType type = SIMPLE;
 	enum Method {
 		GET,
 		HEAD,
@@ -37,6 +33,8 @@ public:
 		UNSUPPORTED,
 	};
 	Method method = UNSUPPORTED;
+	// False if the request couldn't be read or was malformed. When malformed, status holds the
+	// error code to answer with (400, 405 or 431).
 	bool ok = false;
 	void ParseHeaders(net::InputSink *sink);
 	bool GetParamValue(const char *param_name, std::string *value) const;
