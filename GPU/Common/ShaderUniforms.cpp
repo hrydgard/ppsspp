@@ -139,6 +139,8 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 			ub->vpOffset[2] += tolerantDepthEqualOffset;
 		}
 		ub->NaN = std::numeric_limits<float>::quiet_NaN();  // Used in the shader for range culling.
+		// The store above wrote vpOffset's fourth float too, which is the dither scale.
+		ub->ditherScale = GetDitherScale();
 	}
 
 	// Transform
