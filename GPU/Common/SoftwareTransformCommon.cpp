@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "Common/CPUDetect.h"
 #include "Common/Math/math_util.h"
@@ -40,6 +41,16 @@
 #include "GPU/Software/GEMath.h"
 
 static bool ExpandRectangles(int vertexCount, int &numDecodedVerts, int vertsSize, u16 *&inds, int indsSize, const TransformedVertex *transformed, TransformedVertex *transformedExpanded, int *drawIndexCount, bool throughmode, bool *pixelMappedExactly);
+
+// TransformedVertex::texclamp for vertices that aren't clamped. Within mediump's range.
+static inline void SetNoTexClamp(float texclamp[4]) {
+	texclamp[0] = -16000.0f;
+	texclamp[1] = -16000.0f;
+	texclamp[2] = 16000.0f;
+	texclamp[3] = 16000.0f;
+}
+static void ThroughTrianglesTexClamp(TransformedVertex *verts, int numVerts, const u16 *inds, int indexCount);
+static void SnapTrianglesToPixels(TransformedVertex *verts, int numVerts, const u16 *inds, int indexCount, float offX, float offY, bool sameW);
 static bool ExpandLines(int vertexCount, int &numDecodedVerts, int vertsSize, u16 *&inds, int indsSize, const TransformedVertex *transformed, TransformedVertex *transformedExpanded, int *drawIndexCount, bool throughmode);
 static bool ExpandPoints(int vertexCount, int &maxIndex, int vertsSize, u16 *&inds, int indsSize, const TransformedVertex *transformed, TransformedVertex *transformedExpanded, int *drawIndexCount, bool throughmode, float pointScale);
 static SoftwareTransformAction ProjectClipAndExpand(SoftwareTransformParams &params, int prim, int vertexCount, u32 vertType, u16 *&inds, int indsSize, int numDecodedVerts, int vertsSize, SoftwareTransformResult *result);
@@ -205,6 +216,8 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 				vert.v = 0.0f;
 			}
 			vert.uv_w = 1.0f;
+			// Rectangles and triangles get their own below. Points and lines aren't clamped.
+			SetNoTexClamp(vert.texclamp);
 
 			// Ignore color1 and fog, never used in throughmode anyway.
 			// The w of uv is also never used (hardcoded to 1.0.)
@@ -844,6 +857,9 @@ static SoftwareTransformAction ProjectClipAndExpand(SoftwareTransformParams &par
 	} else if (prim == GE_PRIM_TRIANGLES) {
 		// Triangles. We can simply draw the unexpanded buffer, although we do also take the opportunity to perform culling.
 		result->drawBuffer = transformed;
+		if (throughmode && UseVertexTexClamp()) {
+			ThroughTrianglesTexClamp(transformed, numDecodedVerts, (const u16 *)inds, vertexCount);
+		}
 		// We might actually write more vertics at the end of transformed.
 
 		drawIndexCount = vertexCount;
@@ -1018,6 +1034,13 @@ static SoftwareTransformAction ProjectClipAndExpand(SoftwareTransformParams &par
 			}
 #endif
 		}
+
+		const bool flatDraw = ((u32)params.clipInfoFlags & ((u32)(ClipInfoFlags::Valid | ClipInfoFlags::FlatZ))) == (u32)(ClipInfoFlags::Valid | ClipInfoFlags::FlatZ);
+		if (g_Config.iInternalResolution != 1 && (throughmode || flatDraw) && PSP_CoreParameter().compat.flags().MatchFlat2DEdges) {
+			const float offX = throughmode ? 0.0f : gstate.getOffsetX16() * (1.0f / 16.0f);
+			const float offY = throughmode ? 0.0f : gstate.getOffsetY16() * (1.0f / 16.0f);
+			SnapTrianglesToPixels(transformed, numDecodedVerts, inds, drawIndexCount, offX, offY, !throughmode);
+		}
 	} else {
 		_dbg_assert_(false);
 	}
@@ -1029,6 +1052,39 @@ static SoftwareTransformAction ProjectClipAndExpand(SoftwareTransformParams &par
 	result->drawIndexCount = drawIndexCount;
 	result->drawVertexCount = numDecodedVerts;
 	return SW_DRAW_INDEXED;
+}
+
+// Through mode rectangles above 1x: an edge on or next to a pixel center (x.4375 to x.5625) moves to the
+// boundary of the pixels the rectangle covers at 1x (whose centers it contains), with the texture coordinates
+// moved along. That draws the same at 1x. Above, games' strips like x 0.5 to 32.4375 then 32.5 to 64.4375
+// leave a gap at 8x (stripes in Assassin's Creed: Bloodlines' bloom), and a full screen effect starting at 0.5
+// leaves its first column out. Edges elsewhere stay: moving those would cut the soft edge off text placed
+// between pixels.
+static bool NearPixelCenter(float f) {
+	const float frac = f - floorf(f);
+	return frac >= 7.0f / 16.0f - 1.0f / 256.0f && frac <= 9.0f / 16.0f + 1.0f / 256.0f;
+}
+
+static void SnapRectToPixels(TransformedVertex v[4]) {
+	// After RotateUV: v[2] is the top left corner, v[1] along x from it and v[3] along y.
+	const float dx = v[1].x - v[2].x;
+	const float dy = v[3].y - v[2].y;
+	if (dx == 0.0f || dy == 0.0f) {
+		return;
+	}
+	const float dudx = (v[1].u - v[2].u) / dx, dvdx = (v[1].v - v[2].v) / dx;
+	const float dudy = (v[3].u - v[2].u) / dy, dvdy = (v[3].v - v[2].v) / dy;
+	for (int c = 0; c < 4; c++) {
+		const float sx = NearPixelCenter(v[c].x) ? ceilf(v[c].x - 0.5f) - v[c].x : 0.0f;
+		const float sy = NearPixelCenter(v[c].y) ? ceilf(v[c].y - 0.5f) - v[c].y : 0.0f;
+		if (sx == 0.0f && sy == 0.0f) {
+			continue;
+		}
+		v[c].x += sx;
+		v[c].y += sy;
+		v[c].u += dudx * sx + dudy * sy;
+		v[c].v += dvdx * sx + dvdy * sy;
+	}
 }
 
 // A sprite with its corners on pixel centers (x.5), as the PS1 emulator draws them. Above 1x it covers
@@ -1043,6 +1099,282 @@ static bool IsHalfPixelSprite(const TransformedVertex &tl, const TransformedVert
 		return false;
 	}
 	return br.x > tl.x && br.y > tl.y;
+}
+
+// MatchFlat2DEdges in compat.ini, for 2D drawn with triangles, in through mode or flat (screen Z and W the same
+// everywhere): HUDs drawn as quads in 3D mode, like Assassin's Creed: Bloodlines', put together from pieces
+// whose edges miss each other by a fraction of a pixel. A piece ending at x 418.93 and the next starting at 419.2 meet at 1x, as do one
+// ending at 38.15 and the next starting at 37.69: both edges are on the same 1x pixel boundary, so each pixel
+// center is in one of them. Above 1x the first pair left a line of the scene between them, and the second a
+// darker line where both are blended. So an edge on the same 1x pixel boundary as an edge of a piece drawn
+// before it, facing it, along the same stretch, moves onto that edge, and they meet exactly at any resolution.
+// Only pieces at least 16 pixels each way: letters next to a bar's edge changed shape from one row to the next
+// (and the game's 32 pixel tall bars overlap each other where they're transparent, so how pieces overlap says
+// nothing). A compat flag, since other games' HUDs may be put together differently. Nothing else moves:
+// snapping every edge to the 1x boundary cut the soft edges off text placed between pixels.
+// The texture coordinates stay, stretching the texture imperceptibly, so it never reads past its edge. Only
+// where every triangle is half of a rectangle along the screen's axes, maps the texture's axes to the screen's,
+// and each vertex has one mapping (in quads), so rotated, slanted or warped 2D keeps its shape. offX and offY:
+// the screen offset the pixel grid starts at.
+struct Snap2DEdge {
+	bool vertical;  // An edge along y, at x = pos.
+	int side;  // -1: the low (left or top) edge of its piece, 1: the high one.
+	int boundary;  // The 1x pixel boundary it's on.
+	float pos;
+	float lo, hi;  // The stretch along it.
+};
+
+// This frame's edges to this framebuffer, by which way they face and their 1x pixel boundary, so a lookup only
+// goes through the few on the same boundary.
+static constexpr int SNAP_2D_BUCKETS = 1024;
+static std::vector<Snap2DEdge> snap2DEdges[SNAP_2D_BUCKETS];
+static std::vector<u16> snap2DUsedBuckets;
+static int snap2DEdgeCount;
+static u32 snap2DEdgesFb;
+static int snap2DEdgesFlip;
+
+static inline int Snap2DBucket(bool vertical, int side, int boundary) {
+	return ((boundary & (SNAP_2D_BUCKETS / 4 - 1)) << 2) | ((int)vertical << 1) | (side > 0 ? 1 : 0);
+}
+
+static void SnapTrianglesToPixels(TransformedVertex *verts, int numVerts, const u16 *inds, int indexCount, float offX, float offY, bool sameW) {
+	if (indexCount < 3 || numVerts <= 0 || numVerts > 4096) {
+		return;
+	}
+	// Most draws aren't rectangles along the axes. Find out before anything else.
+	const float w0 = verts[inds[0]].pos_w;
+	for (int i = 0; i + 2 < indexCount; i += 3) {
+		const TransformedVertex &a = verts[inds[i]], &b = verts[inds[i + 1]], &c = verts[inds[i + 2]];
+		if (sameW && (a.pos_w != w0 || b.pos_w != w0 || c.pos_w != w0)) {
+			return;
+		}
+		// Half of a rectangle along the axes: two of the vertices share x, two share y. Not a slanted piece, like
+		// the ends of Syphon Filter's health bar, whose constant texture coordinate says nothing of its shape.
+		if (!((a.x == b.x || a.x == c.x || b.x == c.x) && (a.y == b.y || a.y == c.y || b.y == c.y))) {
+			return;
+		}
+	}
+	// The edges are of this frame's draws to this framebuffer.
+	if (snap2DEdgesFb != gstate.getFrameBufAddress() || snap2DEdgesFlip != (int)gpuStats.totals.numFlips) {
+		for (u16 bucket : snap2DUsedBuckets) {
+			snap2DEdges[bucket].clear();
+		}
+		snap2DUsedBuckets.clear();
+		snap2DEdgeCount = 0;
+		snap2DEdgesFb = gstate.getFrameBufAddress();
+		snap2DEdgesFlip = (int)gpuStats.totals.numFlips;
+	}
+
+	// Per vertex: its triangle's mapping, its bounds, and which side of it the vertex is on (-1 at the low x or
+	// y, 1 at the high one, 0 in between). Kept between draws, with set cleared for the vertices used.
+	struct Mapping { float dudx, dudy, dvdx, dvdy; float minX, maxX, minY, maxY; int sideX, sideY; bool set; };
+	static std::vector<Mapping> map;
+	static std::vector<u16> used;
+	if ((int)map.size() < numVerts) {
+		map.resize(numVerts, Mapping{});
+	}
+	used.clear();
+	auto done = [&]() {
+		for (u16 i : used) {
+			map[i].set = false;
+		}
+	};
+
+	constexpr float eps = 1.0f / 1024.0f;
+	auto same = [](float a, float b) { return fabsf(a - b) <= 1.0f / 4096.0f * std::max(1.0f, std::max(fabsf(a), fabsf(b))); };
+	for (int i = 0; i + 2 < indexCount; i += 3) {
+		const TransformedVertex &a = verts[inds[i]], &b = verts[inds[i + 1]], &c = verts[inds[i + 2]];
+		const float det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+		if (fabsf(det) < 1.0f / 256.0f) {
+			continue;
+		}
+		const float inv = 1.0f / det;
+		Mapping m{};
+		m.dudx = ((b.u - a.u) * (c.y - a.y) - (c.u - a.u) * (b.y - a.y)) * inv;
+		m.dudy = ((b.x - a.x) * (c.u - a.u) - (c.x - a.x) * (b.u - a.u)) * inv;
+		m.dvdx = ((b.v - a.v) * (c.y - a.y) - (c.v - a.v) * (b.y - a.y)) * inv;
+		m.dvdy = ((b.x - a.x) * (c.v - a.v) - (c.x - a.x) * (b.v - a.v)) * inv;
+		m.set = true;
+		// Relative to the texture's size, u and v being normalized here.
+		const float su = std::max(fabsf(m.dudx), fabsf(m.dudy)), sv = std::max(fabsf(m.dvdx), fabsf(m.dvdy));
+		const bool alongAxes = (fabsf(m.dudy) <= eps * su && fabsf(m.dvdx) <= eps * sv) || (fabsf(m.dudx) <= eps * su && fabsf(m.dvdy) <= eps * sv);
+		if (!alongAxes) {
+			done();
+			return;
+		}
+		m.minX = std::min({ a.x, b.x, c.x });
+		m.maxX = std::max({ a.x, b.x, c.x });
+		m.minY = std::min({ a.y, b.y, c.y });
+		m.maxY = std::max({ a.y, b.y, c.y });
+		if (m.maxX - m.minX < 16.0f || m.maxY - m.minY < 16.0f) {
+			// Small, like a letter: not a piece of the HUD. Its vertices stay, and it isn't added below.
+			continue;
+		}
+		for (int k = 0; k < 3; k++) {
+			const u16 index = inds[i + k];
+			Mapping &vm = map[index];
+			const TransformedVertex &tv = verts[index];
+			const int sideX = tv.x == m.minX ? -1 : (tv.x == m.maxX ? 1 : 0);
+			const int sideY = tv.y == m.minY ? -1 : (tv.y == m.maxY ? 1 : 0);
+			if (!vm.set) {
+				vm = m;
+				vm.sideX = sideX;
+				vm.sideY = sideY;
+				used.push_back(index);
+			} else if (!same(vm.dudx, m.dudx) || !same(vm.dudy, m.dudy) || !same(vm.dvdx, m.dvdx) || !same(vm.dvdy, m.dvdy)) {
+				done();
+				return;
+			} else if (vm.sideX != sideX || vm.sideY != sideY) {
+				// Its triangles disagree on which way is out. Leave it.
+				vm.sideX = 0;
+				vm.sideY = 0;
+			}
+		}
+	}
+
+	auto boundaryX = [&](float x) { return (int)ceilf(x - offX - 0.5f); };
+	auto boundaryY = [&](float y) { return (int)ceilf(y - offY - 0.5f); };
+	// The facing edge of an earlier piece on the same boundary, along an overlapping stretch, closest first.
+	auto match = [&](bool vertical, int side, float pos, int boundary, float lo, float hi, float *out) {
+		float best = 2.0f;
+		for (const Snap2DEdge &e : snap2DEdges[Snap2DBucket(vertical, -side, boundary)]) {
+			if (e.vertical == vertical && e.side == -side && e.boundary == boundary && e.lo < hi && e.hi > lo && fabsf(e.pos - pos) < best) {
+				best = fabsf(e.pos - pos);
+				*out = e.pos;
+			}
+		}
+		return best < 2.0f;
+	};
+	if (snap2DEdgeCount != 0) {
+		for (u16 i : used) {
+			const Mapping &m = map[i];
+			TransformedVertex &v = verts[i];
+			float to;
+			if (m.sideX != 0 && match(true, m.sideX, v.x, boundaryX(v.x), m.minY, m.maxY, &to)) {
+				v.x = to;
+			}
+			if (m.sideY != 0 && match(false, m.sideY, v.y, boundaryY(v.y), m.minX, m.maxX, &to)) {
+				v.y = to;
+			}
+		}
+	}
+
+	// This draw's pieces, for the ones after it.
+	constexpr int maxEdges = 4096;
+	auto add = [&](bool vertical, int side, int boundary, float pos, float lo, float hi) {
+		const int bucket = Snap2DBucket(vertical, side, boundary);
+		if (snap2DEdges[bucket].empty()) {
+			snap2DUsedBuckets.push_back((u16)bucket);
+		}
+		snap2DEdges[bucket].push_back({ vertical, side, boundary, pos, lo, hi });
+		snap2DEdgeCount++;
+	};
+	for (int i = 0; i + 2 < indexCount && snap2DEdgeCount + 4 <= maxEdges; i += 3) {
+		const TransformedVertex &a = verts[inds[i]], &b = verts[inds[i + 1]], &c = verts[inds[i + 2]];
+		if (!map[inds[i]].set) {
+			continue;
+		}
+		const float minX = std::min({ a.x, b.x, c.x }), maxX = std::max({ a.x, b.x, c.x });
+		const float minY = std::min({ a.y, b.y, c.y }), maxY = std::max({ a.y, b.y, c.y });
+		add(true, -1, boundaryX(minX), minX, minY, maxY);
+		add(true, 1, boundaryX(maxX), maxX, minY, maxY);
+		add(false, -1, boundaryY(minY), minY, minX, maxX);
+		add(false, 1, boundaryY(maxY), maxY, minX, maxX);
+	}
+	done();
+}
+
+// The texture coordinates a through mode rectangle samples at 1x, from the first to the last pixel center it
+// covers, normalized with uScale and vScale. a and b are its two vertices, with texture coordinates in texels.
+static void ThroughRectTexClamp(const TransformedVertex &a, const TransformedVertex &b, float uScale, float vScale, float texclamp[4]) {
+	const float dx = b.x - a.x, dy = b.y - a.y;
+	const float cx1 = ceilf(std::min(a.x, b.x) - 0.5f) + 0.5f, cx2 = ceilf(std::max(a.x, b.x) - 0.5f) - 0.5f;
+	const float cy1 = ceilf(std::min(a.y, b.y) - 0.5f) + 0.5f, cy2 = ceilf(std::max(a.y, b.y) - 0.5f) - 0.5f;
+	if (dx == 0.0f || dy == 0.0f || cx1 > cx2 || cy1 > cy2) {
+		SetNoTexClamp(texclamp);
+		return;
+	}
+	// Like RotateUV: with these corners, u follows y and v follows x.
+	const bool rotated = (dx > 0.0f) != (dy > 0.0f);
+	auto at = [](float t0, float t1, float p0, float p1, float p) { return t0 + (t1 - t0) * (p - p0) / (p1 - p0); };
+	const float u1 = rotated ? at(a.u, b.u, a.y, b.y, cy1) : at(a.u, b.u, a.x, b.x, cx1);
+	const float u2 = rotated ? at(a.u, b.u, a.y, b.y, cy2) : at(a.u, b.u, a.x, b.x, cx2);
+	const float v1 = rotated ? at(a.v, b.v, a.x, b.x, cx1) : at(a.v, b.v, a.y, b.y, cy1);
+	const float v2 = rotated ? at(a.v, b.v, a.x, b.x, cx2) : at(a.v, b.v, a.y, b.y, cy2);
+	texclamp[0] = std::min(u1, u2) * uScale;
+	texclamp[1] = std::min(v1, v2) * vScale;
+	texclamp[2] = std::max(u1, u2) * uScale;
+	texclamp[3] = std::max(v1, v2) * vScale;
+}
+
+// The same for through mode triangles, with normalized texture coordinates: each triangle that maps the texture's
+// axes to the screen's samples from half a pixel inside its edges (by its texture coordinates per pixel). A vertex
+// gets the range of all the triangles it's in, which for a quad is the quad's. One in a rotated or warped triangle
+// isn't clamped.
+static void ThroughTrianglesTexClamp(TransformedVertex *verts, int numVerts, const u16 *inds, int indexCount) {
+	enum : u8 { EMPTY, RANGE, NONE };
+	static std::vector<u8> state;
+	if ((int)state.size() < numVerts) {
+		state.resize(numVerts);
+	}
+	for (int i = 0; i < indexCount; i++) {
+		state[inds[i]] = EMPTY;
+	}
+	constexpr float eps = 1.0f / 1024.0f;
+	for (int i = 0; i + 2 < indexCount; i += 3) {
+		TransformedVertex *tri[3] = { &verts[inds[i]], &verts[inds[i + 1]], &verts[inds[i + 2]] };
+		const TransformedVertex &a = *tri[0], &b = *tri[1], &c = *tri[2];
+		const float det = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+		if (fabsf(det) < 1.0f / 256.0f) {
+			continue;
+		}
+		const float inv = 1.0f / det;
+		const float dudx = ((b.u - a.u) * (c.y - a.y) - (c.u - a.u) * (b.y - a.y)) * inv;
+		const float dudy = ((b.x - a.x) * (c.u - a.u) - (c.x - a.x) * (b.u - a.u)) * inv;
+		const float dvdx = ((b.v - a.v) * (c.y - a.y) - (c.v - a.v) * (b.y - a.y)) * inv;
+		const float dvdy = ((b.x - a.x) * (c.v - a.v) - (c.x - a.x) * (b.v - a.v)) * inv;
+		const float su = std::max(fabsf(dudx), fabsf(dudy)), sv = std::max(fabsf(dvdx), fabsf(dvdy));
+		float ru, rv;
+		if (fabsf(dudy) <= eps * su && fabsf(dvdx) <= eps * sv) {
+			ru = fabsf(dudx);
+			rv = fabsf(dvdy);
+		} else if (fabsf(dudx) <= eps * su && fabsf(dvdy) <= eps * sv) {
+			ru = fabsf(dudy);
+			rv = fabsf(dvdx);
+		} else {
+			for (int k = 0; k < 3; k++) {
+				state[inds[i + k]] = NONE;
+			}
+			continue;
+		}
+		float range[4] = {
+			std::min({ a.u, b.u, c.u }) + 0.5f * ru, std::min({ a.v, b.v, c.v }) + 0.5f * rv,
+			std::max({ a.u, b.u, c.u }) - 0.5f * ru, std::max({ a.v, b.v, c.v }) - 0.5f * rv,
+		};
+		for (int k = 0; k < 2; k++) {
+			if (range[k] > range[k + 2]) {
+				range[k] = range[k + 2] = (range[k] + range[k + 2]) * 0.5f;
+			}
+		}
+		for (int k = 0; k < 3; k++) {
+			u8 &st = state[inds[i + k]];
+			float *tc = tri[k]->texclamp;
+			if (st == EMPTY) {
+				memcpy(tc, range, sizeof(range));
+				st = RANGE;
+			} else if (st == RANGE) {
+				tc[0] = std::min(tc[0], range[0]);
+				tc[1] = std::min(tc[1], range[1]);
+				tc[2] = std::max(tc[2], range[2]);
+				tc[3] = std::max(tc[3], range[3]);
+			}
+		}
+	}
+	for (int i = 0; i < indexCount; i++) {
+		if (state[inds[i]] != RANGE) {
+			SetNoTexClamp(verts[inds[i]].texclamp);
+		}
+	}
 }
 
 static bool ExpandRectangles(int vertexCount, int &numDecodedVerts, int vertsSize, u16 *&inds, int indsSize, const TransformedVertex *transformed, TransformedVertex *transformedExpanded, int *drawIndexCount, bool throughmode, bool *pixelMappedExactly) {
@@ -1166,6 +1498,9 @@ static bool ExpandRectangles(int vertexCount, int &numDecodedVerts, int vertsSiz
 	const int depalBytesPerPixel = gstate_c.depalTextureFormat == GE_FORMAT_8888 ? 4 : 2;
 	int lockedByte = nudgeShortU ? -2 : -1;  // -2: no sprite yet.
 
+	const bool vertexTexClamp = throughmode && UseVertexTexClamp();
+	const bool snapToPixels = throughmode && g_Config.iInternalResolution != 1;
+
 	int outVerts = 0;
 	for (int i = 0; i < vertexCount; i += 2) {
 		const TransformedVertex &transVtxTL = transformed[indsIn[i + 0]];
@@ -1220,6 +1555,14 @@ static bool ExpandRectangles(int vertexCount, int &numDecodedVerts, int vertsSiz
 		trans[3].v = (transVtxBR.v - spriteBorderFixB) * vScale;
 		trans[3].z = z;
 
+		if (vertexTexClamp) {
+			float texclamp[4];
+			ThroughRectTexClamp(transVtxTL, transVtxBR, uScale, vScale, texclamp);
+			for (int c = 0; c < 4; c++) {
+				memcpy(trans[c].texclamp, texclamp, sizeof(texclamp));
+			}
+		}
+
 		if (PSP_CoreParameter().compat.flags().SnapHalfPixelSprites && gstate.isTextureMapEnabled()) {
 			// In texels for through mode (scaled below), else normalized.
 			const float texW = throughmode ? 1.0f : (float)gstate.getTextureWidth(0);
@@ -1243,6 +1586,9 @@ static bool ExpandRectangles(int vertexCount, int &numDecodedVerts, int vertsSiz
 		// That's the four corners. Now process UV rotation.
 		// TODO: Should we apply the sprite border fix before or after rotation? Likely after, right?
 		RotateUV(trans);
+		if (snapToPixels) {
+			SnapRectToPixels(trans);
+		}
 
 		// Triangle: BR-TR-TL
 		indsOut[0] = outVerts + 0;

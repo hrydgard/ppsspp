@@ -28,6 +28,7 @@ std::string VShaderID::Description(bool includeID) const {
 		desc.W(ToDebugString()).C(" ");
 	}
 	if (Bit(VS_BIT_IS_THROUGH)) desc.C("THR ");
+	if (Bit(VS_BIT_VERTEX_TEX_CLAMP)) desc.C("VtxTClamp ");
 	if (Bit(VS_BIT_USE_HW_TRANSFORM)) desc.C("HWX "); else desc.C("SWX ");
 	if (Bit(VS_BIT_HAS_NORMAL)) desc.C("N ");
 	if (Bit(VS_BIT_HAS_TEXCOORD)) desc.C("T ");
@@ -92,6 +93,8 @@ void ComputeVertexShaderID(VShaderID *id_out, u32 vertType, bool useHWTransform,
 	VShaderID id;
 	id.SetBit(VS_BIT_LMODE, lmode);
 	id.SetBit(VS_BIT_IS_THROUGH, isModeThrough);
+	// Not depending on the texture (which isn't known yet here), so it's there whenever the fragment shader might use it.
+	id.SetBit(VS_BIT_VERTEX_TEX_CLAMP, !useHWTransform && isModeThrough && UseVertexTexClamp());
 	id.SetBit(VS_BIT_VERTEX_RANGE_CULLING, vertexRangeCulling);
 
 	if (!isModeThrough && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
@@ -219,6 +222,8 @@ std::string FShaderID::Description(bool includeID) const {
 		if (Bit(FS_BIT_CLAMP_S)) desc.C("S");
 		if (Bit(FS_BIT_CLAMP_T)) desc.C("T");
 		desc.C(" ");
+	} else if (Bit(FS_BIT_CLAMP_S)) {
+		desc.C("VtxTClamp ");
 	}
 	int blendBits = Bits(FS_BIT_REPLACE_BLEND, 3);
 	if (blendBits) {
@@ -366,6 +371,9 @@ void ComputeFragmentShaderID(FShaderID *id_out, const ComputedPipelineState &pip
 				// texture as a ring, and its strips wrap around the right edge.
 				id.SetBit(FS_BIT_CLAMP_S, gstate.isTexCoordClampedS() || (gstate_c.textureIsVideo && VideoClampsS()));
 				id.SetBit(FS_BIT_CLAMP_T, gstate.isTexCoordClampedT() || (gstate_c.textureIsVideo && VideoClampsT()));
+			} else if (UseVertexTexClamp()) {
+				// Clamped to the range from the vertices (v_texclamp).
+				id.SetBit(FS_BIT_CLAMP_S);
 			}
 			id.SetBits(FS_BIT_SHADER_DEPAL_MODE, 2, (int)shaderDepalMode);
 			id.SetBits(FS_BIT_SHADER_DEPAL_FORMAT, 3, (int)shaderDepalFormat);
