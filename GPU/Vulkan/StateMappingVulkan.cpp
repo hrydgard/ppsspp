@@ -356,7 +356,20 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 void DrawEngineVulkan::BindShaderBlendTex() {
 	// TODO: At this point, we know if the vertices are full alpha or not.
 	// Set the nearest/linear here (since we correctly know if alpha/color tests are needed)?
+	boundFramebufferInput_ = VK_NULL_HANDLE;
 	if (!gstate.isModeClear()) {
+		if (fboTexBindState_ == FBO_TEX_READ_FRAMEBUFFER) {
+			// UsesFramebufferFeedback(): the shader reads the render target itself, once what's been drawn is there.
+			VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+			renderManager->FramebufferReadBarrier();
+			boundFramebufferInput_ = (VkImageView)draw_->GetNativeObject(Draw::NativeObject::BOUND_FRAMEBUFFER_COLOR_IMAGEVIEW_RT);
+			boundSecondary_ = VK_NULL_HANDLE;
+			fboTexBound_ = false;
+			fboTexBindState_ = FBO_TEX_NONE;
+			// Each draw needs its barrier, so come back here for the next one.
+			dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE;
+			return;
+		}
 		if (fboTexBindState_ == FBO_TEX_COPY_BIND_TEX) {
 			VirtualFramebuffer *curRenderVfb = framebufferManager_->GetCurrentRenderVFB();
 			bool bindResult = framebufferManager_->BindFramebufferAsColorTexture(1, curRenderVfb, ShaderReadBindFlags(), Draw::ALL_LAYERS);

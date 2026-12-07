@@ -116,7 +116,7 @@ inline bool RoundsAfterBlend() {
 // layer the draws sharing it don't overlap: exact, they just blend against it.
 inline int ColorRoundingShareDraws() {
 	if (gstate_c.round16Bit == EFFECT_16BIT_OFF || !gstate_c.round16BitExact || gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH) ||
-		g_Config.iRound16BitColorExactShare <= 0) {
+		gstate_c.Use(GPU_USE_FRAMEBUFFER_FEEDBACK) || g_Config.iRound16BitColorExactShare <= 0) {
 		return 0;
 	}
 	if (!gstate_c.Use(GPU_USE_DUALSOURCE_BLEND)) {

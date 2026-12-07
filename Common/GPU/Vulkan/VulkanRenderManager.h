@@ -202,7 +202,7 @@ struct VKRPipelineLayout {
 	VKRPipelineLayout &operator=(const VKRPipelineLayout &) = delete;
 	~VKRPipelineLayout();
 
-	enum { MAX_DESC_SET_BINDINGS = 5 };
+	enum { MAX_DESC_SET_BINDINGS = 6 };
 	BindingType bindingTypes[MAX_DESC_SET_BINDINGS];
 
 	uint32_t bindingTypesCount = 0;
@@ -506,6 +506,14 @@ public:
 
 	// These can be useful both when inspecting in RenderDoc, and when manually inspecting recorded commands
 	// in the debugger.
+	// Between draws in the same pass: the next one can read what the ones before drew, through its input attachment.
+	// The pass becomes RenderPassType::FEEDBACK if a pipeline with PipelineFlags::USES_INPUT_ATTACHMENT is used in it.
+	void FramebufferReadBarrier() {
+		_dbg_assert_(curRenderStep_ && curRenderStep_->stepType == VKRStepType::RENDER);
+		VkRenderData &data = curRenderStep_->commands.push_uninitialized();
+		data.cmd = VKRRenderCommand::FRAMEBUFFER_READ_BARRIER;
+	}
+
 	void DebugAnnotate(const char *annotation) {
 		_dbg_assert_(curRenderStep_);
 		VkRenderData &data = curRenderStep_->commands.push_uninitialized();

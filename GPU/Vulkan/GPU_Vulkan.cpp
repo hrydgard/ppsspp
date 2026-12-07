@@ -252,6 +252,11 @@ u32 GPU_Vulkan::CheckGPUFeatures() const {
 	}
 
 	features |= GPU_USE_FRAMEBUFFER_ARRAYS;
+
+	// Not with multisampling or stereo, whose render passes can't read their target (RenderPassType::FEEDBACK).
+	if (g_Config.bReadFramebufferInPass && msaaLevel_ == 0 && !(features & (GPU_USE_SINGLE_PASS_STEREO | GPU_USE_FRAMEBUFFER_FETCH))) {
+		features |= GPU_USE_FRAMEBUFFER_FEEDBACK;
+	}
 	return CheckGPUFeaturesLate(features);
 }
 

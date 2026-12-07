@@ -482,7 +482,8 @@ void ComputeFragmentShaderID(FShaderID *id_out, const ComputedPipelineState &pip
 		// In case the USE flag changes (for example, in multisampling we might disable input attachments),
 		// we don't want to accidentally use the wrong cached shader here. So moved it to a bit.
 		if (FragmentIdNeedsFramebufferRead(id)) {
-			if (gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH)) {
+			// Reading the render target as an input attachment works the same in the shader.
+			if (gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH) || UsesFramebufferFeedback()) {
 				id.SetBit(FS_BIT_USE_FRAMEBUFFER_FETCH);
 			}
 		}

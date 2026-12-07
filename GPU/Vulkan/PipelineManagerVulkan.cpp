@@ -395,6 +395,10 @@ VulkanPipeline *PipelineManagerVulkan::GetOrCreatePipeline(VulkanRenderManager *
 	if (vs->Flags() & VertexShaderFlags::MULTI_VIEW) {
 		pipelineFlags |= PipelineFlags::USES_MULTIVIEW;
 	}
+	if (fid.Bit(FS_BIT_USE_FRAMEBUFFER_FETCH)) {
+		// Reads the render target (UsesFramebufferFeedback()), so its pass has to let it.
+		pipelineFlags |= PipelineFlags::USES_INPUT_ATTACHMENT;
+	}
 
 	VkSampleCountFlagBits sampleCount = MultiSampleLevelToFlagBits(multiSampleLevel);
 

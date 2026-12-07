@@ -1072,6 +1072,8 @@ static constexpr ConfigSetting graphicsSettings[] = {
 		.Label(I18NCat::GRAPHICS, "Exact 16-bit blending: shared copies (experimental)").Choices(round16BitShareNames),
 	ConfigSetting("Round16BitColorPSPDither", SETTING(g_Config, bRound16BitColorPSPDither), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Dither at PSP resolution"),
+	ConfigSetting("ReadFramebufferInPass", SETTING(g_Config, bReadFramebufferInPass), false, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "Read the screen without copies (experimental)"),
 
 	ConfigSetting("TextureShader", SETTING(g_Config, sTextureShaderName), "Off", CfgFlag::PER_GAME),
 	ConfigSetting("ShaderChainRequires60FPS", SETTING(g_Config, bShaderChainRequires60FPS), false, CfgFlag::PER_GAME),

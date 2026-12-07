@@ -12,6 +12,7 @@ enum class BindingType {
 	STORAGE_BUFFER_COMPUTE,
 	STORAGE_IMAGE_COMPUTE,
 	UNIFORM_BUFFER_COMPUTE,
+	INPUT_ATTACHMENT,  // The render pass's color attachment (RenderPassType::FEEDBACK), in the GENERAL layout.
 };
 
 // Only appropriate for use in a per-frame pool.

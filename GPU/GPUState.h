@@ -481,7 +481,10 @@ enum : u32 {
 	GPU_USE_CLEAR_RAM_HACK = FLAG_BIT(9),
 	// "16-bit color rounding" set to Smooth: the shader takes off the rounding's average loss instead of rounding.
 	GPU_USE_SMOOTH_16BIT_COLOR = FLAG_BIT(10),
-	// Free bit: 11-12
+	// Vulkan without framebuffer fetch: a draw that reads the framebuffer a primitive at a time (ReadsFramebufferPerDraw())
+	// reads the render target itself as an input attachment, after a barrier, instead of a copy (UsesFramebufferFeedback()).
+	GPU_USE_FRAMEBUFFER_FEEDBACK = FLAG_BIT(11),
+	// Free bit: 12
 	GPU_USE_16BIT_FORMATS = FLAG_BIT(13),
 	GPU_USE_DEPTH_CLAMP = FLAG_BIT(14),
 	GPU_USE_SAMPLER_LOD_CONTROL = FLAG_BIT(15),

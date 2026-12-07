@@ -12,6 +12,9 @@ static const char * const rpTypeDebugNames[] = {
 	"MS_MV_RENDER",
 	"MS_MV_RENDER_DEPTH",
 	"BACKBUF",
+	"N/A", "N/A", "N/A", "N/A", "N/A", "N/A", "N/A",
+	"FB_RENDER",
+	"FB_RENDER_DEPTH",
 };
 
 const char *GetRPTypeName(RenderPassType rpType) {
@@ -184,6 +187,10 @@ void VKRFramebuffer::CreateImage(VulkanContext *vulkan, VulkanBarrierBatch *barr
 	}
 	if (color) {
 		ici.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+		if (sampleCount == VK_SAMPLE_COUNT_1_BIT && numLayers == 1) {
+			// Read by draws in a RenderPassType::FEEDBACK pass.
+			ici.usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+		}
 	} else {
 		ici.usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
 	}
@@ -302,8 +309,10 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 	// A layered backbuffer (VR) is drawn to with multiview, so every pipeline compiled for it matches.
 	bool multiview = RenderPassTypeHasMultiView(rpType) || (isBackbuffer && vulkan->GetBackbufferLayers() > 1);
 	bool multisample = RenderPassTypeHasMultisample(rpType);
+	const bool feedback = RenderPassTypeHasFeedback(rpType);
 
 	_dbg_assert_(!(isBackbuffer && multisample));
+	_dbg_assert_(!(feedback && (isBackbuffer || multisample || multiview)));
 
 	if (isBackbuffer) {
 		_dbg_assert_(key.depthLoadAction != VKRRenderPassLoadAction::KEEP);
@@ -368,7 +377,11 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 
 	VkAttachmentReference colorReference{};
 	colorReference.attachment = colorAttachmentIndex;
-	colorReference.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	colorReference.layout = feedback ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	// The same attachment, read in the shader (subpassLoad).
+	VkAttachmentReference inputReference{};
+	inputReference.attachment = colorAttachmentIndex;
+	inputReference.layout = VK_IMAGE_LAYOUT_GENERAL;
 
 	VkAttachmentReference depthReference{};
 	depthReference.attachment = depthAttachmentIndex;
@@ -379,6 +392,10 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 	subpass.flags = 0;
 	subpass.colorAttachmentCount = 1;
 	subpass.pColorAttachments = &colorReference;
+	if (feedback) {
+		subpass.inputAttachmentCount = 1;
+		subpass.pInputAttachments = &inputReference;
+	}
 
 	VkAttachmentReference colorResolveReference;
 	if (multisample) {
@@ -395,8 +412,20 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 	subpass.pPreserveAttachments = nullptr;
 
 	// Not sure if this is really necessary.
-	VkSubpassDependency deps[2]{};
+	VkSubpassDependency deps[3]{};
 	size_t numDeps = 0;
+
+	if (feedback) {
+		// What lets a barrier inside the pass make a draw's color writes visible to the next draw's shader.
+		deps[numDeps].srcSubpass = 0;
+		deps[numDeps].dstSubpass = 0;
+		deps[numDeps].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+		deps[numDeps].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+		deps[numDeps].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+		deps[numDeps].dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+		deps[numDeps].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
+		numDeps++;
+	}
 
 	VkRenderPassCreateInfo rp{ VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO };
 	rp.attachmentCount = attachmentCount;
@@ -477,7 +506,7 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 		depthReference2.attachment = depthReference.attachment;
 		depthReference2.layout = depthReference.layout;
 
-		VkSubpassDependency2KHR deps2[2]{};
+		VkSubpassDependency2KHR deps2[3]{};
 		for (int i = 0; i < numDeps; i++) {
 			deps2[i].sType = VK_STRUCTURE_TYPE_SUBPASS_DEPENDENCY_2_KHR;
 			deps2[i].dependencyFlags = deps[i].dependencyFlags;

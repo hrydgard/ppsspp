@@ -69,7 +69,7 @@ enum {
 	DRAW_BINDING_DEPAL_TEXTURE = 2,
 	DRAW_BINDING_DYNUBO_BASE = 3,
 	DRAW_BINDING_DYNUBO_LIGHT = 4,
-	DRAW_BINDING_DYNUBO_BONE = 5,
+	DRAW_BINDING_INPUT_ATTACHMENT = 5,  // The render target, read in a RenderPassType::FEEDBACK pass.
 	DRAW_BINDING_COUNT = 6,
 };
 
@@ -158,6 +158,8 @@ private:
 
 	// Secondary texture for shader blending
 	VkImageView boundSecondary_ = VK_NULL_HANDLE;
+	// The render target, when the shader reads it as an input attachment (UsesFramebufferFeedback()).
+	VkImageView boundFramebufferInput_ = VK_NULL_HANDLE;
 
 	// CLUT texture for shader depal
 	VkImageView boundDepal_ = VK_NULL_HANDLE;

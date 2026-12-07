@@ -246,7 +246,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		} else if (shaderDepthEqual) {
 			p.F("layout (set = 0, binding = %d) uniform sampler2DArray depthCopy;\n", DRAW_BINDING_2ND_TEXTURE);
 		} else if (fetchFramebuffer) {
-			p.F("layout (input_attachment_index = 0, set = 0, binding = %d) uniform subpassInput inputColor;\n", DRAW_BINDING_2ND_TEXTURE);
+			p.F("layout (input_attachment_index = 0, set = 0, binding = %d) uniform subpassInput inputColor;\n", DRAW_BINDING_INPUT_ATTACHMENT);
 		}
 
 		if (shaderDepalMode != ShaderDepalMode::OFF) {

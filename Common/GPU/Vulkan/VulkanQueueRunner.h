@@ -40,6 +40,7 @@ enum class VKRRenderCommand : uint8_t {
 	DRAW_INDEXED,
 	PUSH_CONSTANTS,
 	DEBUG_ANNOTATION,
+	FRAMEBUFFER_READ_BARRIER,  // Makes what was drawn visible to the next draw's input attachment reads.
 	NUM_RENDER_COMMANDS,
 };
 
@@ -47,7 +48,7 @@ enum class PipelineFlags : u8 {
 	NONE = 0,
 	USES_BLEND_CONSTANT = (1 << 1),
 	USES_DEPTH_STENCIL = (1 << 2),  // Reads or writes the depth or stencil buffers.
-	// Note: (1 << 3) is free, it used to be USES_GEOMETRY_SHADER.
+	USES_INPUT_ATTACHMENT = (1 << 3),  // Reads the color attachment (RenderPassType::FEEDBACK).
 	USES_MULTIVIEW = (1 << 4),  // Inherited from the render pass it was created with.
 	USES_DISCARD = (1 << 5),
 	USES_FLAT_SHADING = (1 << 6),

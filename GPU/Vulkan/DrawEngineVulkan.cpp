@@ -65,6 +65,7 @@ void DrawEngineVulkan::InitDeviceObjects() {
 		BindingType::COMBINED_IMAGE_SAMPLER,  // palette
 		BindingType::UNIFORM_BUFFER_DYNAMIC_ALL,  // uniforms
 		BindingType::UNIFORM_BUFFER_DYNAMIC_VERTEX,  // lights
+		BindingType::INPUT_ATTACHMENT,  // framebuffer-read without a copy (UsesFramebufferFeedback())
 	};
 
 	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
@@ -161,6 +162,7 @@ void DrawEngineVulkan::DeviceLost() {
 	lastPipeline_ = nullptr;
 	boundDepal_ = VK_NULL_HANDLE;
 	boundSecondary_ = VK_NULL_HANDLE;
+	boundFramebufferInput_ = VK_NULL_HANDLE;
 	draw_ = nullptr;
 }
 
@@ -181,6 +183,7 @@ void DrawEngineVulkan::BeginFrame() {
 	// These will be re-bound if needed, let's not let old bindings linger around too long.
 	boundDepal_ = VK_NULL_HANDLE;
 	boundSecondary_ = VK_NULL_HANDLE;
+	boundFramebufferInput_ = VK_NULL_HANDLE;
 
 	// pushUBO is the thin3d push pool, don't need to BeginFrame again.
 	pushVertex_->BeginFrame();
@@ -386,7 +389,7 @@ void DrawEngineVulkan::Flush() {
 		dirtyUniforms_ |= shaderManager_->UpdateUniforms(framebufferManager_->UseBufferedRendering(), false);
 		UpdateUBOs();
 
-		int descCount = 5;
+		int descCount = 6;
 		int descSetIndex;
 		PackedDescriptor *descriptors = renderManager->PushDescriptorSet(descCount, &descSetIndex);
 		descriptors[0].image.view = imageView;
@@ -405,6 +408,9 @@ void DrawEngineVulkan::Flush() {
 		descriptors[4].buffer.buffer = lightBuf;
 		descriptors[4].buffer.range = sizeof(UB_VS_Lights);
 		descriptors[4].buffer.offset = 0;
+
+		descriptors[5].image.view = boundFramebufferInput_;
+		descriptors[5].image.sampler = VK_NULL_HANDLE;
 
 		// TODO: Can we avoid binding all three when not needed? Same below for hardware transform.
 		// Think this will require different descriptor set layouts.
@@ -548,7 +554,7 @@ void DrawEngineVulkan::Flush() {
 			// Even if the first draw is through-mode, make sure we at least have one copy of these uniforms buffered
 			UpdateUBOs();
 
-			int descCount = 5;
+			int descCount = 6;
 			int descSetIndex;
 			PackedDescriptor *descriptors = renderManager->PushDescriptorSet(descCount, &descSetIndex);
 			descriptors[0].image.view = imageView;
@@ -563,6 +569,8 @@ void DrawEngineVulkan::Flush() {
 			descriptors[4].buffer.buffer = lightBuf;
 			descriptors[4].buffer.range = sizeof(UB_VS_Lights);
 			descriptors[4].buffer.offset = 0;
+			descriptors[5].image.view = boundFramebufferInput_;
+			descriptors[5].image.sampler = VK_NULL_HANDLE;
 
 			const uint32_t dynamicUBOOffsets[2] = {
 				baseUBOOffset, lightUBOOffset,

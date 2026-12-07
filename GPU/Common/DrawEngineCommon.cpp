@@ -961,7 +961,7 @@ bool DrawEngineCommon::EstimateThroughPrimSafeSize(const void *verts, const void
 }
 
 void DrawEngineCommon::ApplyFramebufferRead(FBOTexState *fboTexState) {
-	if (gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH)) {
+	if (gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH) || UsesFramebufferFeedback()) {
 		*fboTexState = FBO_TEX_READ_FRAMEBUFFER;
 	} else {
 		gpuStats.perFrame.numCopiesForShaderBlend++;

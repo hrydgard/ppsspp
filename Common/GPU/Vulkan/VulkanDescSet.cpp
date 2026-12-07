@@ -22,6 +22,7 @@ void VulkanDescSetPool::Create(VulkanContext *vulkan, const BindingType *binding
 	uint32_t combinedImageSamplerCount = 0;
 	uint32_t uniformBufferCount = 0;
 	uint32_t uniformBufferDynamicCount = 0;
+	uint32_t inputAttachmentCount = 0;
 	for (uint32_t i = 0; i < bindingTypesCount; i++) {
 		switch (bindingTypes[i]) {
 		case BindingType::COMBINED_IMAGE_SAMPLER: combinedImageSamplerCount++; break;
@@ -30,6 +31,7 @@ void VulkanDescSetPool::Create(VulkanContext *vulkan, const BindingType *binding
 		case BindingType::STORAGE_BUFFER_COMPUTE: storageBufferCount++; break;
 		case BindingType::STORAGE_IMAGE_COMPUTE: storageImageCount++; break;
 		case BindingType::UNIFORM_BUFFER_COMPUTE: uniformBufferCount++; break;
+		case BindingType::INPUT_ATTACHMENT: inputAttachmentCount++; break;
 		default:
 			_dbg_assert_(false);
 		}
@@ -48,6 +50,9 @@ void VulkanDescSetPool::Create(VulkanContext *vulkan, const BindingType *binding
 	}
 	if (storageImageCount) {
 		sizes_.push_back(VkDescriptorPoolSize{ VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, storageImageCount * descriptorCount });
+	}
+	if (inputAttachmentCount) {
+		sizes_.push_back(VkDescriptorPoolSize{ VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, inputAttachmentCount * descriptorCount });
 	}
 	VkResult res = Recreate(false);
 	_assert_msg_(res == VK_SUCCESS, "Could not create VulkanDescSetPool %s", tag_);

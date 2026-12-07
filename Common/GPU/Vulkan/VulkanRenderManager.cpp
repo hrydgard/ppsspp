@@ -1179,6 +1179,13 @@ VKRGraphicsPipeline *VulkanRenderManager::CreateGraphicsPipeline(VKRGraphicsPipe
 				WARN_LOG(Log::G3D, "Not compiling single sample pipeline for a multisampled render pass type");
 				continue;
 			}
+			// No such passes (see RenderPassType::FEEDBACK), and an input attachment needs one.
+			if (RenderPassTypeHasFeedback(rpType) && (rpType & (RenderPassType::MULTIVIEW | RenderPassType::MULTISAMPLE | RenderPassType::BACKBUFFER))) {
+				continue;
+			}
+			if ((pipelineFlags & PipelineFlags::USES_INPUT_ATTACHMENT) && !RenderPassTypeHasFeedback(rpType)) {
+				continue;
+			}
 
 			if (rpType == RenderPassType::BACKBUFFER) {
 				sampleCount = VK_SAMPLE_COUNT_1_BIT;
@@ -1230,6 +1237,10 @@ void VulkanRenderManager::EndCurRenderStep() {
 
 		if (curRenderStep_->render.framebuffer->sampleCount != VK_SAMPLE_COUNT_1_BIT) {
 			rpType = (RenderPassType)(rpType | RenderPassType::MULTISAMPLE);
+		}
+
+		if ((curPipelineFlags_ & PipelineFlags::USES_INPUT_ATTACHMENT) && !(rpType & (RenderPassType::MULTIVIEW | RenderPassType::MULTISAMPLE))) {
+			rpType = (RenderPassType)(rpType | RenderPassType::FEEDBACK);
 		}
 	}
 
@@ -2110,6 +2121,10 @@ VKRPipelineLayout *VulkanRenderManager::CreatePipelineLayout(BindingType *bindin
 			bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 			bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 			break;
+		case BindingType::INPUT_ATTACHMENT:
+			bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+			bindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+			break;
 		case BindingType::UNIFORM_BUFFER_COMPUTE:
 			bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 			bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -2279,6 +2294,15 @@ void VKRPipelineLayout::FlushDescSets(VulkanContext *vulkan, int frame, QueuePro
 				imageInfo[numImages].imageView = data[i].image.view;
 				imageInfo[numImages].sampler = data[i].image.sampler;
 				writes[numWrites].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+				writes[numWrites].pImageInfo = &imageInfo[numImages];
+				writes[numWrites].pBufferInfo = nullptr;
+				numImages++;
+				break;
+			case BindingType::INPUT_ATTACHMENT:
+				imageInfo[numImages].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+				imageInfo[numImages].imageView = data[i].image.view;
+				imageInfo[numImages].sampler = VK_NULL_HANDLE;
+				writes[numWrites].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
 				writes[numWrites].pImageInfo = &imageInfo[numImages];
 				writes[numWrites].pBufferInfo = nullptr;
 				numImages++;

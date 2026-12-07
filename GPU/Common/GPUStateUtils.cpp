@@ -135,6 +135,15 @@ bool IsColorTestTriviallyTrue() {
 	}
 }
 
+bool ReadsFramebufferPerDraw() {
+	return (PSP_CoreParameter().compat.flags().SeparateLogicOpDraws && gstate.isLogicOpEnabled() && gstate.getLogicOp() != GE_LOGIC_COPY &&
+		!gstate_c.Use(GPU_USE_LOGIC_OP) && !gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH)) || ColorRoundingDrawsAlone();
+}
+
+bool UsesFramebufferFeedback() {
+	return gstate_c.Use(GPU_USE_FRAMEBUFFER_FEEDBACK) && ReadsFramebufferPerDraw();
+}
+
 int GetTextureFilteringSetting() {
 	// A game that compares filtered colors exactly gets the filtering it asks for. Forced filtering or anisotropy changes
 	// the values, even on a texture it samples nearest.

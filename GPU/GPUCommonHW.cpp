@@ -1157,8 +1157,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 
 	// A logic op done in the shader reads a copy of the framebuffer taken when the batch is drawn. So does a blend
 	// for "16-bit color rounding" (ColorRoundingDrawsAlone()).
-	const bool readsFramebufferPerDraw = (PSP_CoreParameter().compat.flags().SeparateLogicOpDraws && gstate.isLogicOpEnabled() && gstate.getLogicOp() != GE_LOGIC_COPY &&
-		!gstate_c.Use(GPU_USE_LOGIC_OP) && !gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH)) || ColorRoundingDrawsAlone();
+	const bool readsFramebufferPerDraw = ReadsFramebufferPerDraw();
 
 	// If the first one in a batch passes, let's assume the whole batch passes.
 	// Cuts down on checking, while not losing that much efficiency.

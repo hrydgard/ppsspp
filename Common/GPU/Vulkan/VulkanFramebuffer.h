@@ -25,7 +25,12 @@ enum class RenderPassType {
 	// so we don't bother with a non-depth version.
 	BACKBUFFER = 8,
 
-	TYPE_COUNT = BACKBUFFER + 1,
+	// The color attachment is also an input attachment, in the GENERAL layout, with a self-dependency: draws can
+	// read what the ones before them drew, with a barrier in between (VulkanRenderManager::FramebufferReadBarrier()).
+	// Not with multiview, multisampling or the backbuffer.
+	FEEDBACK = 16,
+
+	TYPE_COUNT = FEEDBACK + HAS_DEPTH + 1,
 };
 ENUM_CLASS_BITOPS(RenderPassType);
 
@@ -117,6 +122,10 @@ inline bool RenderPassTypeHasMultiView(RenderPassType type) {
 
 inline bool RenderPassTypeHasMultisample(RenderPassType type) {
 	return (type & RenderPassType::MULTISAMPLE) != 0;
+}
+
+inline bool RenderPassTypeHasFeedback(RenderPassType type) {
+	return (type & RenderPassType::FEEDBACK) != 0;
 }
 
 VkSampleCountFlagBits MultiSampleLevelToFlagBits(int count);

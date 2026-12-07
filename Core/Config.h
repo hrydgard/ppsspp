@@ -422,6 +422,7 @@ public:
 	int iRound16BitColor;  // 16-bit framebuffers: 0 = as is, 1 = rounded like the PSP (dithered), 2 = its average loss, smoothly.
 	bool bRound16BitColorExact;  // Its translucent draws blend in the shader even without framebuffer fetch (slow).
 	int iRound16BitColorExactShare;  // Experimental: Exact's translucent draws share a copy of the screen while at most 2^(n-1) stack on a pixel (0: each its own).
+	bool bReadFramebufferInPass;  // Vulkan: Exact 16-bit blending (and shader logic ops) read the render target in the pass instead of copies.
 	bool bRound16BitColorPSPDither;  // Accurate: the dither pattern at the PSP's pixel size, not the rendered pixels'.
 	int iSkipGPUReadbackMode;  // 0 = off, 1 = skip, 2 = to texture
 	bool bShaderCache;  // Hidden ini-only setting, useful for debugging shader compile times.
