@@ -1346,6 +1346,9 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		// of each channel, so what's built over several passes loses its small channels (Syphon Filter: Logan's
 		// Shadow's red night vision stays red, its scene isn't washed out). Read back, they're expanded like the
 		// PSP's 16-bit colors are everywhere else.
+		if (roundDelta) {
+			WRITE(p, "  vec3 roundBlended = v.rgb;\n");
+		}
 		if (effect16Bit != EFFECT_16BIT_OFF) {
 			const char *step = "vec3(8.0, 8.0, 8.0)";
 			const char *spread = "vec3(4.0, 4.0, 4.0)";
@@ -1458,6 +1461,10 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 	if (roundDelta) {
 		// What the rounded blend changes from the shared copy: added where it brightens, the framebuffer scaled
 		// where it darkens (ONE, SRC1_COLOR). Exact where the framebuffer is still what was copied.
+		// Where the blend leaves the color as it was (a transparent texel), nothing: the copy may not be on the 16-bit
+		// grid where draws sharing it stacked, and rounding it there drew each quad's whole rectangle.
+		WRITE(p, "  vec3 roundSame = abs(roundBlended - destColor.rgb);\n");
+		WRITE(p, "  if (max(max(roundSame.r, roundSame.g), roundSame.b) < 0.5 / 255.0) discard;\n");
 		WRITE(p, "  vec3 roundChange = v.rgb - destColor.rgb;\n");
 		WRITE(p, "  vec3 roundScale = vec3(1.0, 1.0, 1.0) + min(roundChange, vec3(0.0, 0.0, 0.0)) / max(destColor.rgb, vec3(0.5 / 255.0, 0.5 / 255.0, 0.5 / 255.0));\n");
 		WRITE(p, "  v.rgb = max(roundChange, vec3(0.0, 0.0, 0.0));\n");
