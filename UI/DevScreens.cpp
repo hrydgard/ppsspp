@@ -450,10 +450,13 @@ void LogConfigScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 	auto dev = GetI18NCategory(I18NCat::DEVELOPER);
 
-	parent->Add(new Choice(di->T("Toggle All")))->OnClick.Handle(this, &LogConfigScreen::OnToggleAll);
-	parent->Add(new Choice(di->T("Enable All")))->OnClick.Handle(this, &LogConfigScreen::OnEnableAll);
-	parent->Add(new Choice(di->T("Disable All")))->OnClick.Handle(this, &LogConfigScreen::OnDisableAll);
-	parent->Add(new Choice(dev->T("Log Level")))->OnClick.Handle(this, &LogConfigScreen::OnLogLevel);
+	ChoiceGroupList *groupList = parent->Add(new ChoiceGroupList());
+	ChoiceGroup *toggles = groupList->Add(new ChoiceGroup());
+
+	toggles->Add(new Choice(di->T("Toggle All")))->OnClick.Handle(this, &LogConfigScreen::OnToggleAll);
+	toggles->Add(new Choice(di->T("Enable All")))->OnClick.Handle(this, &LogConfigScreen::OnEnableAll);
+	toggles->Add(new Choice(di->T("Disable All")))->OnClick.Handle(this, &LogConfigScreen::OnDisableAll);
+	toggles->Add(new Choice(dev->T("Log Level")))->OnClick.Handle(this, &LogConfigScreen::OnLogLevel);
 }
 
 void LogConfigScreen::CreateContentViews(UI::ViewGroup *parent) {
@@ -889,6 +892,18 @@ bool TouchTestScreen::touch(const TouchInput &touch) {
 	return true;
 }
 
+void RecreateActivity() {
+	const int SYSTEM_JELLYBEAN = 16;
+	if (System_GetPropertyInt(SYSPROP_SYSTEMVERSION) >= SYSTEM_JELLYBEAN) {
+		INFO_LOG(Log::System, "Sending recreate");
+		System_Notify(SystemNotification::FORCE_RECREATE_ACTIVITY);
+		INFO_LOG(Log::System, "Got back from recreate");
+	} else {
+		auto gr = GetI18NCategory(I18NCat::GRAPHICS);
+		System_Toast(gr->T_cstr("Must Restart", "You must restart PPSSPP for this change to take effect"));
+	}
+}
+
 // TODO: Move this screen out into its own file.
 void TouchTestScreen::CreateViews() {
 	using namespace UI;
@@ -903,9 +918,12 @@ void TouchTestScreen::CreateViews() {
 
 	root_->Add(theTwo);
 
+	ChoiceGroupList *choices = root_->Add(new ChoiceGroupList());
+	ChoiceGroup *choiceGroup = choices->Add(new ChoiceGroup());
+
 #if !PPSSPP_PLATFORM(UWP)
 	static const char *renderingBackend[] = { "OpenGL", "(n/a)", "Direct3D 11", "Vulkan", "Metal" };
-	PopupMultiChoice *renderingBackendChoice = root_->Add(new PopupMultiChoice(&g_Config.iGPUBackend, gr->T("Backend"), renderingBackend, (int)GPUBackend::OPENGL, ARRAY_SIZE(renderingBackend), I18NCat::GRAPHICS, screenManager()));
+	PopupMultiChoice *renderingBackendChoice = choiceGroup->Add(new PopupMultiChoice(&g_Config.iGPUBackend, gr->T("Backend"), renderingBackend, (int)GPUBackend::OPENGL, ARRAY_SIZE(renderingBackend), I18NCat::GRAPHICS, screenManager()));
 	renderingBackendChoice->OnChoice.Handle(this, &TouchTestScreen::OnRenderingBackend);
 
 	if (!g_Config.IsBackendEnabled(GPUBackend::OPENGL))
@@ -920,9 +938,11 @@ void TouchTestScreen::CreateViews() {
 #endif
 
 #if PPSSPP_PLATFORM(ANDROID)
-	root_->Add(new Choice(gr->T("Recreate Activity")))->OnClick.Handle(this, &TouchTestScreen::OnRecreateActivity);
+	choiceGroup->Add(new Choice(gr->T("Recreate Activity"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT)))->OnClick.Add([this](UI::EventParams&) {
+		RecreateActivity();
+	});
 #endif
-	root_->Add(new Button(di->T("Back"), new LinearLayoutParams(FILL_PARENT, 64, Margins(10, 0))))->OnClick.Handle<UIScreen>(this, &UIScreen::OnBack);
+	choiceGroup->Add(new Choice(di->T("Back"), ImageID("I_CHEVRON_LEFT"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT)))->OnClick.Handle<UIScreen>(this, &UIScreen::OnBack);
 }
 
 void TouchTestScreen::UpdateLogView() {
@@ -1023,25 +1043,6 @@ void TouchTestScreen::DrawForeground(UIContext &dc) {
 	dc.Flush();
 }
 
-void RecreateActivity() {
-	const int SYSTEM_JELLYBEAN = 16;
-	if (System_GetPropertyInt(SYSPROP_SYSTEMVERSION) >= SYSTEM_JELLYBEAN) {
-		INFO_LOG(Log::System, "Sending recreate");
-		System_Notify(SystemNotification::FORCE_RECREATE_ACTIVITY);
-		INFO_LOG(Log::System, "Got back from recreate");
-	} else {
-		auto gr = GetI18NCategory(I18NCat::GRAPHICS);
-		System_Toast(gr->T_cstr("Must Restart", "You must restart PPSSPP for this change to take effect"));
-	}
-}
-
-void TouchTestScreen::OnImmersiveModeChange(UI::EventParams &e) {
-	System_Notify(SystemNotification::IMMERSIVE_MODE_CHANGE);
-	if (g_Config.iAndroidHwScale != 0) {
-		RecreateActivity();
-	}
-}
-
 void TouchTestScreen::OnRenderingBackend(UI::EventParams &e) {
 	// Picking the one that's running comes here too.
 	if (g_Config.iGPUBackend == (int)GetGPUBackend()) {
@@ -1049,10 +1050,6 @@ void TouchTestScreen::OnRenderingBackend(UI::EventParams &e) {
 	}
 	g_Config.Save("GameSettingsScreen::RenderingBackend");
 	System_RestartApp("--start-screen=touchscreentest");
-}
-
-void TouchTestScreen::OnRecreateActivity(UI::EventParams &e) {
-	RecreateActivity();
 }
 
 static const float kPi = 3.14159265f;
@@ -1223,5 +1220,8 @@ void ColorTestScreen::CreateViews() {
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 	root_ = new LinearLayout(ORIENT_VERTICAL);
 	root_->Add(new ColorTestView(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
-	root_->Add(new Button(di->T("Back"), new LinearLayoutParams(FILL_PARENT, 64, Margins(10, 0))))->OnClick.Handle<UIScreen>(this, &UIScreen::OnBack);
+
+	ChoiceGroupList *groupList = root_->Add(new ChoiceGroupList());
+	ChoiceGroup *group = groupList->Add(new ChoiceGroup());
+	group->Add(new Button(di->T("Back"), ImageID("I_CHEVRON_LEFT")))->OnClick.Handle<UIScreen>(this, &UIScreen::OnBack);
 }

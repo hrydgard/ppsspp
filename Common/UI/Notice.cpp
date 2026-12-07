@@ -93,7 +93,7 @@ void MeasureNotice(const UIContext &dc, NoticeLevel level, std::string_view text
 	}
 
 	float heightSum = *height1 + (height2 > 0.0f ? height2 + 8.0f : 0.0f);
-	*height = std::max(heightSum, iconH + m) + padding * 2.0f;
+	*height = std::max(heightSum, iconH + m * 2.0f) + padding * 2.0f;
 }
 
 void RenderNotice(UIContext &dc, Bounds bounds, float height1, NoticeLevel level, std::string_view text, std::string_view details, std::string_view iconName, int align, float alpha, OSDMessageFlags flags, float timeVal, float padding, float radius, RoundCorners corners) {

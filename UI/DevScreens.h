@@ -200,9 +200,7 @@ protected:
 	void CreateViews() override;
 	void UpdateLogView();
 
-	void OnImmersiveModeChange(UI::EventParams &e);
 	void OnRenderingBackend(UI::EventParams &e);
-	void OnRecreateActivity(UI::EventParams &e);
 };
 
 // Ramps, steps, hue wheels and a gamma check, to compare how outputs (window, VR headset, backends)
@@ -211,6 +209,7 @@ class ColorTestScreen : public UIBaseDialogScreen {
 public:
 	bool LimitContentArea() const override { return false; }
 	void CreateViews() override;
+	bool ReserveHiddenNavBar() const override { return true; }
 	const char *tag() const override { return "ColorTest"; }
 };
 
