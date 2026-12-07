@@ -9,6 +9,8 @@
 #include "Core/Config.h"
 #include "Core/Util/PPGeDraw.h"
 
+#include <cfloat>
+#include "GPU/Math3D.h"
 #include "GPU/GPUCommonHW.h"
 #include "GPU/Common/EffectBlendState.h"
 #include "GPU/Common/SplineCommon.h"
@@ -877,6 +879,54 @@ static DrawnBounds ScissorBounds() {
 	return DrawnBounds{ gstate.getScissorX1(), gstate.getScissorY1(), gstate.getScissorX2() + 1, gstate.getScissorY2() + 1 };
 }
 
+// The pixels a draw covers, for Exact 16-bit blending's shared copy (see ColorRoundingShareDraws()). False where it
+// can't tell cheaply: indexed, skinned or morphed, or reaching behind the camera.
+static bool DrawScreenBounds(const void *verts, const void *inds, int count, const VertexDecoder *dec, u32 vertType, DrawnBounds *bounds) {
+	if (inds || count <= 0 || (vertType & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) != 0) {
+		return false;
+	}
+	const bool through = (vertType & GE_VTYPE_THROUGH_MASK) != 0;
+	const u32 posFmt = vertType & GE_VTYPE_POS_MASK;
+	const int stride = dec->VertexSize();
+	const u8 *p = (const u8 *)verts + dec->posoff;
+	float minX = FLT_MAX, minY = FLT_MAX, maxX = -FLT_MAX, maxY = -FLT_MAX;
+	for (int i = 0; i < count; i++, p += stride) {
+		float pos[3];
+		switch (posFmt) {
+		case GE_VTYPE_POS_8BIT: for (int c = 0; c < 3; c++) pos[c] = ((const s8 *)p)[c] * (through ? 1.0f : 1.0f / 128.0f); break;
+		case GE_VTYPE_POS_16BIT: for (int c = 0; c < 3; c++) pos[c] = ((const s16 *)p)[c] * (through ? 1.0f : 1.0f / 32768.0f); break;
+		case GE_VTYPE_POS_FLOAT: memcpy(pos, p, sizeof(pos)); break;
+		default: return false;
+		}
+		float sx, sy;
+		if (through) {
+			sx = pos[0];
+			sy = pos[1];
+		} else {
+			float world[3], view[3];
+			Vec3ByMatrix43(world, pos, gstate.worldMatrix);
+			Vec3ByMatrix43(view, world, gstate.viewMatrix);
+			const float *m = gstate.projMatrix;
+			const float x = view[0] * m[0] + view[1] * m[4] + view[2] * m[8] + m[12];
+			const float y = view[0] * m[1] + view[1] * m[5] + view[2] * m[9] + m[13];
+			const float w = view[0] * m[3] + view[1] * m[7] + view[2] * m[11] + m[15];
+			if (!(w > 0.0001f)) {
+				return false;
+			}
+			sx = x / w * gstate.getViewportXScale() + gstate.getViewportXCenter() - gstate.getOffsetX();
+			sy = y / w * gstate.getViewportYScale() + gstate.getViewportYCenter() - gstate.getOffsetY();
+		}
+		if (!(sx > -8192.0f && sx < 8192.0f && sy > -8192.0f && sy < 8192.0f)) {
+			return false;
+		}
+		minX = std::min(minX, sx); maxX = std::max(maxX, sx);
+		minY = std::min(minY, sy); maxY = std::max(maxY, sy);
+	}
+	// A pixel either way: what a filtered edge or a line touches.
+	*bounds = DrawnBounds{ (int)floorf(minX) - 1, (int)floorf(minY) - 1, (int)ceilf(maxX) + 2, (int)ceilf(maxY) + 2 };
+	return true;
+}
+
 void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// This drives all drawing. All other state we just buffer up, then we apply it only
 	// when it's time to draw. As most PSP games set state redundantly ALL THE TIME, this is a huge optimization.
@@ -1046,6 +1096,21 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 		}
 		NoteSelfTextureDraw(vfb, drawnBounds);
 	}
+	// Exact 16-bit blending's shared copy: a draw that doesn't go through it changes what it should have, and a draw
+	// going through it where that happened needs a new one.
+	if (vfb && ColorRoundingShareDraws() > 0 && framebufferManager_->HasRoundShareCopy()) {
+		DrawnBounds bounds{};
+		if (!DrawScreenBounds(verts, inds, count, decoder, vertexType, &bounds)) {
+			bounds = ScissorBounds();
+		}
+		const bool shares = gstate.isAlphaBlendEnabled() && !gstate.isModeClear() && !BlendReplacesDst() && ColorRoundingUsesSharedCopy();
+		if (!shares) {
+			framebufferManager_->NoteRoundShareOverwrite(bounds);
+		} else if (framebufferManager_->RoundShareOverwritten(bounds)) {
+			drawEngineCommon_->Flush();
+			framebufferManager_->DiscardRoundShareCopy();
+		}
+	}
 	if (draw_->GetBugs().Has(Draw::Bugs::EQUAL_DEPTH_TEST_BROKEN)) {
 		UpdateShaderDepthEqual();
 	}
@@ -1137,7 +1202,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	if (readsFramebufferPerDraw) {
 		drawEngineCommon_->Flush();
 	}
-	if (!useFastRunLoop_ || readsFramebufferPerDraw || tracksSelfTexture)
+	if (!useFastRunLoop_ || readsFramebufferPerDraw || tracksSelfTexture || ColorRoundingShareDraws() > 0)
 		goto bail;  // we're either recording or stepping, or each draw has to go alone (or be tracked).
 
 	while (src < stall) {

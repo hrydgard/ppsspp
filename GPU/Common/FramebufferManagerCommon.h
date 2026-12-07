@@ -232,6 +232,8 @@ enum BindFramebufferColorFlags {
 	BINDFBCOLOR_MASK_READ = 32,
 	// A plain color read, which may be smoothed when it draws an effect buffer over the scene (SmoothEffectComposite).
 	BINDFBCOLOR_EFFECT_SOURCE = 64,
+	// Exact 16-bit blending's copy shared by several draws (see ColorRoundingShareDraws()).
+	BINDFBCOLOR_ROUND_SHARE = 128,
 };
 
 enum DrawTextureFlags {
@@ -305,6 +307,8 @@ enum class TempFBO {
 	EFFECT_SPREAD_CLOSE,
 	EFFECT_SPREAD_CLOSE_2,
 	EFFECT_SPREAD_RESULT,
+	// Exact 16-bit blending's copy shared by several draws (see ColorRoundingShareDraws()).
+	ROUND_SHARE,
 };
 
 inline Draw::DataFormat GEFormatToThin3D(GEBufferFormat geFormat) {
@@ -665,6 +669,21 @@ public:
 		currentFramebufferCopy_ = nullptr;
 		maskCopy_ = nullptr;
 		depthCopy_ = nullptr;
+		roundShareCopy_ = nullptr;
+	}
+	// Exact 16-bit blending's shared copy (ColorRoundingShareDraws()). Draws that don't go through it write over
+	// what it has: a draw sharing it there needs a new one.
+	bool HasRoundShareCopy() const {
+		return roundShareCopy_ != nullptr;
+	}
+	void NoteRoundShareOverwrite(const DrawnBounds &bounds) {
+		roundShareOverwritten_.Add(bounds);
+	}
+	bool RoundShareOverwritten(const DrawnBounds &bounds) const {
+		return bounds.Intersects(roundShareOverwritten_);
+	}
+	void DiscardRoundShareCopy() {
+		roundShareCopy_ = nullptr;
 	}
 	// Binds a copy of the current render target's depth, for gstate_c.shaderDepthEqual. The copy is kept until
 	// DiscardDepthCopy(), which the caller does when a draw may have changed the depth.
@@ -816,6 +835,10 @@ protected:
 	VirtualFramebuffer *currentRenderVfb_ = nullptr;
 
 	Draw::Framebuffer *currentFramebufferCopy_ = nullptr;
+	Draw::Framebuffer *roundShareCopy_ = nullptr;
+	const VirtualFramebuffer *roundShareVfb_ = nullptr;
+	int roundShareUses_ = 0;
+	DrawnBounds roundShareOverwritten_{};
 	// A copy of only the part a draw read is kept when the texture fits in the PSP's texture cache (see
 	// BindFramebufferAsColorTexture), for draws of the same texture that read inside that part.
 	bool currentFramebufferCopyPartial_ = false;

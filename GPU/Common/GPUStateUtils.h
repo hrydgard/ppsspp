@@ -49,6 +49,9 @@ enum SimulateLogicOpType {
 	LOGICOPTYPE_NORMAL,
 	LOGICOPTYPE_ONE,
 	LOGICOPTYPE_INVERT,
+	// Not a logic op: Exact 16-bit blending's shared copy (ColorRoundingShareDraws()). The shader outputs what the
+	// rounded blend changes from the copy, and the hardware blend (ONE, SRC1_COLOR) applies it to what's there.
+	LOGICOPTYPE_ROUND_DELTA,
 };
 
 bool IsAlphaTestTriviallyTrue();

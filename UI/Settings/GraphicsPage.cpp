@@ -336,6 +336,10 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	page->Setting(&g_Config.bRound16BitColorExact).Visible(!draw->GetDeviceCaps().framebufferFetchSupported).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering && g_Config.iRound16BitColor != 0;
 	}).Hint({I18NCat::GRAPHICS, "Round16BitColorExactHint", "Rounds translucent things like smoke exactly too. Slow at high resolutions on GPUs that can't read the screen while drawing, which is most on PC."});
+	// Needs dual source blending (see ColorRoundingShareDraws()).
+	page->Setting(&g_Config.iRound16BitColorExactShare).Visible(!draw->GetDeviceCaps().framebufferFetchSupported && draw->GetDeviceCaps().dualSourceBlend).EnabledFunc([] {
+		return !g_Config.bSoftwareRendering && g_Config.iRound16BitColor != 0 && g_Config.bRound16BitColorExact;
+	}).Hint({I18NCat::GRAPHICS, "Round16BitColorExactShareHint", "Translucent draws share one copy of the screen, and the GPU's blend applies what each changes. Fewer copies, close to exact where they overlap."});
 	// Only Accurate dithers with the game's pattern.
 	page->Setting(&g_Config.bRound16BitColorPSPDither).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering && g_Config.iRound16BitColor == 1;

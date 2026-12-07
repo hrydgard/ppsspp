@@ -75,10 +75,13 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 	bool useDiscardStencilBugWorkaround = id.Bit(FS_BIT_NO_DEPTH_CANNOT_DISCARD_STENCIL) && !forceDepthWritesOff;
 
 	ReplaceAlphaType stencilToAlpha = static_cast<ReplaceAlphaType>(id.Bits(FS_BIT_STENCIL_TO_ALPHA, 2));
+	// Exact 16-bit blending's shared copy (ColorRoundingShareDraws()): the change goes out in two colors.
+	const bool roundDelta = static_cast<SimulateLogicOpType>(id.Bits(FS_BIT_SIMULATE_LOGIC_OP_TYPE, 2)) == LOGICOPTYPE_ROUND_DELTA;
+	const bool dualSourceOut = stencilToAlpha == REPLACE_ALPHA_DUALSOURCE || roundDelta;
 
 	std::vector<const char*> extensions;
 	if (ShaderLanguageIsOpenGL(compat.shaderLanguage)) {
-		if (stencilToAlpha == REPLACE_ALPHA_DUALSOURCE && gl_extensions.EXT_blend_func_extended) {
+		if (dualSourceOut && gl_extensions.EXT_blend_func_extended) {
 			extensions.push_back("#extension GL_EXT_blend_func_extended : require");
 		}
 		if (gl_extensions.EXT_gpu_shader4) {
@@ -274,7 +277,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		}
 
 		WRITE(p, "layout (location = 0, index = 0) out vec4 fragColor0;\n");
-		if (stencilToAlpha == REPLACE_ALPHA_DUALSOURCE) {
+		if (dualSourceOut) {
 			WRITE(p, "layout (location = 0, index = 1) out vec4 fragColor1;\n");
 		}
 	} else if (compat.shaderLanguage == HLSL_D3D11) {
@@ -338,7 +341,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 
 		if (compat.shaderLanguage == HLSL_D3D11) {
 			WRITE(p, "struct PS_OUT {\n");
-			if (stencilToAlpha == REPLACE_ALPHA_DUALSOURCE) {
+			if (dualSourceOut) {
 				WRITE(p, "  vec4 target : SV_Target0;\n");
 				WRITE(p, "  vec4 target1 : SV_Target1;\n");
 			} else {
@@ -497,7 +500,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 				qualifierColor0 = "inout";
 			}
 			// Output the output color definitions.
-			if (stencilToAlpha == REPLACE_ALPHA_DUALSOURCE) {
+			if (dualSourceOut) {
 				WRITE(p, "%s vec4 fragColor0;\n", qualifierColor0);
 				WRITE(p, "out vec4 fragColor1;\n");
 			} else {
@@ -1452,6 +1455,14 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		fragColor0 = "outColor0";
 	}
 
+	if (roundDelta) {
+		// What the rounded blend changes from the shared copy: added where it brightens, the framebuffer scaled
+		// where it darkens (ONE, SRC1_COLOR). Exact where the framebuffer is still what was copied.
+		WRITE(p, "  vec3 roundChange = v.rgb - destColor.rgb;\n");
+		WRITE(p, "  vec3 roundScale = vec3(1.0, 1.0, 1.0) + min(roundChange, vec3(0.0, 0.0, 0.0)) / max(destColor.rgb, vec3(0.5 / 255.0, 0.5 / 255.0, 0.5 / 255.0));\n");
+		WRITE(p, "  v.rgb = max(roundChange, vec3(0.0, 0.0, 0.0));\n");
+	}
+
 	switch (stencilToAlpha) {
 	case REPLACE_ALPHA_DUALSOURCE:
 		WRITE(p, "  %s = vec4(v.rgb, %s);\n", fragColor0, replacedAlpha);
@@ -1471,7 +1482,13 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		return false;
 	}
 
+	if (roundDelta) {
+		WRITE(p, "  %s = vec4(roundScale, 1.0);\n", compat.fragColor1);
+	}
+
 	switch (simulateLogicOpType) {
+	case LOGICOPTYPE_ROUND_DELTA:
+		break;
 	case LOGICOPTYPE_ONE:
 		WRITE(p, "  %s.rgb = splat3(1.0);\n", fragColor0);
 		break;

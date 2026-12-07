@@ -970,6 +970,9 @@ void DrawEngineCommon::ApplyFramebufferRead(FBOTexState *fboTexState) {
 }
 
 int DrawEngineCommon::ShaderReadBindFlags() const {
+	if (pipelineState_.blendState.simulateLogicOpType == LOGICOPTYPE_ROUND_DELTA) {
+		return BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_ROUND_SHARE;
+	}
 	// The mask forces blending and the logic op into the shader too, so check what the GE asks for.
 	const bool maskOnly = pipelineState_.maskState.applyFramebufferRead && !gstate.isAlphaBlendEnabled() &&
 		!(gstate.isLogicOpEnabled() && gstate.getLogicOp() != GE_LOGIC_COPY);

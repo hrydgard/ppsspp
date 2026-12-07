@@ -34,6 +34,7 @@
 #include "Core/CoreParameter.h"
 #include "Core/Debugger/MemBlockInfo.h"
 #include "GPU/Common/DrawEngineCommon.h"
+#include "GPU/Common/EffectBlendState.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/TextureDecoder.h"
 #include "GPU/Common/PresentationCommon.h"
@@ -1565,6 +1566,27 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 		// Self-texturing, need a copy currently (some backends can potentially support it though).
 		WARN_LOG_ONCE(selfTextureCopy, Log::G3D, "Attempting to texture from current render target (src=%08x / target=%08x / flags=%d), making a copy", framebuffer->fb_address, currentRenderVfb_->fb_address, flags);
 		// TODO: Maybe merge with bvfbs_?  Not sure if those could be packing, and they're created at a different size.
+		if (flags & BINDFBCOLOR_ROUND_SHARE) {
+			// Exact 16-bit blending's shared copy: the same one for a few draws, then a new one.
+			if (roundShareCopy_ && roundShareVfb_ == framebuffer && roundShareUses_ < ColorRoundingShareDraws()) {
+				roundShareUses_++;
+				draw_->BindFramebufferAsTexture(roundShareCopy_, stage, Draw::Aspect::COLOR_BIT, layer);
+				return true;
+			}
+			Draw::Framebuffer *shareCopy = GetTempFBO(TempFBO::ROUND_SHARE, framebuffer->renderWidth, framebuffer->renderHeight);
+			if (shareCopy) {
+				VirtualFramebuffer copyInfo = *framebuffer;
+				copyInfo.fbo = shareCopy;
+				BlitFramebuffer(&copyInfo, 0, 0, framebuffer, 0, 0, framebuffer->drawnWidth, framebuffer->drawnHeight, 0, RASTER_COLOR, "RoundShareCopy");
+				RebindFramebuffer("After RoundShareCopy");
+				draw_->BindFramebufferAsTexture(shareCopy, stage, Draw::Aspect::COLOR_BIT, layer);
+				roundShareCopy_ = shareCopy;
+				roundShareVfb_ = framebuffer;
+				roundShareUses_ = 1;
+				roundShareOverwritten_.Clear();
+				return true;
+			}
+		}
 		if (currentFramebufferCopy_ && (flags & BINDFBCOLOR_UNCACHED) == 0 && currentFramebufferCopyPartial_) {
 			// Only part was copied, for the same texture still in the cache: good if this reads inside it.
 			int x, y, w, h;

@@ -109,7 +109,29 @@ inline bool RoundsAfterBlend() {
 // rounding" a draw that may blend in the shader is drawn a primitive at a time (rectangle lists a rectangle at a
 // time), each with its own copy. Whether it does also depends on the alpha, which isn't known yet here, so this
 // leaves that out: draws that turn out to have full alpha just aren't merged with others.
+// Experimental, for Exact 16-bit blending without framebuffer fetch: translucent draws share one copy of the screen,
+// this many to one (0: off). Each draw's shader blends and rounds against the copy and outputs the change, which the
+// hardware blend applies to the framebuffer as it is: exact where nothing was drawn since the copy, and close where
+// draws sharing it overlap (the change is the one from what the copy has). Needs dual source blending.
+inline int ColorRoundingShareDraws() {
+	if (gstate_c.round16Bit == EFFECT_16BIT_OFF || !gstate_c.round16BitExact || gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH) ||
+		!gstate_c.Use(GPU_USE_DUALSOURCE_BLEND) || g_Config.iRound16BitColorExactShare <= 0) {
+		return 0;
+	}
+	return 1 << std::min(g_Config.iRound16BitColorExactShare, 5);
+}
+
+// Whether a draw that reads the framebuffer for the rounding goes through the shared copy: not one for an effect,
+// a logic op or a write mask, which read it for more than that.
+inline bool ColorRoundingUsesSharedCopy() {
+	return ColorRoundingShareDraws() > 0 && gstate_c.effect16Bit == EFFECT_16BIT_OFF && gstate_c.effect16BitComposite == EFFECT_16BIT_OFF &&
+		(gstate.getColorMask() & 0xFFFFFF) == 0 && !(gstate.isLogicOpEnabled() && gstate.getLogicOp() != GE_LOGIC_COPY);
+}
+
 inline bool ColorRoundingDrawsAlone() {
+	// With a shared copy too: each primitive's change is its rounded blend's from the copy, so primitives stacking on
+	// one copy add up their rounding (a heavy haze of particles in one draw came out in colored noise). Alone, at
+	// most the draws sharing a copy stack that way.
 	if (gstate_c.round16Bit == EFFECT_16BIT_OFF || gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH) || !gstate_c.round16BitExact || !gstate.isAlphaBlendEnabled() || gstate.isModeClear()) {
 		return false;
 	}

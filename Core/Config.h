@@ -421,6 +421,7 @@ public:
 	int iEffectsOpacity;  // In %, for the smooth level of iBloomHack. 0 leaves the effects out.
 	int iRound16BitColor;  // 16-bit framebuffers: 0 = as is, 1 = rounded like the PSP (dithered), 2 = its average loss, smoothly.
 	bool bRound16BitColorExact;  // Its translucent draws blend in the shader even without framebuffer fetch (slow).
+	int iRound16BitColorExactShare;  // Experimental: Exact's translucent draws share a copy of the screen, 2^n draws to one (0: each its own).
 	bool bRound16BitColorPSPDither;  // Accurate: the dither pattern at the PSP's pixel size, not the rendered pixels'.
 	int iSkipGPUReadbackMode;  // 0 = off, 1 = skip, 2 = to texture
 	bool bShaderCache;  // Hidden ini-only setting, useful for debugging shader compile times.

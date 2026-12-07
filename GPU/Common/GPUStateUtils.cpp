@@ -849,6 +849,10 @@ void ApplyStencilReplaceAndLogicOpIgnoreBlend(ReplaceAlphaType replaceAlphaWithS
 	BlendFactor srcBlend = BlendFactor::ONE;
 	BlendFactor dstBlend = BlendFactor::ZERO;
 	BlendEq blendEq = BlendEq::ADD;
+	if (blendState.simulateLogicOpType == LOGICOPTYPE_ROUND_DELTA) {
+		// The shader's change from the shared copy: what it adds, and what it scales the framebuffer by.
+		dstBlend = BlendFactor::SRC1_COLOR;
+	}
 
 	// We're not blending, but we may still want to "blend" for stencil.
 	// This is only useful for INCR/DECR/INVERT.  Others can write directly.
@@ -1046,6 +1050,12 @@ static void ConvertBlendState(GenericBlendState &blendState, FBReadSetting useFB
 		blendState.blendEnabled = true;
 		blendState.applyFramebufferRead = true;
 		blendState.simulateLogicOpType = LOGICOPTYPE_NORMAL;
+		// Experimental: Exact 16-bit blending with a copy shared by several draws, where the read is only for the
+		// rounding (ColorRoundingUsesSharedCopy()).
+		// The stencil's dual source output isn't used when the shader blends (the stencil goes out as alpha).
+		if (ColorRoundingUsesSharedCopy()) {
+			blendState.simulateLogicOpType = LOGICOPTYPE_ROUND_DELTA;
+		}
 		break;
 
 	case REPLACE_BLEND_PRE_SRC:

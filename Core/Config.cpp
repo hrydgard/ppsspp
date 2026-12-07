@@ -930,6 +930,7 @@ static constexpr const char *skipGPUReadbackModeNames[] = { "No", "Skip", "Copy 
 static constexpr const char *depthRasterModeNames[] = { "Auto", "Low", "Off", "Always on" };
 static constexpr const char *frameRateLimit30Names[] = { "Auto", "Always", "Off" };
 static constexpr const char *round16BitColorNames[] = { "Off", "Accurate", "Smooth" };
+static constexpr const char *round16BitShareNames[] = { "Off", "2 draws", "4 draws", "8 draws", "16 draws", "32 draws" };
 static constexpr const char *bloomHackNames[] = { "Off", "Safe", "Balanced", "Aggressive", "Auto", "Auto (smooth)" };
 static constexpr const char *inflightFramesNames[] = { "No buffer", "Up to 1", "Up to 2" };
 static constexpr const char *texScalingTypeNames[] = { "xBRZ", "Hybrid", "Bicubic", "Hybrid + Bicubic" };
@@ -1067,6 +1068,8 @@ static constexpr ConfigSetting graphicsSettings[] = {
 		.Label(I18NCat::GRAPHICS, "16-bit color rounding").Choices(round16BitColorNames),
 	ConfigSetting("Round16BitColorExact", SETTING(g_Config, bRound16BitColorExact), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Exact 16-bit blending"),
+	ConfigSetting("Round16BitColorExactShare", SETTING(g_Config, iRound16BitColorExactShare), 0, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "Exact 16-bit blending: shared copies (experimental)").Choices(round16BitShareNames),
 	ConfigSetting("Round16BitColorPSPDither", SETTING(g_Config, bRound16BitColorPSPDither), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Dither at PSP resolution"),
 
