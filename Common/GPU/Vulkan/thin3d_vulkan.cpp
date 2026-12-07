@@ -1905,6 +1905,9 @@ public:
 	bool SamplesUpToDate() const override {
 		return !buf_->singleSampleTail;
 	}
+	void MarkSamplesUpToDate() override {
+		buf_->singleSampleTail = false;
+	}
 private:
 	VKRFramebuffer *buf_;
 };

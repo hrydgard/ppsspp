@@ -229,30 +229,39 @@ void DrawEngineVulkan::Invalidate(InvalidationCallbackFlags flags) {
 }
 
 // With MSAA, "Exact 16-bit blending" leaves the multisampled scene alone (SetEffect16Bit()): reading it for each
-// translucent draw is what costs, and smoke gains nothing from the samples. Instead, the first draw that would blend
-// that way without writing depth, over a scene that did (smoke, fire, glows: what's drawn over the scene, not the
-// scene itself, which many games draw blended too, nor a sky before it), moves the scene to single-sampled for the
-// rest of it, until it's all cleared (usually the next frame): the geometry before keeps its edges, the smoke and
-// what follows are exact. Blended draws before it round as without Exact. Whether the current pass has the samples
-// is checked at every flush, since a clear can bring them back.
+// translucent draw is what costs, and smoke gains nothing from the samples. With the render target read in the pass
+// (GPU_USE_FRAMEBUFFER_FEEDBACK), what's drawn over the scene instead (smoke, fire, glows: blended without writing
+// depth, once something that did was drawn, so not a sky before it) goes into a single-sampled pass run after the
+// scene's (VulkanRenderManager::BeginDeferredSingleSample()): exact, over all of the scene, which keeps its samples
+// for the geometry drawn around the smoke too. Draws writing depth go back to the scene's pass. Whether the current
+// pass has the samples is checked at every flush, since a clear can bring them back.
 void DrawEngineVulkan::UpdateSampleMode(VulkanRenderManager *renderManager) {
+	const bool writesDepth = gstate.isModeClear() ? gstate.isClearModeDepthMask() : gstate.isDepthWriteEnabled();
+	if (renderManager->InDeferredSingleSample() && (gstate.isModeClear() || writesDepth)) {
+		renderManager->EndDeferredSingleSample();
+	}
+	// Geometry again after the deferred pass was added (its samples didn't get it), when not cleared: they get what
+	// the framebuffer has, so this is multisampled.
+	if (renderManager->CurrentStepSamplesBehind() && (gstate.isModeClear() || writesDepth) && gstate_c.Use(GPU_USE_FRAMEBUFFER_FEEDBACK) &&
+		g_Config.bRound16BitColorExact) {
+		framebufferManager_->RestoreSamples(framebufferManager_->GetCurrentRenderVFB());
+	}
 	bool multisampled = renderManager->CurrentStepMultisampled();
 	VirtualFramebuffer *vfb = framebufferManager_->GetCurrentRenderVFB();
 	if (multisampled && vfb) {
 		if (gstate.isModeClear()) {
-			if (gstate.isClearModeDepthMask()) {
+			if (writesDepth) {
 				vfb->depthDrawnSinceClear = false;
 			}
-		} else if (gstate.isDepthWriteEnabled()) {
+		} else if (writesDepth) {
 			vfb->depthDrawnSinceClear = true;
 		}
 	}
-	if (multisampled && vfb && vfb->depthDrawnSinceClear && g_Config.bRound16BitColorExact && gstate_c.round16Bit != EFFECT_16BIT_OFF &&
-		framebufferManager_->UseBufferedRendering() && !gstate.isDepthWriteEnabled() && !BlendReplacesDst()) {
-		renderManager->RenderSingleSampleUntilCleared();
-		// A new render pass, its state recorded again.
-		Invalidate(InvalidationCallbackFlags::RENDER_PASS_STATE);
-		multisampled = false;
+	if (multisampled && vfb && vfb->depthDrawnSinceClear && gstate_c.Use(GPU_USE_FRAMEBUFFER_FEEDBACK) && g_Config.bRound16BitColorExact &&
+		gstate_c.round16Bit != EFFECT_16BIT_OFF && framebufferManager_->UseBufferedRendering() && !gstate.isModeClear() && !writesDepth &&
+		!BlendReplacesDst()) {
+		renderManager->BeginDeferredSingleSample();
+		multisampled = renderManager->CurrentStepMultisampled();
 	}
 	if (multisampled != gstate_c.curRTMultisampled) {
 		gstate_c.curRTMultisampled = multisampled;

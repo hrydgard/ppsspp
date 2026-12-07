@@ -281,6 +281,8 @@ enum class TempFBO {
 	DEPTH_SHIFT,
 	// The first samples of a multisampled framebuffer.
 	SAMPLE0,
+	// A multisampled framebuffer's color, to draw back into its samples (see RestoreSamples).
+	MSAA_RESTORE,
 	// A copy for draws that read only the bits outside their write mask.
 	MASK_COPY,
 	// The depth that draws with gstate_c.shaderDepthEqual test against.
@@ -627,6 +629,9 @@ public:
 	// A single-sampled copy of the first sample of each pixel of a multisampled framebuffer, or null if it isn't
 	// multisampled or the backend can't. For reading colors as values, which averaging the samples would corrupt.
 	Draw::Framebuffer *CopyColorSample0(VirtualFramebuffer *vfb);
+	// A multisampled framebuffer drawn on without its samples (Draw::Framebuffer::SamplesUpToDate()) has them
+	// drawn over with what it has, so the rest is multisampled again. Rebinds it.
+	bool RestoreSamples(VirtualFramebuffer *vfb);
 
 	// Debug features
 	virtual bool GetFramebuffer(u32 fb_address, int fb_stride, GEBufferFormat format, GPUDebugBuffer &buffer, int maxRes);

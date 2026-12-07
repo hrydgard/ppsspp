@@ -362,7 +362,7 @@ void DrawEngineVulkan::BindShaderBlendTex() {
 			// UsesFramebufferFeedback(): the shader reads the render target itself, once what's been drawn is there.
 			VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
 			renderManager->FramebufferReadBarrier();
-			boundFramebufferInput_ = (VkImageView)draw_->GetNativeObject(Draw::NativeObject::BOUND_FRAMEBUFFER_COLOR_IMAGEVIEW_RT);
+			boundFramebufferInput_ = renderManager->CurrentStepColorView();
 			boundSecondary_ = VK_NULL_HANDLE;
 			fboTexBound_ = false;
 			fboTexBindState_ = FBO_TEX_NONE;

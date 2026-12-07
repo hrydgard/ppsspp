@@ -3511,6 +3511,31 @@ Draw::Framebuffer *FramebufferManagerCommon::CopyColorSample0(VirtualFramebuffer
 	return copy;
 }
 
+bool FramebufferManagerCommon::RestoreSamples(VirtualFramebuffer *vfb) {
+	if (!vfb || !vfb->fbo || vfb->fbo->MultiSampleLevel() == 0 || vfb->fbo->SamplesUpToDate()) {
+		return false;
+	}
+	Draw2DPipeline *copyPipeline = Get2DPipeline(DRAW2D_COPY_COLOR);
+	if (!copyPipeline) {
+		return false;
+	}
+	const int w = vfb->fbo->Width();
+	const int h = vfb->fbo->Height();
+	Draw::Framebuffer *copy = GetTempFBO(TempFBO::MSAA_RESTORE, w, h);
+	if (!copy) {
+		return false;
+	}
+	// Its color has it all: the edges drawn before resolved, and what was drawn on after. Every sample gets that,
+	// which looks the same, and the geometry drawn next smooths its own edges again.
+	BlitUsingRaster(vfb->fbo, 0.0f, 0.0f, w, h, copy, 0.0f, 0.0f, w, h, false, vfb->renderScaleFactor, copyPipeline, "MSAARestoreCopy");
+	vfb->fbo->MarkSamplesUpToDate();
+	BlitUsingRaster(copy, 0.0f, 0.0f, w, h, vfb->fbo, 0.0f, 0.0f, w, h, false, vfb->renderScaleFactor, copyPipeline, "MSAARestore");
+	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
+	gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
+	RebindFramebuffer("After RestoreSamples");
+	return true;
+}
+
 Draw::Framebuffer *FramebufferManagerCommon::GetTempFBO(TempFBO reason, u16 w, u16 h, int msaaLevel) {
 	if (reason != TempFBO::DEPTH_SHIFT) {
 		msaaLevel = 0;

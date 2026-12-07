@@ -343,7 +343,7 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	// Vulkan only (GPU_USE_FRAMEBUFFER_FEEDBACK), and not with multisampling.
 	page->Setting(&g_Config.bReadFramebufferInPass).Visible(!draw->GetDeviceCaps().framebufferFetchSupported && GetGPUBackend() == GPUBackend::VULKAN).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering;
-	}).Hint({I18NCat::GRAPHICS, "ReadFramebufferInPassHint", "Exact 16-bit blending reads the screen while drawing instead of copying it for each translucent draw, which is much faster at high resolutions. Exact, overrides the shared copies. With MSAA, Exact leaves the scene itself alone anyway."});
+	}).Hint({I18NCat::GRAPHICS, "ReadFramebufferInPassHint", "Exact 16-bit blending reads the screen while drawing instead of copying it for each translucent draw, which is much faster at high resolutions. Exact, overrides the shared copies. With MSAA, smoke and other effects are drawn in a pass of their own after the scene, exact, while the scene keeps MSAA."});
 	// Only Accurate dithers with the game's pattern.
 	page->Setting(&g_Config.bRound16BitColorPSPDither).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering && g_Config.iRound16BitColor == 1;
