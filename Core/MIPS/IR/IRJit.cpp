@@ -593,6 +593,12 @@ void IRInterpreterJit::RunLoopUntil(u64 globalticks) {
 template <bool profile>
 inline void IRInterpreterJit::RunBlocksUntilDowncount() {
 	MIPSState *mips = mips_;
+	// The pc is checked after every block, but a thread switch or interrupt in CoreTiming::Advance can
+	// set it too. Outside PSP memory there's no shadow to look it up in, and the read below crashes.
+	if (!mips->space->IsValid4AlignedAddress(mips->pc)) {
+		Core_ExecException(mips->pc, mips->pc, ExecExceptionType::JUMP);
+		return;
+	}
 	while (mips->downcount >= 0) {
 		// The block's offset into the IR arena, or 0 for none, or a replacement hook (handled by
 		// compiling a block).
