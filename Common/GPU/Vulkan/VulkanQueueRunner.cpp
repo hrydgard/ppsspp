@@ -269,6 +269,10 @@ void VulkanQueueRunner::PreprocessSteps(std::vector<VKRStep *> &steps) {
 				decltype(steps[i]->render) &render_i = steps[i]->render;
 				if (steps[i]->stepType == VKRStepType::RENDER &&
 					render_i.framebuffer == render_j.framebuffer) {
+					if (render_i.singleSample != render_j.singleSample) {
+						// One with the samples, one without (VKRFramebuffer::singleSampleTail).
+						break;
+					}
 					if (render_i.colorLoad != VKRRenderPassLoadAction::CLEAR) {
 						render_i.colorLoad = VKRRenderPassLoadAction::CLEAR;
 						render_i.clearColor = render_j.clearColor;
@@ -976,7 +980,7 @@ void VulkanQueueRunner::ApplyRenderPassMerge(std::vector<VKRStep *> &steps) {
 				case VKRStepType::RENDER:
 					if (steps[j]->render.framebuffer == fb) {
 						// Prevent Unknown's example case from https://github.com/hrydgard/ppsspp/pull/12242
-						if (renderHasClear(steps[j]) || steps[j]->dependencies.contains(touchedFramebuffers)) {
+						if (renderHasClear(steps[j]) || steps[j]->dependencies.contains(touchedFramebuffers) || steps[j]->render.singleSample != render_i.singleSample) {
 							goto done_fb;
 						} else {
 							// Safe to merge, great.
@@ -1518,7 +1522,7 @@ VKRRenderPass *VulkanQueueRunner::PerformBindFramebufferAsRenderTarget(const VKR
 
 		VKRFramebuffer *fb = step.render.framebuffer;
 		framebuf = fb->Get(renderPass, step.render.renderPassType);
-		sampleCount = fb->sampleCount;
+		sampleCount = step.render.singleSample ? VK_SAMPLE_COUNT_1_BIT : fb->sampleCount;
 		_dbg_assert_(framebuf != VK_NULL_HANDLE);
 		w = fb->width;
 		h = fb->height;
@@ -1654,7 +1658,7 @@ void VulkanQueueRunner::PerformCopy(const VKRStep &step, VkCommandBuffer cmd) {
 		}
 	}
 
-	bool multisampled = src->sampleCount != VK_SAMPLE_COUNT_1_BIT && dst->sampleCount != VK_SAMPLE_COUNT_1_BIT;
+	bool multisampled = src->sampleCount != VK_SAMPLE_COUNT_1_BIT && dst->sampleCount != VK_SAMPLE_COUNT_1_BIT && !step.copy.singleSample;
 	if (multisampled) {
 		// If both the targets are multisampled, copy the msaa targets too.
 		// For that, we need to transition them from their normally permanent VK_*_ATTACHMENT_OPTIMAL layouts, and then back.

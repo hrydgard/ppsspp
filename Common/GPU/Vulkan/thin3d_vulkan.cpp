@@ -1902,6 +1902,9 @@ public:
 	const char *Tag() const override {
 		return buf_->Tag();
 	}
+	bool SamplesUpToDate() const override {
+		return !buf_->singleSampleTail;
+	}
 private:
 	VKRFramebuffer *buf_;
 };

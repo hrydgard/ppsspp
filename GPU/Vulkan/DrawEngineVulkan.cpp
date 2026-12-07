@@ -228,6 +228,39 @@ void DrawEngineVulkan::Invalidate(InvalidationCallbackFlags flags) {
 	}
 }
 
+// With MSAA, "Exact 16-bit blending" leaves the multisampled scene alone (SetEffect16Bit()): reading it for each
+// translucent draw is what costs, and smoke gains nothing from the samples. Instead, the first draw that would blend
+// that way without writing depth, over a scene that did (smoke, fire, glows: what's drawn over the scene, not the
+// scene itself, which many games draw blended too, nor a sky before it), moves the scene to single-sampled for the
+// rest of it, until it's all cleared (usually the next frame): the geometry before keeps its edges, the smoke and
+// what follows are exact. Blended draws before it round as without Exact. Whether the current pass has the samples
+// is checked at every flush, since a clear can bring them back.
+void DrawEngineVulkan::UpdateSampleMode(VulkanRenderManager *renderManager) {
+	bool multisampled = renderManager->CurrentStepMultisampled();
+	VirtualFramebuffer *vfb = framebufferManager_->GetCurrentRenderVFB();
+	if (multisampled && vfb) {
+		if (gstate.isModeClear()) {
+			if (gstate.isClearModeDepthMask()) {
+				vfb->depthDrawnSinceClear = false;
+			}
+		} else if (gstate.isDepthWriteEnabled()) {
+			vfb->depthDrawnSinceClear = true;
+		}
+	}
+	if (multisampled && vfb && vfb->depthDrawnSinceClear && g_Config.bRound16BitColorExact && gstate_c.round16Bit != EFFECT_16BIT_OFF &&
+		framebufferManager_->UseBufferedRendering() && !gstate.isDepthWriteEnabled() && !BlendReplacesDst()) {
+		renderManager->RenderSingleSampleUntilCleared();
+		// A new render pass, its state recorded again.
+		Invalidate(InvalidationCallbackFlags::RENDER_PASS_STATE);
+		multisampled = false;
+	}
+	if (multisampled != gstate_c.curRTMultisampled) {
+		gstate_c.curRTMultisampled = multisampled;
+		gstate_c.round16BitExact = g_Config.bRound16BitColorExact && !multisampled;
+		gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE | DIRTY_BLEND_STATE);
+	}
+}
+
 // The inline wrapper in the header checks for numDrawCalls_ == 0
 void DrawEngineVulkan::Flush() {
 	if (!numDrawVerts_) {
@@ -350,6 +383,7 @@ void DrawEngineVulkan::Flush() {
 			gstate_c.Dirty(DIRTY_TEXTURE_IMAGE);
 		}
 
+		UpdateSampleMode(renderManager);
 		if (!lastPipeline_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
 			if (prim != lastPrim_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
 				ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);
@@ -512,6 +546,7 @@ void DrawEngineVulkan::Flush() {
 					gstate_c.Dirty(DIRTY_BLEND_STATE);
 				}
 			}
+			UpdateSampleMode(renderManager);
 			if (!lastPipeline_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE) || prim != lastPrim_) {
 				if (prim != lastPrim_ || gstate_c.IsDirty(DIRTY_BLEND_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_RASTER_STATE | DIRTY_DEPTHSTENCIL_STATE)) {
 					ConvertStateToVulkanKey(*framebufferManager_, shaderManager_, prim, pipelineKey_, dynState_);

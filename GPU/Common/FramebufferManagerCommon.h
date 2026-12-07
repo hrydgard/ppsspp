@@ -83,6 +83,10 @@ struct VirtualFramebuffer {
 	// NOTE: CANNOT be changed after creation anymore!
 	GEBufferFormat fb_format;
 
+	// Since its depth was last cleared, something was drawn writing depth: the scene, not just a sky (Vulkan MSAA with
+	// Exact 16-bit blending, DrawEngineVulkan::UpdateSampleMode()).
+	bool depthDrawnSinceClear = false;
+
 	Draw::Framebuffer *fbo;
 
 	// width/height: The detected size of the current framebuffer, in original PSP pixels.

@@ -160,6 +160,7 @@ private:
 	VkImageView boundSecondary_ = VK_NULL_HANDLE;
 	// The render target, when the shader reads it as an input attachment (UsesFramebufferFeedback()).
 	VkImageView boundFramebufferInput_ = VK_NULL_HANDLE;
+	void UpdateSampleMode(VulkanRenderManager *renderManager);
 
 	// CLUT texture for shader depal
 	VkImageView boundDepal_ = VK_NULL_HANDLE;

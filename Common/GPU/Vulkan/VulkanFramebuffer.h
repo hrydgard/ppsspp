@@ -94,8 +94,13 @@ public:
 		return depth.image != VK_NULL_HANDLE;
 	}
 
+	// Multisampled, but rendered single-sampled into the resolved images (color, depth) until all of it is cleared:
+	// the samples (msaaColor, msaaDepth) are left behind. See VulkanRenderManager::RenderSingleSampleUntilCleared().
+	// As things are recorded, not as they run.
+	bool singleSampleTail = false;
+
 	VkImageView GetRTView() {
-		if (sampleCount == VK_SAMPLE_COUNT_1_BIT) {
+		if (sampleCount == VK_SAMPLE_COUNT_1_BIT || singleSampleTail) {
 			return color.rtView;
 		} else {
 			return msaaColor.rtView;

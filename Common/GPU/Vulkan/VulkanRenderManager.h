@@ -508,6 +508,15 @@ public:
 	// in the debugger.
 	// Between draws in the same pass: the next one can read what the ones before drew, through its input attachment.
 	// The pass becomes RenderPassType::FEEDBACK if a pipeline with PipelineFlags::USES_INPUT_ATTACHMENT is used in it.
+	// The rest of what's drawn into the current multisampled framebuffer goes into its resolved images, single-sampled,
+	// until all of it is cleared: Exact 16-bit blending reads them for each translucent draw, where the samples cost the
+	// most. Starts a new render pass.
+	void RenderSingleSampleUntilCleared();
+	bool CurrentStepMultisampled() const {
+		return curRenderStep_ && curRenderStep_->render.framebuffer && curRenderStep_->render.framebuffer->sampleCount != VK_SAMPLE_COUNT_1_BIT &&
+			!curRenderStep_->render.singleSample;
+	}
+
 	void FramebufferReadBarrier() {
 		_dbg_assert_(curRenderStep_ && curRenderStep_->stepType == VKRStepType::RENDER);
 		VkRenderData &data = curRenderStep_->commands.push_uninitialized();

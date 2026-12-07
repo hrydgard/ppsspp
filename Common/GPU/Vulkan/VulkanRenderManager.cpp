@@ -1235,7 +1235,7 @@ void VulkanRenderManager::EndCurRenderStep() {
 			rpType = (RenderPassType)(rpType | RenderPassType::MULTIVIEW);
 		}
 
-		if (curRenderStep_->render.framebuffer->sampleCount != VK_SAMPLE_COUNT_1_BIT) {
+		if (curRenderStep_->render.framebuffer->sampleCount != VK_SAMPLE_COUNT_1_BIT && !curRenderStep_->render.singleSample) {
 			rpType = (RenderPassType)(rpType | RenderPassType::MULTISAMPLE);
 		}
 
@@ -1297,8 +1297,15 @@ void VulkanRenderManager::BindFramebufferAsRenderTarget(VKRFramebuffer *fb, VKRR
 		_dbg_assert_(stencilLoad != VKRRenderPassLoadAction::KEEP);
 	}
 
+	// Cleared entirely, a multisampled framebuffer has its samples again.
+	if (fb && colorLoad == VKRRenderPassLoadAction::CLEAR && depthLoad == VKRRenderPassLoadAction::CLEAR && stencilLoad == VKRRenderPassLoadAction::CLEAR) {
+		fb->singleSampleTail = false;
+	}
+	const bool singleSample = fb && fb->sampleCount != VK_SAMPLE_COUNT_1_BIT && fb->singleSampleTail;
+
 	// Eliminate dupes (bind of the framebuffer we already are rendering to), instantly convert to a clear if possible.
-	if (!steps_.empty() && steps_.back()->stepType == VKRStepType::RENDER && steps_.back()->render.framebuffer == fb && steps_.back()->render.swapchain == swapchain) {
+	if (!steps_.empty() && steps_.back()->stepType == VKRStepType::RENDER && steps_.back()->render.framebuffer == fb && steps_.back()->render.swapchain == swapchain &&
+		steps_.back()->render.singleSample == singleSample) {
 		u32 clearMask = 0;
 		if (colorLoad == VKRRenderPassLoadAction::CLEAR) {
 			clearMask |= VK_IMAGE_ASPECT_COLOR_BIT;
@@ -1406,6 +1413,7 @@ void VulkanRenderManager::BindFramebufferAsRenderTarget(VKRFramebuffer *fb, VKRR
 	step->render.clearStencil = clearStencil;
 	step->render.numDraws = 0;
 	step->render.numReads = 0;
+	step->render.singleSample = singleSample;
 	step->render.finalColorLayout = !fb ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
 	step->render.finalDepthStencilLayout = !fb ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
 	// pipelineFlags, renderArea and renderPassType get filled in when we finalize the step. Do not read from them before that.
@@ -1618,6 +1626,17 @@ static void CleanupRenderCommands(FastVec<VkRenderData> *cmds) {
 	}
 }
 
+void VulkanRenderManager::RenderSingleSampleUntilCleared() {
+	_dbg_assert_(curRenderStep_ && curRenderStep_->stepType == VKRStepType::RENDER);
+	VKRFramebuffer *fb = curRenderStep_->render.framebuffer;
+	if (!fb || fb->sampleCount == VK_SAMPLE_COUNT_1_BIT || curRenderStep_->render.singleSample) {
+		return;
+	}
+	// The multisampled pass ends with its resolve, into the images the rest is drawn into.
+	fb->singleSampleTail = true;
+	BindFramebufferAsRenderTarget(fb, VKRRenderPassLoadAction::KEEP, VKRRenderPassLoadAction::KEEP, VKRRenderPassLoadAction::KEEP, 0, 0.0f, 0, "SingleSampleTail", nullptr);
+}
+
 void VulkanRenderManager::Clear(uint32_t clearColor, float clearZ, int clearStencil, int clearMask) {
 	_dbg_assert_(curRenderStep_ && curRenderStep_->stepType == VKRStepType::RENDER);
 	if (!clearMask)
@@ -1644,6 +1663,14 @@ void VulkanRenderManager::Clear(uint32_t clearColor, float clearZ, int clearSten
 		// In case there were commands already.
 		curRenderStep_->render.numDraws = 0;
 		RemoveDrawCommands(&curRenderStep_->commands);
+
+		// Cleared entirely, a multisampled framebuffer has its samples again (RenderSingleSampleUntilCleared()). Not
+		// once a pipeline reading the framebuffer was used, which only a single-sampled pass can have.
+		VKRFramebuffer *fb = curRenderStep_->render.framebuffer;
+		if (fb && curRenderStep_->render.singleSample && clearMask == allAspects && !(curPipelineFlags_ & PipelineFlags::USES_INPUT_ATTACHMENT)) {
+			curRenderStep_->render.singleSample = false;
+			fb->singleSampleTail = false;
+		}
 	} else {
 		VkRenderData data{ VKRRenderCommand::CLEAR };
 		data.clear.clearColor = clearColor;
@@ -1733,6 +1760,11 @@ void VulkanRenderManager::CopyFramebuffer(VKRFramebuffer *src, VkRect2D srcRect,
 
 	VKRStep *step = new VKRStep{ VKRStepType::COPY };
 
+	// Samples left behind aren't copied, and the destination's own are then behind too.
+	step->copy.singleSample = src->singleSampleTail || dst->singleSampleTail;
+	if (src->singleSampleTail && dst->sampleCount != VK_SAMPLE_COUNT_1_BIT) {
+		dst->singleSampleTail = true;
+	}
 	step->copy.aspectMask = aspectMask;
 	step->copy.src = src;
 	step->copy.srcRect = srcRect;

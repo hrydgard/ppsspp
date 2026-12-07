@@ -397,8 +397,9 @@ void FramebufferManagerCommon::SetEffect16Bit(const VirtualFramebuffer *vfb) {
 	const u8 round = vfb && g_Config.iRound16BitColor != 0 ? Effect16BitModeFor(vfb->fb_format) : EFFECT_16BIT_OFF;
 	// Not "Exact" into a multisampled buffer: reading it for each translucent draw costs the most there, and smoke
 	// gains nothing from the samples. Rounded before the blend instead, like without the option. The small buffers
-	// glows are made in stay single-sampled (ShouldMultisample()), so they're still exact.
-	const bool multisampled = vfb && vfb->fbo && vfb->fbo->MultiSampleLevel() != 0;
+	// glows are made in stay single-sampled (ShouldMultisample()), so they're still exact. On Vulkan, the scene
+	// is drawn on single-sampled from its first such draw (DrawEngineVulkan::UpdateSampleMode()).
+	const bool multisampled = vfb && vfb->fbo && vfb->fbo->MultiSampleLevel() != 0 && vfb->fbo->SamplesUpToDate();
 	const bool exact = g_Config.bRound16BitColorExact && !multisampled;
 	if (gstate_c.round16Bit != round || gstate_c.round16BitExact != exact || gstate_c.curRTMultisampled != multisampled) {
 		gstate_c.round16Bit = round;

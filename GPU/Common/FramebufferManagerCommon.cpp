@@ -3490,7 +3490,8 @@ bool FramebufferManagerCommon::ShouldMultisample(const VirtualFramebuffer *vfb) 
 }
 
 Draw::Framebuffer *FramebufferManagerCommon::CopyColorSample0(VirtualFramebuffer *vfb) {
-	if (!vfb->fbo || vfb->fbo->MultiSampleLevel() == 0) {
+	// Drawn on without its samples, the resolved image has it all.
+	if (!vfb->fbo || vfb->fbo->MultiSampleLevel() == 0 || !vfb->fbo->SamplesUpToDate()) {
 		return nullptr;
 	}
 	Draw2DPipeline *pipeline = Get2DPipeline(DRAW2D_COPY_COLOR_SAMPLE0);

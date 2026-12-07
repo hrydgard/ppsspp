@@ -175,6 +175,8 @@ struct VKRStep {
 			VkImageLayout finalDepthStencilLayout;
 			PipelineFlags pipelineFlags;  // contains the self dependency flag, in the form of USES_INPUT_ATTACHMENT
 			VkRect2D renderArea;
+			// A multisampled framebuffer drawn single-sampled (VKRFramebuffer::singleSampleTail).
+			bool singleSample;
 			// Render pass type. Deduced after finishing recording the pass, from the used pipelines.
 			// NOTE: Storing the render pass here doesn't do much good, we change the compatible parameters (load/store ops) during step optimization.
 			RenderPassType renderPassType;
@@ -185,6 +187,7 @@ struct VKRStep {
 			VkRect2D srcRect;
 			VkOffset2D dstPos;
 			VkImageAspectFlags aspectMask;
+			bool singleSample;  // Without the samples (VKRFramebuffer::singleSampleTail).
 		} copy;
 		struct {
 			VKRFramebuffer *src;
