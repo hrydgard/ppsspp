@@ -674,7 +674,10 @@ jobs:
   build_libretro_switch2:
     runs-on: ubuntu-latest
     container:
-      image: reallibretroretroarch/libretro-build-libounce-devkitpro
+      # Pinned: the image is only published as :latest, and its updates have
+      # changed libounce's headers under us (kaihen.h, 2026-12-07). Move the
+      # digest on purpose, after a build against the new one.
+      image: reallibretroretroarch/libretro-build-libounce-devkitpro@sha256:0131c16539183ee34ad6912f3344fd2376673f99a402cf589729527b6431f65d
       options: --user root
     steps:
     - uses: actions/checkout@v7
