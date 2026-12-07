@@ -109,20 +109,18 @@ inline bool RoundsAfterBlend() {
 // rounding" a draw that may blend in the shader is drawn a primitive at a time (rectangle lists a rectangle at a
 // time), each with its own copy. Whether it does also depends on the alpha, which isn't known yet here, so this
 // leaves that out: draws that turn out to have full alpha just aren't merged with others.
-// Experimental, for Exact 16-bit blending without framebuffer fetch: translucent draws share one copy of the screen,
-// as long as no more than this many of them stack on the same pixels (0: off), up to 64 draws. Each draw's shader blends and rounds against the copy and outputs the change, which the
+// For Exact 16-bit blending without framebuffer fetch: translucent draws share one copy of the screen, as long as no
+// more than this many of them stack on the same pixels (0: off), up to 64 draws. Each draw's shader blends and rounds against the copy and outputs the change, which the
 // hardware blend applies to the framebuffer as it is: exact where nothing was drawn since the copy, and close where
 // draws sharing it overlap (the change is the one from what the copy has). Needs dual source blending. With one
-// layer the draws sharing it don't overlap: exact, they just blend against it.
+// layer the draws sharing it don't overlap: exact, they just blend against it. That's what's used: more layers were
+// faster but visibly off.
 inline int ColorRoundingShareDraws() {
 	if (gstate_c.round16Bit == EFFECT_16BIT_OFF || !gstate_c.round16BitExact || gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH) ||
-		gstate_c.Use(GPU_USE_FRAMEBUFFER_FEEDBACK) || g_Config.iRound16BitColorExactShare <= 0) {
+		gstate_c.Use(GPU_USE_FRAMEBUFFER_FEEDBACK)) {
 		return 0;
 	}
-	if (!gstate_c.Use(GPU_USE_DUALSOURCE_BLEND)) {
-		return 1;
-	}
-	return 1 << (std::min(g_Config.iRound16BitColorExactShare, 6) - 1);
+	return 1;
 }
 
 // Whether a draw that reads the framebuffer for the rounding goes through the shared copy: not one for an effect,

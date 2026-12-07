@@ -262,7 +262,7 @@ void DrawEngineVulkan::UpdateSampleMode(VulkanRenderManager *renderManager) {
 			vfb->depthDrawnSinceClear = true;
 		}
 	}
-	if (multisampled && vfb && vfb->depthDrawnSinceClear && gstate_c.Use(GPU_USE_FRAMEBUFFER_FEEDBACK) && g_Config.bRound16BitColorExact &&
+	if (multisampled && vfb && vfb->depthDrawnSinceClear && gstate_c.Use(GPU_USE_FRAMEBUFFER_FEEDBACK) && g_Config.iRound16BitColorExact != 0 &&
 		gstate_c.round16Bit != EFFECT_16BIT_OFF && framebufferManager_->UseBufferedRendering() && !gstate.isModeClear() && !writesDepth &&
 		!BlendReplacesDst()) {
 		if (depthTested) {
@@ -277,7 +277,7 @@ void DrawEngineVulkan::UpdateSampleMode(VulkanRenderManager *renderManager) {
 	}
 	if (multisampled != gstate_c.curRTMultisampled) {
 		gstate_c.curRTMultisampled = multisampled;
-		gstate_c.round16BitExact = g_Config.bRound16BitColorExact && !multisampled;
+		gstate_c.round16BitExact = g_Config.iRound16BitColorExact != 0 && !multisampled;
 		gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE | DIRTY_BLEND_STATE);
 	}
 }

@@ -400,7 +400,7 @@ void FramebufferManagerCommon::SetEffect16Bit(const VirtualFramebuffer *vfb) {
 	// glows are made in stay single-sampled (ShouldMultisample()), so they're still exact. On Vulkan, the scene
 	// is drawn on single-sampled from its first such draw (DrawEngineVulkan::UpdateSampleMode()).
 	const bool multisampled = vfb && vfb->fbo && vfb->fbo->MultiSampleLevel() != 0 && vfb->fbo->SamplesUpToDate();
-	const bool exact = g_Config.bRound16BitColorExact && !multisampled;
+	const bool exact = g_Config.iRound16BitColorExact != 0 && !multisampled;
 	if (gstate_c.round16Bit != round || gstate_c.round16BitExact != exact || gstate_c.curRTMultisampled != multisampled) {
 		gstate_c.round16Bit = round;
 		gstate_c.round16BitExact = exact;

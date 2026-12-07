@@ -333,17 +333,14 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	});
 	page->Setting(&g_Config.iRound16BitColor).Disabled(&g_Config.bSoftwareRendering).Hint({I18NCat::GRAPHICS, "Round16BitColorHint", "Games drawing in 16-bit color look less washed out. Accurate rounds colors like the PSP, dithered where the game dithers. Smooth comes close without any banding."});
 	// With framebuffer fetch, translucent draws always blend exactly, so the option does nothing.
-	page->Setting(&g_Config.bRound16BitColorExact).Visible(!draw->GetDeviceCaps().framebufferFetchSupported).EnabledFunc([] {
+	// With framebuffer fetch, translucent draws always blend exactly, so the option does nothing. Reading the screen
+	// without copies is Vulkan only (GPU_USE_FRAMEBUFFER_FEEDBACK).
+	SettingItem &exact = page->Setting(&g_Config.iRound16BitColorExact).Visible(!draw->GetDeviceCaps().framebufferFetchSupported).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering && g_Config.iRound16BitColor != 0;
-	}).Hint({I18NCat::GRAPHICS, "Round16BitColorExactHint", "Rounds translucent things like smoke exactly too. Slow at high resolutions on GPUs that can't read the screen while drawing, which is most on PC."});
-	// More than one layer needs dual source blending (see ColorRoundingShareDraws()).
-	page->Setting(&g_Config.iRound16BitColorExactShare).Visible(!draw->GetDeviceCaps().framebufferFetchSupported).EnabledFunc([] {
-		return !g_Config.bSoftwareRendering && g_Config.iRound16BitColor != 0 && g_Config.bRound16BitColorExact;
-	}).Hint({I18NCat::GRAPHICS, "Round16BitColorExactShareHint", "Translucent draws that don't overlap share one copy of the screen: 1 layer is exact. With more, overlapping ones share it too, and the GPU's blend applies what each changes: fewer copies, the more layers the further from exact."});
-	// Vulkan only (GPU_USE_FRAMEBUFFER_FEEDBACK), and not with multisampling.
-	page->Setting(&g_Config.bReadFramebufferInPass).Visible(!draw->GetDeviceCaps().framebufferFetchSupported && GetGPUBackend() == GPUBackend::VULKAN).EnabledFunc([] {
-		return !g_Config.bSoftwareRendering;
-	}).Hint({I18NCat::GRAPHICS, "ReadFramebufferInPassHint", "Exact 16-bit blending reads the screen while drawing instead of copying it for each translucent draw, which is much faster at high resolutions. Exact, overrides the shared copies. With MSAA, smoke and other effects are drawn in a pass of their own after the scene, exact, while the scene keeps MSAA."});
+	}).Hint({I18NCat::GRAPHICS, "Round16BitColorExactHint", "Rounds translucent things like smoke exactly too. On copies the screen for them, which is slow at high resolutions. Read without copies is much faster, and with MSAA draws them in a pass of their own after the scene."});
+	if (GetGPUBackend() != GPUBackend::VULKAN) {
+		exact.numChoices = 2;
+	}
 	// Only Accurate dithers with the game's pattern.
 	page->Setting(&g_Config.bRound16BitColorPSPDither).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering && g_Config.iRound16BitColor == 1;
