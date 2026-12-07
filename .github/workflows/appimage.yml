@@ -39,6 +39,7 @@ jobs:
           id: aarch64
 
     runs-on: ${{ matrix.os }}
+    # Not pinned on purpose: pacman -Syu below updates everything to current Arch anyway.
     container: ghcr.io/pkgforge-dev/archlinux:latest
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -121,7 +122,8 @@ jobs:
 
           ARCH=$(uname -m)
           echo "ARCH=$ARCH" >> $GITHUB_ENV # Export ARCH to be reused on other steps
-          EXTRA_PACKAGES="https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/refs/heads/main/useful-tools/get-debloated-pkgs.sh"
+          # Pinned to a commit, the same as quick-sharun.sh in scripts/makeappimage_64-bit.sh.
+          EXTRA_PACKAGES="https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/502d9891fb18ba458862928bf0e167369b76d21e/useful-tools/get-debloated-pkgs.sh"
 
           retry() {
             for i in 1 2 3 4 5; do

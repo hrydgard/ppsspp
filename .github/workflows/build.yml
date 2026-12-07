@@ -602,7 +602,8 @@ jobs:
 
   test-headless-alpine:
     runs-on: ubuntu-latest
-    container: 
+    container:
+      # Not pinned on purpose: the same base as the Dockerfile, whose published image should get Alpine's security updates.
       image: alpine:latest
       options: --shm-size=8g
     steps:
@@ -644,7 +645,7 @@ jobs:
   build_libretro_switch:
     runs-on: ubuntu-latest
     container:
-      image: devkitpro/devkita64
+      image: devkitpro/devkita64:20260219@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
     steps:
     - uses: actions/checkout@v7
       with:
@@ -706,7 +707,9 @@ jobs:
   build_switch_standalone:
     runs-on: ubuntu-latest
     container:
-      image: devkitpro/devkita64
+      # Keep in step with build_libretro_switch. SWITCH_SDL_SHA alone keys the SDL3 cache, so moving
+      # this pin to a new toolchain also needs a cache key bump.
+      image: devkitpro/devkita64:20260219@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
     env:
       # p-sam's SDL3 Switch port (branch switch-sdl-3.4.12-audout). See docs/switch.md.
       SWITCH_SDL_REPO: https://github.com/p-sam/SDL
