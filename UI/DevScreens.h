@@ -74,15 +74,17 @@ private:
 	void OnLogLevelChange(UI::EventParams &e);
 };
 
-class LogViewScreen : public UIBaseDialogScreen {
+class LogViewScreen : public UISimpleBaseDialogScreen {
 public:
-	void CreateViews() override;
+	LogViewScreen() : UISimpleBaseDialogScreen(Path(), SimpleDialogFlags::Default) {}
+	void CreateDialogViews(UI::ViewGroup *parent) override;
 	void update() override;
 	bool ReserveHiddenNavBar() const override { return true; }
 
 	const char *tag() const override { return "Log"; }
 
 private:
+	std::string_view GetTitle() const override;
 	void UpdateLog();
 
 	UI::LinearLayout *vert_ = nullptr;
