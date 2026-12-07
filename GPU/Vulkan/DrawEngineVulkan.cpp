@@ -241,9 +241,9 @@ void DrawEngineVulkan::UpdateSampleMode(VulkanRenderManager *renderManager) {
 		renderManager->EndDeferredSingleSample();
 	}
 	// Geometry again after the deferred pass was added (its samples didn't get it), when not cleared: they get what
-	// the framebuffer has, so this is multisampled.
-	if (renderManager->CurrentStepSamplesBehind() && (gstate.isModeClear() || writesDepth) && gstate_c.Use(GPU_USE_FRAMEBUFFER_FEEDBACK) &&
-		g_Config.bRound16BitColorExact) {
+	// the framebuffer has, so this is multisampled. Whatever the settings are now, since they can change while a
+	// framebuffer that's never cleared entirely is left without its samples.
+	if (renderManager->CurrentStepSamplesBehind() && (gstate.isModeClear() || writesDepth)) {
 		framebufferManager_->RestoreSamples(framebufferManager_->GetCurrentRenderVFB());
 	}
 	bool multisampled = renderManager->CurrentStepMultisampled();
