@@ -521,6 +521,13 @@ public:
 	// which leaves it without its samples until cleared (VKRFramebuffer::singleSampleTail).
 	void BeginDeferredSingleSample();
 	void EndDeferredSingleSample();
+	// Adds what was deferred to the frame now and carries on in a pass after it, for a draw that has to come after it
+	// in order (one that doesn't test depth would otherwise end up over geometry drawn later).
+	void FinishDeferredSingleSample();
+	// For the framebuffer being drawn to: one deferred for another can stay while this is drawn.
+	bool HasDeferredSingleSample() const {
+		return deferredParked_.step && curRenderStep_ && deferredParked_.step->render.framebuffer == curRenderStep_->render.framebuffer;
+	}
 	bool InDeferredSingleSample() const {
 		return deferredActive_;
 	}

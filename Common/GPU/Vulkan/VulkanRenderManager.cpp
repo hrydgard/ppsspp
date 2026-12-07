@@ -1740,6 +1740,15 @@ void VulkanRenderManager::RenderSingleSampleUntilCleared() {
 	BindFramebufferAsRenderTarget(fb, VKRRenderPassLoadAction::KEEP, VKRRenderPassLoadAction::KEEP, VKRRenderPassLoadAction::KEEP, 0, 0.0f, 0, "SingleSampleTail", nullptr);
 }
 
+void VulkanRenderManager::FinishDeferredSingleSample() {
+	if (!deferredParked_.step) {
+		return;
+	}
+	VKRFramebuffer *fb = deferredParked_.step->render.framebuffer;
+	FlushDeferredSingleSample();
+	BindFramebufferAsRenderTarget(fb, VKRRenderPassLoadAction::KEEP, VKRRenderPassLoadAction::KEEP, VKRRenderPassLoadAction::KEEP, 0, 0.0f, 0, "AfterDeferred", nullptr);
+}
+
 void VulkanRenderManager::Clear(uint32_t clearColor, float clearZ, int clearStencil, int clearMask) {
 	_dbg_assert_(curRenderStep_ && curRenderStep_->stepType == VKRStepType::RENDER);
 	if (!clearMask)

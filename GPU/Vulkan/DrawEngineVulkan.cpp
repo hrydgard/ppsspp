@@ -237,7 +237,12 @@ void DrawEngineVulkan::Invalidate(InvalidationCallbackFlags flags) {
 // pass has the samples is checked at every flush, since a clear can bring them back.
 void DrawEngineVulkan::UpdateSampleMode(VulkanRenderManager *renderManager) {
 	const bool writesDepth = gstate.isModeClear() ? gstate.isClearModeDepthMask() : gstate.isDepthWriteEnabled();
-	if (renderManager->InDeferredSingleSample() && (gstate.isModeClear() || writesDepth)) {
+	// Deferring changes the order against the geometry drawn later, which only the depth test makes up for: a draw
+	// without it (Syphon Filter's clouds) is kept in order, after what was deferred, and isn't deferred itself.
+	const bool depthTested = !gstate.isModeClear() && gstate.isDepthTestEnabled() && gstate.getDepthTestFunction() != GE_COMP_ALWAYS;
+	if (renderManager->HasDeferredSingleSample() && !gstate.isModeClear() && !depthTested) {
+		renderManager->FinishDeferredSingleSample();
+	} else if (renderManager->InDeferredSingleSample() && (gstate.isModeClear() || writesDepth)) {
 		renderManager->EndDeferredSingleSample();
 	}
 	// Geometry again after the deferred pass was added (its samples didn't get it), when not cleared: they get what
@@ -260,7 +265,14 @@ void DrawEngineVulkan::UpdateSampleMode(VulkanRenderManager *renderManager) {
 	if (multisampled && vfb && vfb->depthDrawnSinceClear && gstate_c.Use(GPU_USE_FRAMEBUFFER_FEEDBACK) && g_Config.bRound16BitColorExact &&
 		gstate_c.round16Bit != EFFECT_16BIT_OFF && framebufferManager_->UseBufferedRendering() && !gstate.isModeClear() && !writesDepth &&
 		!BlendReplacesDst()) {
-		renderManager->BeginDeferredSingleSample();
+		if (depthTested) {
+			renderManager->BeginDeferredSingleSample();
+		} else {
+			// In order, so on from here without the samples (like a full-screen overlay at the end, cheap), until
+			// geometry brings them back.
+			renderManager->RenderSingleSampleUntilCleared();
+			Invalidate(InvalidationCallbackFlags::RENDER_PASS_STATE);
+		}
 		multisampled = renderManager->CurrentStepMultisampled();
 	}
 	if (multisampled != gstate_c.curRTMultisampled) {
