@@ -299,10 +299,18 @@ void DevMenuScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	// Debug overlay
 	AddOverlayList(graphicsGroup, screenManager());
 
-	graphicsGroup->Add(new Choice(dev->T("Shader Viewer")))->OnClick.Add([this](UI::EventParams &e) {
+	ChoiceGroup *genCodeGroup = groups->Add(new ChoiceGroup());
+
+	genCodeGroup->Add(new Choice(dev->T("Shader Viewer")))->OnClick.Add([this](UI::EventParams &e) {
 		UpdateUIState(UISTATE_PAUSEMENU);
-		if (gpu)  // Avoid crashing if chosen while the game is being loaded.
+		if (gpu) { // Avoid crashing if chosen while the game is being loaded.
 			screenManager()->push(new ShaderListScreen());
+		}
+	});
+
+	genCodeGroup->Add(new Choice(dev->T("Jit Compare")))->OnClick.Add([this](UI::EventParams &e) {
+		UpdateUIState(UISTATE_PAUSEMENU);
+		screenManager()->push(new JitCompareScreen());
 	});
 
 	// Logging.
@@ -331,13 +339,8 @@ void DevMenuScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		});
 	}
 
-	// The CPU and the emulated system.
+	// The emulated system.
 	ChoiceGroup *systemGroup = groups->Add(new ChoiceGroup());
-
-	systemGroup->Add(new Choice(dev->T("Jit Compare")))->OnClick.Add([this](UI::EventParams &e) {
-		UpdateUIState(UISTATE_PAUSEMENU);
-		screenManager()->push(new JitCompareScreen());
-	});
 
 	systemGroup->Add(new Choice(dev->T("Toggle Freeze")))->OnClick.Add([](UI::EventParams &e) {
 		// Freezing restores a savestate every frame, so it's not allowed in hardcore mode.
@@ -586,6 +589,7 @@ void JitDebugScreen::CreateViews() {
 	topbar->Add(new Choice(ImageID("I_CHEVRON_LEFT")))->OnClick.Handle<UIScreen>(this, &UIScreen::OnBack);
 	topbar->Add(new Choice(di->T("Disable All")))->OnClick.Handle(this, &JitDebugScreen::OnDisableAll);
 	topbar->Add(new Choice(di->T("Enable All")))->OnClick.Handle(this, &JitDebugScreen::OnEnableAll);
+	topbar->SetRoundCorners();
 
 	vert->Add(topbar);
 	ChoiceGroup *disabledFlags = vert->Add(new ChoiceGroupList())->Add(new ChoiceGroup(dev->T("Disabled JIT functionality")));
@@ -721,14 +725,15 @@ void ShaderViewScreen::CreateViews() {
 	root_ = layout;
 
 	LinearLayout *topbar = new LinearLayout(ORIENT_HORIZONTAL);
-	topbar->Add(new Choice(ImageID("I_CHEVRON_LEFT"), new LinearLayoutParams()))->OnClick.Handle<UIScreen>(this, &UIScreen::OnBack);
-	topbar->Add(new Choice(ImageID("I_FILE_COPY"), new LinearLayoutParams()))->OnClick.Add([this](UI::EventParams &e) {
+	topbar->Add(new Choice(ImageID("I_CHEVRON_LEFT"), new LinearLayoutParams(ITEM_HEIGHT, ITEM_HEIGHT)))->OnClick.Handle<UIScreen>(this, &UIScreen::OnBack);
+	topbar->Add(new Choice(ImageID("I_FILE_COPY"), new LinearLayoutParams(ITEM_HEIGHT, ITEM_HEIGHT)))->OnClick.Add([this](UI::EventParams &e) {
 		System_CopyStringToClipboard(gpu->DebugGetShaderString(id_, type_, SHADER_STRING_SHORT_DESC));
 	});
-	topbar->Add(new Choice(dev->T("Copy source code"), ImageID("I_FILE_COPY"), new LinearLayoutParams()))->OnClick.Add([this](UI::EventParams &e) {
+	topbar->Add(new Choice(dev->T("Copy source code"), ImageID("I_FILE_COPY"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT)))->OnClick.Add([this](UI::EventParams &e) {
 		System_CopyStringToClipboard(gpu->DebugGetShaderString(id_, type_, SHADER_STRING_SOURCE_CODE));
 	});
-	topbar->Add(new TextView(gpu->DebugGetShaderString(id_, type_, SHADER_STRING_SHORT_DESC), FLAG_DYNAMIC_ASCII | FLAG_WRAP_TEXT, false));
+	topbar->Add(new TextView(gpu->DebugGetShaderString(id_, type_, SHADER_STRING_SHORT_DESC), FLAG_DYNAMIC_ASCII | FLAG_WRAP_TEXT, false, new LinearLayoutParams(0.0f, Gravity::G_VCENTER)));
+	topbar->SetRoundCorners();
 	layout->Add(topbar);
 
 	ScrollView *scroll = new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(1.0));
@@ -756,8 +761,7 @@ bool ShaderViewScreen::key(const KeyInput &ki) {
 	return UIBaseDialogScreen::key(ki);
 }
 
-
-const std::string framedumpsBaseUrl = "http://framedump.ppsspp.org/repro/";
+static const std::string g_framedumpsBaseUrl = "http://framedump.ppsspp.org/repro/";
 
 FrameDumpTestScreen::~FrameDumpTestScreen() {
 	if (listing_) {
@@ -778,7 +782,7 @@ void FrameDumpTestScreen::CreateTabs() {
 		ChoiceGroup *dumps = parent->Add(new ChoiceGroupList())->Add(new ChoiceGroup("GE Frame Dumps"));
 
 		for (auto &file : files_) {
-			std::string url = framedumpsBaseUrl + file;
+			const std::string url = g_framedumpsBaseUrl + file;
 			Choice *c = dumps->Add(new Choice(file));
 			c->SetTag(url);
 			c->OnClick.Add([this, url = Path(url)](UI::EventParams &e) {
@@ -799,7 +803,7 @@ void FrameDumpTestScreen::update() {
 
 	if (!listing_) {
 		const char *acceptMime = "text/html, */*; q=0.8";
-		listing_ = g_DownloadManager.StartDownload(framedumpsBaseUrl, Path(), http::RequestFlags::ProgressBar | http::RequestFlags::ProgressBarDelayed, acceptMime);
+		listing_ = g_DownloadManager.StartDownload(g_framedumpsBaseUrl, Path(), http::RequestFlags::ProgressBar | http::RequestFlags::ProgressBarDelayed, acceptMime);
 	}
 
 	// Once: an empty or failed listing would otherwise come back here every frame.

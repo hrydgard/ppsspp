@@ -78,6 +78,7 @@ class LogViewScreen : public UIBaseDialogScreen {
 public:
 	void CreateViews() override;
 	void update() override;
+	bool ReserveHiddenNavBar() const override { return true; }
 
 	const char *tag() const override { return "Log"; }
 

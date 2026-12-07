@@ -50,7 +50,8 @@ void JitCompareScreen::CreateTabs() {
 			}
 		}
 
-		LinearLayout *listTopBar = tabContent->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+		LinearLayout *listTopBar = tabContent->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(0, 0, 0, 12))));
+		listTopBar->SetSpacing(12);
 		Choice *sortButton = new Choice(dev->T("Sort..."), new LinearLayoutParams());
 		listTopBar->Add(sortButton)->OnClick.Add([this, sortButton, sortCount](UI::EventParams &e) {
 			PopupContextMenuScreen *contextMenu = new UI::PopupContextMenuScreen(sortMenu, sortCount, I18NCat::DEVELOPER, sortButton);
@@ -75,6 +76,7 @@ void JitCompareScreen::CreateTabs() {
 			listType_ = ListType::VFPU_BLOCKS;
 			UpdateDisasm();
 		});
+		listTopBar->SetRoundCorners();
 
 		blockListContainer_ = tabContent->Add(new LinearLayout(ORIENT_VERTICAL));
 	});
