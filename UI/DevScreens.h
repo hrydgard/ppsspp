@@ -74,14 +74,17 @@ private:
 	void OnLogLevelChange(UI::EventParams &e);
 };
 
-class LogViewScreen : public UIBaseDialogScreen {
+class LogViewScreen : public UISimpleBaseDialogScreen {
 public:
-	void CreateViews() override;
+	LogViewScreen() : UISimpleBaseDialogScreen(Path(), SimpleDialogFlags::Default) {}
+	void CreateDialogViews(UI::ViewGroup *parent) override;
 	void update() override;
+	bool ReserveHiddenNavBar() const override { return true; }
 
 	const char *tag() const override { return "Log"; }
 
 private:
+	std::string_view GetTitle() const override;
 	void UpdateLog();
 
 	UI::LinearLayout *vert_ = nullptr;
@@ -197,9 +200,7 @@ protected:
 	void CreateViews() override;
 	void UpdateLogView();
 
-	void OnImmersiveModeChange(UI::EventParams &e);
 	void OnRenderingBackend(UI::EventParams &e);
-	void OnRecreateActivity(UI::EventParams &e);
 };
 
 // Ramps, steps, hue wheels and a gamma check, to compare how outputs (window, VR headset, backends)
@@ -208,6 +209,7 @@ class ColorTestScreen : public UIBaseDialogScreen {
 public:
 	bool LimitContentArea() const override { return false; }
 	void CreateViews() override;
+	bool ReserveHiddenNavBar() const override { return true; }
 	const char *tag() const override { return "ColorTest"; }
 };
 

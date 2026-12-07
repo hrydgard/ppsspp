@@ -1191,7 +1191,7 @@ void AnchorLayout::Layout() {
 }
 
 GridLayout::GridLayout(GridLayoutSettings settings, LayoutParams *layoutParams)
-	: ViewGroup(layoutParams), settings_(settings) {}
+	: ViewGroup(layoutParams), settings_(settings), columnWidth_(settings.columnWidth) {}
 
 // Grid children are mostly given LinearLayoutParams, so take the margins from those too.
 static Margins GetGridChildMargins(const View *view) {
@@ -1212,8 +1212,6 @@ void GridLayout::Measure(const UIContext &dc, MeasureSpec horiz, MeasureSpec ver
 	int numItems = 0;
 	for (size_t i = 0; i < views_.size(); i++) {
 		if (views_[i]->GetVisibility() != V_GONE) {
-			const Margins margins = GetGridChildMargins(views_[i]);
-			views_[i]->Measure(dc, MeasureSpec(measureType, settings_.columnWidth - margins.horiz()), MeasureSpec(measureType, settings_.rowHeight - margins.vert()));
 			numItems++;
 		}
 	}
@@ -1223,8 +1221,30 @@ void GridLayout::Measure(const UIContext &dc, MeasureSpec horiz, MeasureSpec ver
 	MeasureBySpec(layoutParams_->width, maxWidth, horiz, &measuredWidth_);
 
 	// Okay, got the width we are supposed to adjust to. Now we can calculate the number of columns.
-	numColumns_ = (measuredWidth_ - padding_.horiz() + settings_.spacing) / (settings_.columnWidth + settings_.spacing);
+	const float availWidth = measuredWidth_ - padding_.horiz();
+	numColumns_ = (int)(availWidth + settings_.spacing) / (settings_.columnWidth + settings_.spacing);
 	if (numColumns_ <= 0) numColumns_ = 1;
+	columnWidth_ = settings_.columnWidth;
+	if (settings_.squeezeColumns && numColumns_ < 3) {
+		int squeezed = 1;
+		if (availWidth > 2.0f * settings_.columnWidth) {
+			squeezed = 3;
+		} else if (availWidth > 1.333f * settings_.columnWidth) {
+			squeezed = 2;
+		}
+		if (squeezed > numColumns_) {
+			numColumns_ = squeezed;
+			columnWidth_ = std::min(settings_.columnWidth, (int)(availWidth - settings_.spacing * (numColumns_ - 1)) / numColumns_);
+		}
+	}
+
+	for (size_t i = 0; i < views_.size(); i++) {
+		if (views_[i]->GetVisibility() != V_GONE) {
+			const Margins margins = GetGridChildMargins(views_[i]);
+			views_[i]->Measure(dc, MeasureSpec(measureType, columnWidth_ - margins.horiz()), MeasureSpec(measureType, settings_.rowHeight - margins.vert()));
+		}
+	}
+
 	int numRows = (numItems + (numColumns_ - 1)) / numColumns_;
 
 	float estimatedHeight = (settings_.rowHeight + settings_.spacing) * numRows - settings_.spacing + padding_.vert();
@@ -1246,7 +1266,7 @@ void GridLayout::Layout() {
 
 		itemBounds.x = bounds_.x + x;
 		itemBounds.y = bounds_.y + y;
-		itemBounds.w = settings_.columnWidth;
+		itemBounds.w = columnWidth_;
 		itemBounds.h = settings_.rowHeight;
 
 		ApplyGravity(itemBounds, GetGridChildMargins(views_[i]),

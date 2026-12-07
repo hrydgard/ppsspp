@@ -582,7 +582,6 @@ void RenderAchievement(UIContext &dc, const rc_client_achievement_t *achievement
 		background.color = (background.color & 0xFF000000) | 0x706060;
 	}
 
-	int iconState = achievement->state;
 
 	background.color = alphaMul(background.color, alpha);
 	uint32_t fgColor = alphaMul(dc.GetTheme().itemStyle.fgColor, alpha);
@@ -606,16 +605,17 @@ void RenderAchievement(UIContext &dc, const rc_client_achievement_t *achievement
 		dc.DrawRectDropShadow(bounds, 12.0f, 0.7f * alpha);
 		dc.FillRoundRect(background, bounds, dc.GetTheme().choiceRoundRadius * 0.75f);
 	} else {
-		dc.FillRect(background, bounds);
+		dc.FillRoundRect(background, bounds, dc.GetTheme().choiceRoundRadius * 0.75f);
 	}
 
 	dc.Flush();
 	dc.Begin();
 
-
 	char temp[512];
 
 	auto ac = GetI18NCategory(I18NCat::ACHIEVEMENTS);
+
+	int iconState = achievement->state;
 
 	switch (style) {
 	case AchievementRenderStyle::LISTED:
@@ -685,18 +685,22 @@ void RenderAchievement(UIContext &dc, const rc_client_achievement_t *achievement
 	dc.PopScissor();
 }
 
+const float leftPad = 8.0f;
+const float iconPad = 8.0f;
+const float rightPad = 8.0f;
+
 static void MeasureGameAchievementSummary(const UIContext &dc, std::string_view title, float maxWidth, float *w, float *h, uint32_t subsetId) {
 	std::string description = Achievements::GetGameAchievementSummary(subsetId);
 
 	float iconSpace = 64.0f;
 	// The width RenderGameAchievementSummary draws the texts in.
-	float availableWidth = maxWidth - iconSpace - 5.0f - 5.0f;
+	float availableWidth = maxWidth - iconSpace - leftPad - iconPad - rightPad;
 
 	float titleWidth, titleHeight;
 	dc.MeasureTextRect(dc.GetTheme().uiFont, 1.0f, 1.0f, title, availableWidth, &titleWidth, &titleHeight, FLAG_ELLIPSIZE_TEXT);
 	dc.MeasureTextRect(dc.GetTheme().uiFontSmall, 1.0f, 1.0f, description, availableWidth, w, h, FLAG_WRAP_TEXT);
-	*h += 8.0f + titleHeight;
-	*w += 8.0f;
+	*h += 8.0f + 8.0f + titleHeight;
+	*w += leftPad + iconPad + rightPad;
 }
 
 static void RenderGameAchievementSummary(UIContext &dc, const Bounds &bounds, float alpha, const rc_client_game_t *gameInfo, uint32_t subsetId) {
@@ -706,19 +710,19 @@ static void RenderGameAchievementSummary(UIContext &dc, const Bounds &bounds, fl
 	background.color = alphaMul(background.color, alpha);
 	uint32_t fgColor = colorAlpha(dc.GetTheme().itemStyle.fgColor, alpha);
 
-	float iconSpace = 64.0f;
+	const float iconSpace = 64.0f;
 	dc.Flush();
 
 	dc.Begin();
-	dc.FillRect(background, bounds);
+	dc.FillRoundRect(background, bounds, dc.GetTheme().choiceRoundRadius);
 
 	dc.SetFontScale(1.0f, 1.0f);
 
-	dc.DrawTextRect(dc.GetTheme().uiFont, gameInfo->title, bounds.Inset(iconSpace + 5.0f, 2.0f, 5.0f, 5.0f), fgColor, ALIGN_TOPLEFT | FLAG_ELLIPSIZE_TEXT);
+	dc.DrawTextRect(dc.GetTheme().uiFont, gameInfo->title, bounds.Inset(leftPad + iconSpace + iconPad, 2.0f, 5.0f, 5.0f), fgColor, ALIGN_TOPLEFT | FLAG_ELLIPSIZE_TEXT);
 
 	std::string description = Achievements::GetGameAchievementSummary(subsetId);
 
-	dc.DrawTextRect(dc.GetTheme().uiFontSmall, description, bounds.Inset(iconSpace + 5.0f, 38.0f, 5.0f, 5.0f), fgColor, ALIGN_TOPLEFT | FLAG_WRAP_TEXT);
+	dc.DrawTextRect(dc.GetTheme().uiFontSmall, description, bounds.Inset(leftPad + iconSpace + iconPad, 38.0f, 5.0f, 5.0f), fgColor, ALIGN_TOPLEFT | FLAG_WRAP_TEXT);
 
 	dc.Flush();
 
@@ -727,7 +731,7 @@ static void RenderGameAchievementSummary(UIContext &dc, const Bounds &bounds, fl
 
 		Achievements::DownloadImageIfMissing(imageUrl);
 		if (g_iconCache.BindIconTexture(&dc, imageUrl)) {
-			dc.Draw()->DrawTexRect(Bounds(bounds.x, bounds.y + (bounds.h - iconSpace) * 0.5f, iconSpace, iconSpace), 0.0f, 0.0f, 1.0f, 1.0f, whiteAlpha(alpha));
+			dc.Draw()->DrawTexRect(Bounds(bounds.x + leftPad, bounds.y + (bounds.h - iconSpace) * 0.5f, iconSpace, iconSpace), 0.0f, 0.0f, 1.0f, 1.0f, whiteAlpha(alpha));
 		}
 	}
 
@@ -753,7 +757,7 @@ static void RenderLeaderboardSummary(UIContext &dc, const rc_client_leaderboard_
 	dc.Flush();
 
 	dc.Begin();
-	dc.FillRect(background, bounds);
+	dc.FillRoundRect(background, bounds, dc.GetTheme().choiceRoundRadius);
 
 	dc.SetFontScale(1.0f, 1.0f);
 
@@ -801,7 +805,7 @@ static void RenderLeaderboardEntry(UIContext &dc, const rc_client_leaderboard_en
 	dc.Flush();
 
 	dc.Begin();
-	dc.FillRect(background, bounds);
+	dc.FillRoundRect(background, bounds, dc.GetTheme().choiceRoundRadius);
 
 	dc.SetFontScale(1.0f, 1.0f);
 

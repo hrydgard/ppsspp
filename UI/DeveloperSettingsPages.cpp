@@ -634,8 +634,8 @@ void BuildDeveloperToolsPage(SettingsPage *page) {
 	};
 
 	link({ I18NCat::MAINSETTINGS, "General" }, &BuildGeneralPage);
-	link({ I18NCat::DEVELOPER, "Texture Replacement" }, &BuildTextureReplacementPage);
 	link({ I18NCat::MAINSETTINGS, "Graphics" }, &BuildGraphicsPage);
+	link({ I18NCat::DEVELOPER, "Texture Replacement" }, &BuildTextureReplacementPage);
 	link({ I18NCat::MAINSETTINGS, "Networking" }, &BuildNetworkPage);
 	link({ I18NCat::MAINSETTINGS, "Audio" }, &BuildAudioPage);
 	link({ I18NCat::DEVELOPER, "Tests" }, &BuildTestsPage);

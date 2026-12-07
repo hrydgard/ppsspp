@@ -607,8 +607,10 @@ void GamePauseScreen::CreateViews() {
 		char buf[256];
 		size_t sz = Achievements::GetRichPresenceMessage(buf, sizeof(buf));
 		if (sz != (size_t)-1) {
+			saveDataScrollItems->Add(new Spacer(12.0f));
 			saveDataScrollItems->Add(new TextView(std::string_view(buf, sz), FLAG_WRAP_TEXT, true, new UI::LinearLayoutParams(Margins(5, 5))));
 		}
+		saveDataScrollItems->Add(new Spacer(12.0f));
 	}
 
 	if (IsNetworkConnected()) {
