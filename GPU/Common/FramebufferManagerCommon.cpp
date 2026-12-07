@@ -1568,7 +1568,7 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 		// TODO: Maybe merge with bvfbs_?  Not sure if those could be packing, and they're created at a different size.
 		if (flags & BINDFBCOLOR_ROUND_SHARE) {
 			// Exact 16-bit blending's shared copy: the same one for a few draws, then a new one.
-			if (roundShareCopy_ && roundShareVfb_ == framebuffer && roundShareUses_ < ColorRoundingShareDraws()) {
+			if (roundShareCopy_ && roundShareVfb_ == framebuffer && roundShareUses_ < MAX_ROUND_SHARE_DRAWS) {
 				roundShareUses_++;
 				draw_->BindFramebufferAsTexture(roundShareCopy_, stage, Draw::Aspect::COLOR_BIT, layer);
 				return true;
@@ -1694,6 +1694,12 @@ void FramebufferManagerCommon::CopyFramebufferForColorTexture(VirtualFramebuffer
 	if (SelfTextureReadRect(src, flags, &x, &y, &w, &h)) {
 		// We'll have to reapply these next time since we cropped to UV.
 		gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+	} else if ((flags & BINDFBCOLOR_UNCACHED) && !shaderReadBounds_.IsEmpty()) {
+		// A blend or logic op in the shader, reading only where it draws.
+		x = std::max(shaderReadBounds_.x1, 0);
+		y = std::max(shaderReadBounds_.y1, 0);
+		w = std::min(shaderReadBounds_.x2, (int)src->drawnWidth) - x;
+		h = std::min(shaderReadBounds_.y2, (int)src->drawnHeight) - y;
 	}
 	if (copied) {
 		*copied = DrawnBounds{ x, y, x + w, y + h };

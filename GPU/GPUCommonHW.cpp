@@ -882,15 +882,27 @@ static DrawnBounds ScissorBounds() {
 // The pixels a draw covers, for Exact 16-bit blending's shared copy (see ColorRoundingShareDraws()). False where it
 // can't tell cheaply: indexed, skinned or morphed, or reaching behind the camera.
 static bool DrawScreenBounds(const void *verts, const void *inds, int count, const VertexDecoder *dec, u32 vertType, DrawnBounds *bounds) {
-	if (inds || count <= 0 || (vertType & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) != 0) {
+	if (count <= 0 || (vertType & (GE_VTYPE_WEIGHT_MASK | GE_VTYPE_MORPHCOUNT_MASK)) != 0) {
+		return false;
+	}
+	const u32 idxFmt = vertType & GE_VTYPE_IDX_MASK;
+	if (inds && idxFmt != GE_VTYPE_IDX_8BIT && idxFmt != GE_VTYPE_IDX_16BIT && idxFmt != GE_VTYPE_IDX_32BIT) {
 		return false;
 	}
 	const bool through = (vertType & GE_VTYPE_THROUGH_MASK) != 0;
 	const u32 posFmt = vertType & GE_VTYPE_POS_MASK;
 	const int stride = dec->VertexSize();
-	const u8 *p = (const u8 *)verts + dec->posoff;
 	float minX = FLT_MAX, minY = FLT_MAX, maxX = -FLT_MAX, maxY = -FLT_MAX;
-	for (int i = 0; i < count; i++, p += stride) {
+	for (int i = 0; i < count; i++) {
+		u32 index = i;
+		if (inds) {
+			switch (idxFmt) {
+			case GE_VTYPE_IDX_8BIT: index = ((const u8 *)inds)[i]; break;
+			case GE_VTYPE_IDX_16BIT: index = ((const u16_le *)inds)[i]; break;
+			default: index = ((const u32_le *)inds)[i]; break;
+			}
+		}
+		const u8 *p = (const u8 *)verts + index * stride + dec->posoff;
 		float pos[3];
 		switch (posFmt) {
 		case GE_VTYPE_POS_8BIT: for (int c = 0; c < 3; c++) pos[c] = ((const s8 *)p)[c] * (through ? 1.0f : 1.0f / 128.0f); break;
@@ -1098,17 +1110,23 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	}
 	// Exact 16-bit blending's shared copy: a draw that doesn't go through it changes what it should have, and a draw
 	// going through it where that happened needs a new one.
-	if (vfb && ColorRoundingShareDraws() > 0 && framebufferManager_->HasRoundShareCopy()) {
+	if (vfb && ColorRoundingShareDraws() > 0) {
 		DrawnBounds bounds{};
 		if (!DrawScreenBounds(verts, inds, count, decoder, vertexType, &bounds)) {
 			bounds = ScissorBounds();
 		}
 		const bool shares = gstate.isAlphaBlendEnabled() && !gstate.isModeClear() && !BlendReplacesDst() && ColorRoundingUsesSharedCopy();
 		if (!shares) {
-			framebufferManager_->NoteRoundShareOverwrite(bounds);
-		} else if (framebufferManager_->RoundShareOverwritten(bounds)) {
+			if (framebufferManager_->HasRoundShareCopy()) {
+				framebufferManager_->NoteRoundShareOverwrite(bounds);
+			}
+		} else if ((framebufferManager_->HasRoundShareCopy() && framebufferManager_->RoundShareOverwritten(bounds)) ||
+			framebufferManager_->NoteRoundShareDraw(bounds) >= ColorRoundingShareDraws()) {
+			// Written over since the copy, or as many sharing draws stacked here as the setting allows: this one
+			// starts a new copy.
 			drawEngineCommon_->Flush();
 			framebufferManager_->DiscardRoundShareCopy();
+			framebufferManager_->NoteRoundShareDraw(bounds);
 		}
 	}
 	if (draw_->GetBugs().Has(Draw::Bugs::EQUAL_DEPTH_TEST_BROKEN)) {
@@ -1155,11 +1173,26 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// If the first one in a batch passes, let's assume the whole batch passes.
 	// Cuts down on checking, while not losing that much efficiency.
 	bool onePassed = false;
+	// Such a draw reads the framebuffer only at its own pixels, so the copy it reads only needs the part it covers:
+	// at high resolutions copying the whole buffer for each particle took most of the time.
+	const bool boundsShaderRead = readsFramebufferPerDraw && vfb && passCulling;
+	if (boundsShaderRead) {
+		// Nothing else may be flushed with these bounds (there shouldn't be anything waiting).
+		drawEngineCommon_->Flush();
+		DrawnBounds readBounds{};
+		if (DrawScreenBounds(verts, inds, count, decoder, vertexType, &readBounds)) {
+			framebufferManager_->SetShaderReadBounds(readBounds);
+		}
+	}
 	if (passCulling && readsFramebufferPerDraw && prim == GE_PRIM_RECTANGLES && count > 2 && !inds) {
 		// Its rectangles can overlap too.
 		const int vertexSize = decoder->VertexSize();
 		for (u32 i = 0; i + 1 < count; i += 2) {
 			int rectBytesRead = 0;
+			DrawnBounds rectBounds{};
+			if (boundsShaderRead && DrawScreenBounds((const u8 *)verts + i * vertexSize, nullptr, 2, decoder, vertexType, &rectBounds)) {
+				framebufferManager_->SetShaderReadBounds(rectBounds);
+			}
 			drawEngineCommon_->SubmitPrim((const u8 *)verts + i * vertexSize, nullptr, prim, 2, decoder, vertTypeID, true, &rectBytesRead, flags);
 			drawEngineCommon_->Flush();
 			bytesRead += rectBytesRead;
@@ -1202,6 +1235,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	if (readsFramebufferPerDraw) {
 		drawEngineCommon_->Flush();
 	}
+	framebufferManager_->ClearShaderReadBounds();
 	if (!useFastRunLoop_ || readsFramebufferPerDraw || tracksSelfTexture || ColorRoundingShareDraws() > 0)
 		goto bail;  // we're either recording or stepping, or each draw has to go alone (or be tracked).
 

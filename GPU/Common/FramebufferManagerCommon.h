@@ -670,6 +670,7 @@ public:
 		maskCopy_ = nullptr;
 		depthCopy_ = nullptr;
 		roundShareCopy_ = nullptr;
+		roundShareDrawCount_ = 0;
 	}
 	// Exact 16-bit blending's shared copy (ColorRoundingShareDraws()). Draws that don't go through it write over
 	// what it has: a draw sharing it there needs a new one.
@@ -682,8 +683,33 @@ public:
 	bool RoundShareOverwritten(const DrawnBounds &bounds) const {
 		return bounds.Intersects(roundShareOverwritten_);
 	}
+	// How many draws sharing the copy already cover some of bounds (each change was worked out from the copy, not
+	// from the ones under it), then counts this one. Bounds past the list's room count as covering everything.
+	int NoteRoundShareDraw(const DrawnBounds &bounds) {
+		int under = roundShareDrawCount_ > MAX_ROUND_SHARE_DRAWS ? roundShareDrawCount_ - MAX_ROUND_SHARE_DRAWS : 0;
+		const int listed = std::min(roundShareDrawCount_, MAX_ROUND_SHARE_DRAWS);
+		for (int i = 0; i < listed; i++) {
+			if (bounds.Intersects(roundShareDraws_[i])) {
+				under++;
+			}
+		}
+		if (roundShareDrawCount_ < MAX_ROUND_SHARE_DRAWS) {
+			roundShareDraws_[roundShareDrawCount_] = bounds;
+		}
+		roundShareDrawCount_++;
+		return under;
+	}
+	// Where the draw being flushed can read the framebuffer from its shader (only at its own pixels), so a copy
+	// for it needs only that. Empty when not known: then the copy is of all of it.
+	void SetShaderReadBounds(const DrawnBounds &bounds) {
+		shaderReadBounds_ = bounds;
+	}
+	void ClearShaderReadBounds() {
+		shaderReadBounds_.Clear();
+	}
 	void DiscardRoundShareCopy() {
 		roundShareCopy_ = nullptr;
+		roundShareDrawCount_ = 0;
 	}
 	// Binds a copy of the current render target's depth, for gstate_c.shaderDepthEqual. The copy is kept until
 	// DiscardDepthCopy(), which the caller does when a draw may have changed the depth.
@@ -839,6 +865,10 @@ protected:
 	const VirtualFramebuffer *roundShareVfb_ = nullptr;
 	int roundShareUses_ = 0;
 	DrawnBounds roundShareOverwritten_{};
+	static constexpr int MAX_ROUND_SHARE_DRAWS = 64;
+	DrawnBounds roundShareDraws_[MAX_ROUND_SHARE_DRAWS]{};
+	int roundShareDrawCount_ = 0;
+	DrawnBounds shaderReadBounds_{};
 	// A copy of only the part a draw read is kept when the texture fits in the PSP's texture cache (see
 	// BindFramebufferAsColorTexture), for draws of the same texture that read inside that part.
 	bool currentFramebufferCopyPartial_ = false;

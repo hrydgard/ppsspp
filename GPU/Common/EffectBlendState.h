@@ -110,7 +110,7 @@ inline bool RoundsAfterBlend() {
 // time), each with its own copy. Whether it does also depends on the alpha, which isn't known yet here, so this
 // leaves that out: draws that turn out to have full alpha just aren't merged with others.
 // Experimental, for Exact 16-bit blending without framebuffer fetch: translucent draws share one copy of the screen,
-// this many to one (0: off). Each draw's shader blends and rounds against the copy and outputs the change, which the
+// as long as no more than this many of them stack on the same pixels (0: off), up to 64 draws. Each draw's shader blends and rounds against the copy and outputs the change, which the
 // hardware blend applies to the framebuffer as it is: exact where nothing was drawn since the copy, and close where
 // draws sharing it overlap (the change is the one from what the copy has). Needs dual source blending.
 inline int ColorRoundingShareDraws() {

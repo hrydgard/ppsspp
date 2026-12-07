@@ -339,7 +339,7 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	// Needs dual source blending (see ColorRoundingShareDraws()).
 	page->Setting(&g_Config.iRound16BitColorExactShare).Visible(!draw->GetDeviceCaps().framebufferFetchSupported && draw->GetDeviceCaps().dualSourceBlend).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering && g_Config.iRound16BitColor != 0 && g_Config.bRound16BitColorExact;
-	}).Hint({I18NCat::GRAPHICS, "Round16BitColorExactShareHint", "Translucent draws share one copy of the screen, and the GPU's blend applies what each changes. Fewer copies, close to exact where they overlap."});
+	}).Hint({I18NCat::GRAPHICS, "Round16BitColorExactShareHint", "Translucent draws share one copy of the screen, and the GPU's blend applies what each changes. Fewer copies. Exact where they don't overlap; the more layers stack on one copy, the further from exact."});
 	// Only Accurate dithers with the game's pattern.
 	page->Setting(&g_Config.bRound16BitColorPSPDither).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering && g_Config.iRound16BitColor == 1;
