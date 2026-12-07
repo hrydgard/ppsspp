@@ -343,6 +343,9 @@ struct GridLayoutSettings {
 	int rowHeight;
 	int spacing;
 	bool fillCells;
+	// For narrow layouts (portrait): if fewer than three full columns fit, narrow the columns
+	// to fit two when the width is over 1.333 columns, and three when it's over 2.
+	bool squeezeColumns = false;
 };
 
 class GridLayoutParams : public LayoutParams {
@@ -387,6 +390,7 @@ private:
 	GridLayoutSettings settings_;
 	Margins padding_;
 	int numColumns_ = 1;
+	int columnWidth_ = 0;  // settings_.columnWidth, or narrower if squeezed.
 };
 
 class GridLayoutList : public GridLayout {
