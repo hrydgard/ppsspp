@@ -342,8 +342,8 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	}).Hint({I18NCat::GRAPHICS, "Round16BitColorExactShareHint", "Translucent draws that don't overlap share one copy of the screen: 1 layer is exact. With more, overlapping ones share it too, and the GPU's blend applies what each changes: fewer copies, the more layers the further from exact."});
 	// Vulkan only (GPU_USE_FRAMEBUFFER_FEEDBACK), and not with multisampling.
 	page->Setting(&g_Config.bReadFramebufferInPass).Visible(!draw->GetDeviceCaps().framebufferFetchSupported && GetGPUBackend() == GPUBackend::VULKAN).EnabledFunc([] {
-		return !g_Config.bSoftwareRendering && g_Config.iMultiSampleLevel == 0;
-	}).Hint({I18NCat::GRAPHICS, "ReadFramebufferInPassHint", "Exact 16-bit blending reads the screen while drawing instead of copying it for each translucent draw, which is much faster at high resolutions. Exact, overrides the shared copies. Not with MSAA."});
+		return !g_Config.bSoftwareRendering;
+	}).Hint({I18NCat::GRAPHICS, "ReadFramebufferInPassHint", "Exact 16-bit blending reads the screen while drawing instead of copying it for each translucent draw, which is much faster at high resolutions. Exact, overrides the shared copies. With MSAA, Exact leaves the scene itself alone anyway."});
 	// Only Accurate dithers with the game's pattern.
 	page->Setting(&g_Config.bRound16BitColorPSPDither).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering && g_Config.iRound16BitColor == 1;

@@ -725,6 +725,8 @@ public:
 	u32 curRTHeight;
 	u32 curRTRenderWidth;
 	u32 curRTRenderHeight;
+	// Whether the render target is multisampled (small ones aren't, see ShouldMultisample()).
+	bool curRTMultisampled;
 
 	void SetCurRTOffset(int xoff, int yoff) {
 		if (xoff != curRTOffsetX || yoff != curRTOffsetY) {

@@ -398,10 +398,13 @@ void FramebufferManagerCommon::SetEffect16Bit(const VirtualFramebuffer *vfb) {
 	// Not "Exact" into a multisampled buffer: reading it for each translucent draw costs the most there, and smoke
 	// gains nothing from the samples. Rounded before the blend instead, like without the option. The small buffers
 	// glows are made in stay single-sampled (ShouldMultisample()), so they're still exact.
-	const bool exact = g_Config.bRound16BitColorExact && !(vfb && vfb->fbo && vfb->fbo->MultiSampleLevel() != 0);
-	if (gstate_c.round16Bit != round || gstate_c.round16BitExact != exact) {
+	const bool multisampled = vfb && vfb->fbo && vfb->fbo->MultiSampleLevel() != 0;
+	const bool exact = g_Config.bRound16BitColorExact && !multisampled;
+	if (gstate_c.round16Bit != round || gstate_c.round16BitExact != exact || gstate_c.curRTMultisampled != multisampled) {
 		gstate_c.round16Bit = round;
 		gstate_c.round16BitExact = exact;
+		// A multisampled target is never read in the pass (UsesFramebufferFeedback()).
+		gstate_c.curRTMultisampled = multisampled;
 		gstate_c.Dirty(DIRTY_FRAGMENTSHADER_STATE | DIRTY_BLEND_STATE);
 	}
 }

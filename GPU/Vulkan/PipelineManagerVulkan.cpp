@@ -779,7 +779,8 @@ bool PipelineManagerVulkan::LoadPipelineCache(FILE *file, bool loadRawPipelineCa
 
 		// Avoid creating multisampled shaders if it's not enabled, as that results in an invalid combination.
 		// Note that variantsToBuild is NOT directly a RenderPassType! instead, it's a collection of (1 << RenderPassType).
-		u32 variantsToBuild = key.variants;
+		// Only types this build has (a cache from another can have more).
+		u32 variantsToBuild = key.variants & ((1u << (u32)RenderPassType::TYPE_COUNT) - 1);
 		if (multiSampleLevel == 0) {
 			for (u32 i = 0; i < (int)RenderPassType::TYPE_COUNT; i++) {
 				if (RenderPassTypeHasMultisample((RenderPassType)i)) {

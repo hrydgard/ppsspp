@@ -141,7 +141,8 @@ bool ReadsFramebufferPerDraw() {
 }
 
 bool UsesFramebufferFeedback() {
-	return gstate_c.Use(GPU_USE_FRAMEBUFFER_FEEDBACK) && ReadsFramebufferPerDraw();
+	// Not a multisampled target: its render passes can't read it (RenderPassType::FEEDBACK).
+	return gstate_c.Use(GPU_USE_FRAMEBUFFER_FEEDBACK) && !gstate_c.curRTMultisampled && ReadsFramebufferPerDraw();
 }
 
 int GetTextureFilteringSetting() {
