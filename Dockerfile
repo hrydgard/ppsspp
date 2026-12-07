@@ -1,4 +1,5 @@
 # First stage
+# alpine:latest is not pinned on purpose: the published image should get Alpine's security updates.
 FROM alpine:latest
 
 COPY . /src

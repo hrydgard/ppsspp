@@ -11,7 +11,9 @@ export ICON="$PWD"/icons/hicolor/256x256/apps/ppsspp.png
 export DEPLOY_OPENGL=1
 export DEPLOY_VULKAN=1
 
-QUICK_SHARUN="https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/refs/heads/main/useful-tools/quick-sharun.sh"
+# Pinned to a commit: we run this script, so a change on their main would change our build. Keep it in
+# step with get-debloated-pkgs.sh in .github/workflows/appimage.yml.
+QUICK_SHARUN="https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/502d9891fb18ba458862928bf0e167369b76d21e/useful-tools/quick-sharun.sh"
 
 # ADD LIBRARIES
 wget "$QUICK_SHARUN" -O ./quick-sharun
