@@ -1034,7 +1034,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 					// doubles it, and a blur over a few such passes kept it where the PSP's faded out.
 					const char *prec = gstate_c.Use(GPU_USE_FULL_PRECISION_IN_FRAGMENT) ? "highp" : "mediump";
 					WRITE(p, "  %s vec3 tex8 = floor(t.rgb * 255.0 + 0.01) * u_texNoAlphaMul.y;\n", prec);
-					WRITE(p, "  %s vec3 prim8 = floor(p.rgb * 255.0 + 0.5) + 1.0;\n", prec);
+					WRITE(p, "  %s vec3 prim8 = floor(clamp(p.rgb, 0.0, 1.0) * 255.0 + 0.5) + 1.0;\n", prec);
 					WRITE(p, "  vec4 v = vec4(floor(prim8 * tex8 / 256.0) / 255.0, p.a * t.a)%s;\n", secondary);
 				} else {
 					WRITE(p, "  vec4 v = p * t%s;\n", secondary);
