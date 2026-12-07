@@ -1264,7 +1264,7 @@ void VulkanQueueRunner::PerformRenderPass(const VKRStep &step, VkCommandBuffer c
 		const VkRenderData &c = commands[i];
 #ifdef _DEBUG
 		if (profile.enabled) {
-			if ((size_t)step.stepType < ARRAY_SIZE(profile.commandCounts)) {
+			if ((size_t)c.cmd < ARRAY_SIZE(profile.commandCounts)) {
 				profile.commandCounts[(size_t)c.cmd]++;
 			}
 		}
@@ -2108,6 +2108,7 @@ const char *VKRRenderCommandToString(VKRRenderCommand cmd) {
 		"DRAW_INDEXED",
 		"PUSH_CONSTANTS",
 		"DEBUG_ANNOTATION",
+		"FRAMEBUFFER_READ_BARRIER",
 	};
 	if ((int)cmd < ARRAY_SIZE(str)) {
 		return str[(int)cmd];

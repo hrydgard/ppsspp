@@ -40,7 +40,7 @@ struct QueueProfileContext {
 	int descriptorsWritten;
 	int descriptorsDeduped;
 #ifdef _DEBUG
-	int commandCounts[11];
+	int commandCounts[16];  // Indexed by VKRRenderCommand.
 #endif
 };
 
