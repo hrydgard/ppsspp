@@ -31,6 +31,7 @@
 #include "Core/Config.h"
 #include "GPU/GPUCommon.h"
 #include "GPU/Common/DrawEngineCommon.h"
+#include "GPU/Common/EffectBlendState.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/GPUStateSIMDUtil.h"
 #include "GPU/Common/SplineCommon.h"
@@ -971,6 +972,11 @@ void DrawEngineCommon::ApplyFramebufferRead(FBOTexState *fboTexState) {
 
 int DrawEngineCommon::ShaderReadBindFlags() const {
 	if (pipelineState_.blendState.simulateLogicOpType == LOGICOPTYPE_ROUND_DELTA) {
+		return BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_ROUND_SHARE;
+	}
+	if (pipelineState_.blendState.applyFramebufferRead && pipelineState_.blendState.simulateLogicOpType == LOGICOPTYPE_NORMAL &&
+		ColorRoundingShareDraws() == 1 && ColorRoundingUsesSharedCopy()) {
+		// One layer: the draws sharing the copy don't overlap.
 		return BINDFBCOLOR_MAY_COPY | BINDFBCOLOR_ROUND_SHARE;
 	}
 	// The mask forces blending and the logic op into the shader too, so check what the GE asks for.

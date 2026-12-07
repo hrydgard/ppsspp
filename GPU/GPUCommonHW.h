@@ -64,6 +64,7 @@ public:
 
 	void Execute_TexFlush(u32 op, u32 diff);
 	void NoteSelfTextureDraw(const VirtualFramebuffer *vfb, DrawnBounds bounds);
+
 	void UpdateTolerantDepthEqual();
 	void UpdateShaderDepthEqual();
 
@@ -80,6 +81,10 @@ public:
 private:
 	void CheckDepthUsage(VirtualFramebuffer *vfb) override;
 	void CheckFlushOp(int cmd, u32 diff);
+
+	// For drawing a list of rectangles that read the framebuffer in layers (Execute_Prim).
+	std::vector<int> rectLayer_;
+	std::vector<DrawnBounds> rectBounds_;
 
 protected:
 	void FormatGPUStatsCommon(StringWriter &w);

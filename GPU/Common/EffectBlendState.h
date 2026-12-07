@@ -112,13 +112,17 @@ inline bool RoundsAfterBlend() {
 // Experimental, for Exact 16-bit blending without framebuffer fetch: translucent draws share one copy of the screen,
 // as long as no more than this many of them stack on the same pixels (0: off), up to 64 draws. Each draw's shader blends and rounds against the copy and outputs the change, which the
 // hardware blend applies to the framebuffer as it is: exact where nothing was drawn since the copy, and close where
-// draws sharing it overlap (the change is the one from what the copy has). Needs dual source blending.
+// draws sharing it overlap (the change is the one from what the copy has). Needs dual source blending. With one
+// layer the draws sharing it don't overlap: exact, they just blend against it.
 inline int ColorRoundingShareDraws() {
 	if (gstate_c.round16Bit == EFFECT_16BIT_OFF || !gstate_c.round16BitExact || gstate_c.Use(GPU_USE_FRAMEBUFFER_FETCH) ||
-		!gstate_c.Use(GPU_USE_DUALSOURCE_BLEND) || g_Config.iRound16BitColorExactShare <= 0) {
+		g_Config.iRound16BitColorExactShare <= 0) {
 		return 0;
 	}
-	return 1 << std::min(g_Config.iRound16BitColorExactShare, 5);
+	if (!gstate_c.Use(GPU_USE_DUALSOURCE_BLEND)) {
+		return 1;
+	}
+	return 1 << (std::min(g_Config.iRound16BitColorExactShare, 6) - 1);
 }
 
 // Whether a draw that reads the framebuffer for the rounding goes through the shared copy: not one for an effect,

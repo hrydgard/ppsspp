@@ -1287,6 +1287,22 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 			default:                            dstFactor = "u_blendFixB"; break;
 			}
 
+			if (roundDelta) {
+				// How much of the framebuffer the hardware blend carries through (see roundDelta below): what the GE's
+				// blend multiplies the dst by, as far as that's linear in it.
+				switch (replaceBlendEq) {
+				case GE_BLENDMODE_MUL_AND_ADD:
+				case GE_BLENDMODE_MUL_AND_SUBTRACT_REVERSE:
+					WRITE(p, "  vec3 roundCarry = clamp(%s, 0.0, 1.0);\n", dstFactor);
+					break;
+				case GE_BLENDMODE_MUL_AND_SUBTRACT:
+					WRITE(p, "  vec3 roundCarry = vec3(0.0, 0.0, 0.0);\n");
+					break;
+				default:
+					WRITE(p, "  vec3 roundCarry = vec3(1.0, 1.0, 1.0);\n");
+					break;
+				}
+			}
 			// Rounded to 16 bits like the PSP (not smoothly), the blend has to be the GE's own integer math too: each
 			// product of a color and a factor is floor((2c+1)(2f+1)/1024), and the color going in is truncated
 			// (its bilinear filter truncates, see the software Sampler). Done in float, each blend comes out about
@@ -1459,15 +1475,21 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 	}
 
 	if (roundDelta) {
-		// What the rounded blend changes from the shared copy: added where it brightens, the framebuffer scaled
-		// where it darkens (ONE, SRC1_COLOR). Exact where the framebuffer is still what was copied.
+		// The rounded blend against the shared copy, as an addition to the framebuffer scaled by the blend's dst factor
+		// (ONE, SRC1_COLOR): what it adds over the copy times that factor, and where that's below zero the factor
+		// lowered by it. Exact where the framebuffer is still what was copied. Where draws sharing the copy overlap,
+		// the hardware blend still carries the one under through like the GE's does, so only the rounding is off,
+		// not the whole blend (a puff of smoke over another one sharing its copy came out lighter, its edges hard).
 		// Where the blend leaves the color as it was (a transparent texel), nothing: the copy may not be on the 16-bit
 		// grid where draws sharing it stacked, and rounding it there drew each quad's whole rectangle.
 		WRITE(p, "  vec3 roundSame = abs(roundBlended - destColor.rgb);\n");
 		WRITE(p, "  if (max(max(roundSame.r, roundSame.g), roundSame.b) < 0.5 / 255.0) discard;\n");
-		WRITE(p, "  vec3 roundChange = v.rgb - destColor.rgb;\n");
-		WRITE(p, "  vec3 roundScale = vec3(1.0, 1.0, 1.0) + min(roundChange, vec3(0.0, 0.0, 0.0)) / max(destColor.rgb, vec3(0.5 / 255.0, 0.5 / 255.0, 0.5 / 255.0));\n");
-		WRITE(p, "  v.rgb = max(roundChange, vec3(0.0, 0.0, 0.0));\n");
+		// The factor goes out in 8 bits (some GPUs keep no more of it), and what's added makes up for that: below
+		// zero, it's the blend's ratio to the copy, rounded down.
+		WRITE(p, "  vec3 roundScale = floor(clamp(roundCarry, 0.0, 1.0) * 255.0 + 0.5) / 255.0;\n");
+		WRITE(p, "  vec3 roundRatio = floor(clamp(v.rgb / max(destColor.rgb, vec3(0.5 / 255.0, 0.5 / 255.0, 0.5 / 255.0)), 0.0, 1.0) * 255.0) / 255.0;\n");
+		WRITE(p, "  roundScale = mix(roundRatio, roundScale, step(roundScale * destColor.rgb, v.rgb));\n");
+		WRITE(p, "  v.rgb = max(v.rgb - roundScale * destColor.rgb, vec3(0.0, 0.0, 0.0));\n");
 	}
 
 	switch (stencilToAlpha) {

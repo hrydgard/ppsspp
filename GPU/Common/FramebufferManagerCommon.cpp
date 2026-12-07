@@ -1567,9 +1567,12 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 		WARN_LOG_ONCE(selfTextureCopy, Log::G3D, "Attempting to texture from current render target (src=%08x / target=%08x / flags=%d), making a copy", framebuffer->fb_address, currentRenderVfb_->fb_address, flags);
 		// TODO: Maybe merge with bvfbs_?  Not sure if those could be packing, and they're created at a different size.
 		if (flags & BINDFBCOLOR_ROUND_SHARE) {
-			// Exact 16-bit blending's shared copy: the same one for a few draws, then a new one.
-			if (roundShareCopy_ && roundShareVfb_ == framebuffer && roundShareUses_ < MAX_ROUND_SHARE_DRAWS) {
-				roundShareUses_++;
+			// Exact 16-bit blending's shared copy: good for this draw unless what's under it was written over since,
+			// or as many draws sharing it already stack there as the setting allows. Checked here, where it's known
+			// that the draw blends (whether it does depends on its vertex alpha too).
+			roundShareUsed_ = true;
+			const DrawnBounds shareBounds = shaderReadBounds_.IsEmpty() ? DrawnBounds{ 0, 0, 4096, 4096 } : shaderReadBounds_;
+			if (roundShareCopy_ && roundShareVfb_ == framebuffer && !RoundShareOverwritten(shareBounds) && NoteRoundShareDraw(shareBounds) < ColorRoundingShareDraws()) {
 				draw_->BindFramebufferAsTexture(roundShareCopy_, stage, Draw::Aspect::COLOR_BIT, layer);
 				return true;
 			}
@@ -1582,8 +1585,9 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 				draw_->BindFramebufferAsTexture(shareCopy, stage, Draw::Aspect::COLOR_BIT, layer);
 				roundShareCopy_ = shareCopy;
 				roundShareVfb_ = framebuffer;
-				roundShareUses_ = 1;
 				roundShareOverwritten_.Clear();
+				roundShareDrawCount_ = 0;
+				NoteRoundShareDraw(shareBounds);
 				return true;
 			}
 		}

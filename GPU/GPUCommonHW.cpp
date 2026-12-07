@@ -1108,26 +1108,16 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 		}
 		NoteSelfTextureDraw(vfb, drawnBounds);
 	}
-	// Exact 16-bit blending's shared copy: a draw that doesn't go through it changes what it should have, and a draw
-	// going through it where that happened needs a new one.
-	if (vfb && ColorRoundingShareDraws() > 0) {
+	// Exact 16-bit blending's shared copy: a draw that doesn't go through it writes over what it has, so a draw
+	// going through it there needs a new one. Those that may go through it are drawn alone, and the copy checks
+	// for that itself (BindFramebufferAsColorTexture()), knowing whether they blend; after, it's told what didn't.
+	const bool mayShare = vfb && ColorRoundingShareDraws() > 0 && ColorRoundingUsesSharedCopy() && ColorRoundingDrawsAlone();
+	if (vfb && ColorRoundingShareDraws() > 0 && !mayShare && framebufferManager_->HasRoundShareCopy()) {
 		DrawnBounds bounds{};
 		if (!DrawScreenBounds(verts, inds, count, decoder, vertexType, &bounds)) {
 			bounds = ScissorBounds();
 		}
-		const bool shares = gstate.isAlphaBlendEnabled() && !gstate.isModeClear() && !BlendReplacesDst() && ColorRoundingUsesSharedCopy();
-		if (!shares) {
-			if (framebufferManager_->HasRoundShareCopy()) {
-				framebufferManager_->NoteRoundShareOverwrite(bounds);
-			}
-		} else if ((framebufferManager_->HasRoundShareCopy() && framebufferManager_->RoundShareOverwritten(bounds)) ||
-			framebufferManager_->NoteRoundShareDraw(bounds) >= ColorRoundingShareDraws()) {
-			// Written over since the copy, or as many sharing draws stacked here as the setting allows: this one
-			// starts a new copy.
-			drawEngineCommon_->Flush();
-			framebufferManager_->DiscardRoundShareCopy();
-			framebufferManager_->NoteRoundShareDraw(bounds);
-		}
+		framebufferManager_->NoteRoundShareOverwrite(bounds);
 	}
 	if (draw_->GetBugs().Has(Draw::Bugs::EQUAL_DEPTH_TEST_BROKEN)) {
 		UpdateShaderDepthEqual();
@@ -1175,27 +1165,67 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	bool onePassed = false;
 	// Such a draw reads the framebuffer only at its own pixels, so the copy it reads only needs the part it covers:
 	// at high resolutions copying the whole buffer for each particle took most of the time.
+	// The shared copy goes by these bounds too.
 	const bool boundsShaderRead = readsFramebufferPerDraw && vfb && passCulling;
+	DrawnBounds readBounds{};
 	if (boundsShaderRead) {
 		// Nothing else may be flushed with these bounds (there shouldn't be anything waiting).
 		drawEngineCommon_->Flush();
-		DrawnBounds readBounds{};
-		if (DrawScreenBounds(verts, inds, count, decoder, vertexType, &readBounds)) {
-			framebufferManager_->SetShaderReadBounds(readBounds);
+		framebufferManager_->TakeRoundShareUsed();
+		if (!DrawScreenBounds(verts, inds, count, decoder, vertexType, &readBounds)) {
+			readBounds = ScissorBounds();
 		}
+		framebufferManager_->SetShaderReadBounds(readBounds);
 	}
-	if (passCulling && readsFramebufferPerDraw && prim == GE_PRIM_RECTANGLES && count > 2 && !inds) {
-		// Its rectangles can overlap too.
+	const bool rectLayers = passCulling && readsFramebufferPerDraw && prim == GE_PRIM_RECTANGLES && count > 2 && !inds;
+	if (rectLayers) {
+		// Its rectangles can overlap too, each reading what the ones before it left. Each goes in the first layer
+		// after those of the earlier ones it overlaps, and a layer's rectangles, apart from each other, are drawn
+		// together with one copy: the same picture as a rectangle at a time, with as many copies as they stack
+		// (a burst of Resistance: Retribution's fire took hundreds, each a break in the render pass).
 		const int vertexSize = decoder->VertexSize();
-		for (u32 i = 0; i + 1 < count; i += 2) {
-			int rectBytesRead = 0;
-			DrawnBounds rectBounds{};
-			if (boundsShaderRead && DrawScreenBounds((const u8 *)verts + i * vertexSize, nullptr, 2, decoder, vertexType, &rectBounds)) {
-				framebufferManager_->SetShaderReadBounds(rectBounds);
+		const int numRects = count / 2;
+		rectLayer_.resize(numRects);
+		rectBounds_.resize(numRects);
+		bool allKnown = numRects <= 4096;
+		for (int r = 0; r < numRects && allKnown; r++) {
+			allKnown = DrawScreenBounds((const u8 *)verts + r * 2 * vertexSize, nullptr, 2, decoder, vertexType, &rectBounds_[r]);
+		}
+		int numLayers = 0;
+		for (int r = 0; r < numRects; r++) {
+			int layer = allKnown ? 0 : r;
+			for (int q = 0; q < r && allKnown; q++) {
+				if (rectLayer_[q] >= layer && rectBounds_[q].Intersects(rectBounds_[r])) {
+					layer = rectLayer_[q] + 1;
+				}
 			}
-			drawEngineCommon_->SubmitPrim((const u8 *)verts + i * vertexSize, nullptr, prim, 2, decoder, vertTypeID, true, &rectBytesRead, flags);
+			rectLayer_[r] = layer;
+			numLayers = std::max(numLayers, layer + 1);
+		}
+		for (int layer = 0; layer < numLayers; layer++) {
+			DrawnBounds layerBounds{};
+			for (int r = 0; r < numRects; r++) {
+				if (rectLayer_[r] == layer) {
+					layerBounds.Add(rectBounds_[r]);
+				}
+			}
+			if (!allKnown) {
+				layerBounds = ScissorBounds();
+			}
+			if (boundsShaderRead) {
+				framebufferManager_->SetShaderReadBounds(layerBounds);
+			}
+			for (int r = 0; r < numRects; r++) {
+				if (rectLayer_[r] == layer) {
+					int rectBytesRead = 0;
+					drawEngineCommon_->SubmitPrim((const u8 *)verts + r * 2 * vertexSize, nullptr, prim, 2, decoder, vertTypeID, true, &rectBytesRead, flags);
+					bytesRead += rectBytesRead;
+				}
+			}
 			drawEngineCommon_->Flush();
-			bytesRead += rectBytesRead;
+			if (mayShare && !framebufferManager_->TakeRoundShareUsed()) {
+				framebufferManager_->NoteRoundShareOverwrite(layerBounds);
+			}
 		}
 		canExtend = false;
 	} else if (passCulling) {
@@ -1234,6 +1264,9 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 
 	if (readsFramebufferPerDraw) {
 		drawEngineCommon_->Flush();
+		if (mayShare && boundsShaderRead && !rectLayers && !framebufferManager_->TakeRoundShareUsed()) {
+			framebufferManager_->NoteRoundShareOverwrite(readBounds);
+		}
 	}
 	framebufferManager_->ClearShaderReadBounds();
 	if (!useFastRunLoop_ || readsFramebufferPerDraw || tracksSelfTexture || ColorRoundingShareDraws() > 0)
@@ -1529,6 +1562,10 @@ void GPUCommonHW::Execute_Bezier(u32 op, u32 diff) {
 	}
 
 	int bytesRead = 0;
+	if (ColorRoundingShareDraws() > 0 && framebufferManager_->HasRoundShareCopy()) {
+		// Not followed by the shared copy (see Execute_Prim).
+		framebufferManager_->NoteRoundShareOverwrite(ScissorBounds());
+	}
 	drawEngineCommon_->SubmitCurve(control_points, indices, surface, gstate.vertType, &bytesRead, "bezier");
 
 	gstate_c.Dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);
@@ -1615,6 +1652,10 @@ void GPUCommonHW::Execute_Spline(u32 op, u32 diff) {
 	}
 
 	int bytesRead = 0;
+	if (ColorRoundingShareDraws() > 0 && framebufferManager_->HasRoundShareCopy()) {
+		// Not followed by the shared copy (see Execute_Prim).
+		framebufferManager_->NoteRoundShareOverwrite(ScissorBounds());
+	}
 	drawEngineCommon_->SubmitCurve(control_points, indices, surface, gstate.vertType, &bytesRead, "spline");
 
 	gstate_c.Dirty(DIRTY_RASTER_STATE | DIRTY_VERTEXSHADER_STATE | DIRTY_UVSCALEOFFSET);

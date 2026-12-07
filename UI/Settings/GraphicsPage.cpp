@@ -336,10 +336,10 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	page->Setting(&g_Config.bRound16BitColorExact).Visible(!draw->GetDeviceCaps().framebufferFetchSupported).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering && g_Config.iRound16BitColor != 0;
 	}).Hint({I18NCat::GRAPHICS, "Round16BitColorExactHint", "Rounds translucent things like smoke exactly too. Slow at high resolutions on GPUs that can't read the screen while drawing, which is most on PC."});
-	// Needs dual source blending (see ColorRoundingShareDraws()).
-	page->Setting(&g_Config.iRound16BitColorExactShare).Visible(!draw->GetDeviceCaps().framebufferFetchSupported && draw->GetDeviceCaps().dualSourceBlend).EnabledFunc([] {
+	// More than one layer needs dual source blending (see ColorRoundingShareDraws()).
+	page->Setting(&g_Config.iRound16BitColorExactShare).Visible(!draw->GetDeviceCaps().framebufferFetchSupported).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering && g_Config.iRound16BitColor != 0 && g_Config.bRound16BitColorExact;
-	}).Hint({I18NCat::GRAPHICS, "Round16BitColorExactShareHint", "Translucent draws share one copy of the screen, and the GPU's blend applies what each changes. Fewer copies. Exact where they don't overlap; the more layers stack on one copy, the further from exact."});
+	}).Hint({I18NCat::GRAPHICS, "Round16BitColorExactShareHint", "Translucent draws that don't overlap share one copy of the screen: 1 layer is exact. With more, overlapping ones share it too, and the GPU's blend applies what each changes: fewer copies, the more layers the further from exact."});
 	// Only Accurate dithers with the game's pattern.
 	page->Setting(&g_Config.bRound16BitColorPSPDither).EnabledFunc([] {
 		return !g_Config.bSoftwareRendering && g_Config.iRound16BitColor == 1;

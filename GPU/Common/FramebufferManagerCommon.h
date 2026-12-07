@@ -707,6 +707,12 @@ public:
 	void ClearShaderReadBounds() {
 		shaderReadBounds_.Clear();
 	}
+	// Whether a draw went through the shared copy since the last call.
+	bool TakeRoundShareUsed() {
+		const bool used = roundShareUsed_;
+		roundShareUsed_ = false;
+		return used;
+	}
 	void DiscardRoundShareCopy() {
 		roundShareCopy_ = nullptr;
 		roundShareDrawCount_ = 0;
@@ -863,7 +869,7 @@ protected:
 	Draw::Framebuffer *currentFramebufferCopy_ = nullptr;
 	Draw::Framebuffer *roundShareCopy_ = nullptr;
 	const VirtualFramebuffer *roundShareVfb_ = nullptr;
-	int roundShareUses_ = 0;
+	bool roundShareUsed_ = false;
 	DrawnBounds roundShareOverwritten_{};
 	static constexpr int MAX_ROUND_SHARE_DRAWS = 64;
 	DrawnBounds roundShareDraws_[MAX_ROUND_SHARE_DRAWS]{};

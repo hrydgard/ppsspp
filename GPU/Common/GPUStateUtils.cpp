@@ -1051,9 +1051,10 @@ static void ConvertBlendState(GenericBlendState &blendState, FBReadSetting useFB
 		blendState.applyFramebufferRead = true;
 		blendState.simulateLogicOpType = LOGICOPTYPE_NORMAL;
 		// Experimental: Exact 16-bit blending with a copy shared by several draws, where the read is only for the
-		// rounding (ColorRoundingUsesSharedCopy()).
+		// rounding (ColorRoundingUsesSharedCopy()). With one layer, draws sharing it don't overlap, so they blend
+		// as usual.
 		// The stencil's dual source output isn't used when the shader blends (the stencil goes out as alpha).
-		if (ColorRoundingUsesSharedCopy()) {
+		if (ColorRoundingUsesSharedCopy() && ColorRoundingShareDraws() > 1) {
 			blendState.simulateLogicOpType = LOGICOPTYPE_ROUND_DELTA;
 		}
 		break;
