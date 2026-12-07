@@ -21,6 +21,13 @@
 #include <cstring>
 #include <cstdlib>
 
+#ifdef __SWITCH2__
+// Before CommonTypes.h, which defines u64 as _u64 and undefines BIT after
+// it includes switch.h: kaihen.h's inline functions use both.
+#include <switch.h>
+#include <kaihen.h>
+#endif
+
 #include "Common/CommonTypes.h"
 #include "Common/Log.h"
 #include "Common/MemoryUtil.h"
@@ -36,8 +43,6 @@
 #include <algorithm>
 #include <mutex>
 #include <vector>
-#include <switch.h>
-#include <kaihen.h>
 #include "Common/CodeBlock.h"
 #endif
 
