@@ -802,6 +802,14 @@ void CWCheatEngine::ExecuteOp(const CheatOperation &op, const CheatCode &cheat, 
 
 	case CheatOp::Write:
 		if (Memory::IsValidRange(op.addr, op.sz)) {
+			// Cheats are rewritten every refresh. Skip unchanged values so patched code isn't
+			// invalidated and recompiled each time.
+			u32 cur = op.sz == 1 ? Memory::ReadUnchecked_U8(op.addr)
+				: op.sz == 2 ? Memory::ReadUnchecked_U16(op.addr)
+				: Memory::ReadUnchecked_U32(op.addr);
+			u32 mask = op.sz == 1 ? 0xFF : op.sz == 2 ? 0xFFFF : 0xFFFFFFFF;
+			if (cur == (op.val & mask))
+				break;
 			InvalidateICache(op.addr, op.sz);
 			if (op.sz == 1)
 				Memory::WriteUnchecked_U8((u8)op.val, op.addr);
