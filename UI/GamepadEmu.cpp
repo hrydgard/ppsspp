@@ -846,7 +846,7 @@ void InitPadLayout(TouchControlConfig *config, DeviceOrientation orientation, fl
 	const int halfW = xres / 2;
 
 	const bool portrait = orientation == DeviceOrientation::Portrait;
-	const float screenBottom = portrait ? (yres - yres * 0.13f) : yres;
+	const float screenBottom = portrait ? (yres - yres * 0.11f) : yres;
 
 	auto initTouchPos = [=](ConfigTouchPos *touch, float x, float y, float extraScale = 1.0f) {
 		// Before the first layout the screen size can still be zero; placing a
@@ -934,15 +934,15 @@ void InitPadLayout(TouchControlConfig *config, DeviceOrientation orientation, fl
 #endif
 	if (orientation == DeviceOrientation::Portrait) {
 		int start_key_X = halfW;
-		int start_key_Y = screenBottom - bottom_button_Y * scale;
+		int start_key_Y = screenBottom - bottom_button_Y * scale + 30;
 		initTouchPos(&config->touchStartKey, start_key_X, start_key_Y);
 
 		int select_key_X = halfW;
-		int select_key_Y = screenBottom - bottom_button_Y * scale - 50;
+		int select_key_Y = screenBottom - bottom_button_Y * scale - 40;
 		initTouchPos(&config->touchSelectKey, select_key_X, select_key_Y);
 
 		int fast_forward_key_X = halfW;
-		int fast_forward_key_Y = screenBottom - bottom_button_Y * scale - 100;
+		int fast_forward_key_Y = screenBottom - bottom_button_Y * scale - 110;
 		initTouchPos(&config->touchFastForwardKey, fast_forward_key_X, fast_forward_key_Y);
 
 		int home_key_X = halfW;
@@ -971,11 +971,11 @@ void InitPadLayout(TouchControlConfig *config, DeviceOrientation orientation, fl
 	// Put them above the analog stick / above the buttons to the right.
 	// The corners were very hard to reach..
 
-	int l_key_X = 60 * scale;
+	int l_key_X = 70 * scale;
 	int l_key_Y = screenBottom - 380 * scale;
 	initTouchPos(&config->touchLKey, l_key_X, l_key_Y);
 
-	int r_key_X = xres - 60 * scale;
+	int r_key_X = xres - 70 * scale;
 	int r_key_Y = l_key_Y;
 	initTouchPos(&config->touchRKey, r_key_X, r_key_Y);
 
