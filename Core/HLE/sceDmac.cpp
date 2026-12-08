@@ -54,7 +54,8 @@ static int __DmacMemcpy(MIPSState *mips, u32 dst, u32 src, u32 size) {
 	gpu->NotifyVideoCopy(dst, src, size);
 	if (!skip && size != 0) {
 		if (Memory::IsValidRange(dst, size) && Memory::IsValidRange(src, size)) {
-			memcpy(Memory::GetPointerWriteUnchecked(dst), Memory::GetPointerUnchecked(src), size);
+			// Into VRAM's depth mirrors as the CPU writes there (pspautotests video/mpeg/cscmirror).
+			Memory::MemcpyDepthMirrored(dst, Memory::GetPointerUnchecked(src), size);
 		}
 		if (MemBlockInfoDetailed(size)) {
 			NotifyMemInfoCopy(dst, src, size, "DmacMemcpy/");

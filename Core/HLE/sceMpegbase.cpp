@@ -658,10 +658,16 @@ static int MpegBaseCscRange(u32 bufferRGB, u32 bufferRGB2, u32 cscAddr, int buff
 		return MpegBaseCscFields(bufferRGB, bufferRGB2, topFieldOnly, bufferWidth, bpp, luma, cb, cr, width, height,
 			rangeX, rangeY, rangeWidth, rangeHeight);
 	}
-	// Output to the swizzled VRAM mirror (0x04200000) is written swizzled, as our sceMpeg HLE does in
-	// MediaEngine::writeVideoImage, since the texture cache reads a texture there as swizzled.
-	// Swizzling works in tiles 8 rows tall, so the last one is padded out. See issue #23301.
-	const bool swizzle = Memory::IsVRAMAddress(bufferRGB) && (bufferRGB & 0x00200000) != 0;
+	// On a PSP the conversion writes VRAM's 0x04200000 and 0x04600000 mirrors through the depth
+	// layouts, as the CPU does, so the picture reads back intact through the same mirror
+	// (pspautotests video/mpeg/cscmirror). The software renderer models the layouts, so it gets
+	// them written that way. The hardware renderers' texture cache reads a texture in those mirrors as
+	// swizzled instead, so for them it's written swizzled, as our sceMpeg HLE does in
+	// MediaEngine::writeVideoImage. Swizzling works in tiles 8 rows tall, so the last one is padded.
+	// See issue #23301
+	const bool mirrored = Memory::IsDepthTexVRAMAddress(bufferRGB);
+	const bool depthLayout = mirrored && Memory::DepthMirrorsActive();
+	const bool swizzle = mirrored && !depthLayout;
 	const int rowBytes = bufferWidth * bpp;
 	const int destRows = swizzle ? ((rangeHeight + 7) & ~7) : rangeHeight;
 	const u32 destSize = (u32)(destRows * rowBytes);
@@ -679,6 +685,13 @@ static int MpegBaseCscRange(u32 bufferRGB, u32 bufferRGB2, u32 cscAddr, int buff
 		MpegCscRange(g_swizzleScratch.data(), bufferWidth, g_mpegBasePixelMode, luma, cb, cr, width,
 			rangeX, rangeY, rangeWidth, rangeHeight);
 		DoSwizzleTex16((const u32 *)g_swizzleScratch.data(), dest, rowBytes / 16, destRows / 8, rowBytes);
+	} else if (depthLayout) {
+		g_swizzleScratch.resize(destSize);
+		MpegCscRange(g_swizzleScratch.data(), bufferWidth, g_mpegBasePixelMode, luma, cb, cr, width,
+			rangeX, rangeY, rangeWidth, rangeHeight);
+		for (int y = 0; y < rangeHeight; y++) {
+			Memory::MemcpyDepthMirrored(bufferRGB + y * rowBytes, g_swizzleScratch.data() + y * rowBytes, rangeWidth * bpp);
+		}
 	} else {
 		MpegCscRange(dest, bufferWidth, g_mpegBasePixelMode, luma, cb, cr, width,
 			rangeX, rangeY, rangeWidth, rangeHeight);
@@ -687,8 +700,8 @@ static int MpegBaseCscRange(u32 bufferRGB, u32 bufferRGB2, u32 cscAddr, int buff
 	// The CPU just wrote a video frame into what is usually a display buffer. The hardware backends
 	// don't see that on their own, so without telling them the screen keeps showing the last frame
 	// the GE drew (the same notification our sceMpegAvcCsc HLE does). The pixel mode numbering
-	// matches GEBufferFormat, as it does there, and a swizzled frame is not a rectangle of rows.
-	gpu->PerformWriteFormattedFromMemory(bufferRGB, destSize, bufferWidth, (GEBufferFormat)g_mpegBasePixelMode, swizzle ? 0 : rangeWidth);
+	// matches GEBufferFormat, as it does there, and a frame written to a mirror is not a rectangle of rows.
+	gpu->PerformWriteFormattedFromMemory(bufferRGB, destSize, bufferWidth, (GEBufferFormat)g_mpegBasePixelMode, mirrored ? 0 : rangeWidth);
 	// This runs on the DMACPLUS and takes real time. A psmfplayer game blits the current video
 	// frame every render frame while it waits for the next, so an instant return is a tight loop
 	// that never yields and starves the audio thread that paces playback, and the A/V pipeline
