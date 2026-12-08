@@ -300,7 +300,7 @@ void DarwinFileSystemServices::presentDirectoryPanel(
 			[panel setAllowedFileTypes:[NSArray arrayWithObjects:@"wav", @"mp3", nil]];
 			break;
 		case BrowseFileType::SYMBOL_MAP:
-			[panel setAllowedFileTypes:[NSArray arrayWithObject:@"ppsym"]];
+			[panel setAllowedFileTypes:[NSArray arrayWithObject:@"ppmap"]];
 			break;
 		case BrowseFileType::SYMBOL_MAP_NOCASH:
 			[panel setAllowedFileTypes:[NSArray arrayWithObject:@"sym"]];
