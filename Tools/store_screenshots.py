@@ -65,9 +65,9 @@ DEVICES = [
 	('iphone-duo-open', 'ios', 2007, 2853, 450, (0, 246, 0, 102), (114, 0, 114, 0)),
 	('ipad-13', 'ios', 2064, 2752, 400, (0, 0, 0, 40), (76, 0, 76, 40)),
 	# Android TV runs 1080p at xhdpi. ChromeOS gives Android apps a density from its display zoom;
-	# 200 is a 1080p laptop at 125%, an estimate.
+	# 240 is a 1080p laptop at 150%, an estimate.
 	('tv', 'android', 1080, 1920, 320, NO_INSETS, NO_INSETS),
-	('chromebook', 'android', 1080, 1920, 200, NO_INSETS, NO_INSETS),
+	('chromebook', 'android', 1080, 1920, 240, NO_INSETS, NO_INSETS),
 ]
 
 # The UI the app shows (--mobile-ui or --tv-ui). Android apps on a Chromebook get the mobile one.
@@ -127,7 +127,7 @@ def take(args, edition, store, device, orientation, width, height, density, inse
 	]
 	if game:
 		# The delays count from when the savestate has loaded.
-		cmd.append('--load-newest-state')
+		cmd += ['--load-newest-state', '--disable-config-bool=ShowDeveloperMenu']
 		if device in NO_TOUCH_DEVICES:
 			cmd.append('--disable-config-bool=ShowTouchControls')
 		else:
