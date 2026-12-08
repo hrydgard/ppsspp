@@ -254,9 +254,17 @@ int __mac_startCapture(int width, int height) {
 }
 
 int __mac_stopCapture() {
-	RunOnMainQueue(^{
+	// Don't wait for the main thread: on quit it waits for the emu thread, which stops the camera while
+	// shutting down the game. A late frame is fine, pushCameraImage drops it once the buffer is gone.
+	// The main queue runs blocks in order, so a following start still comes after this.
+	dispatch_block_t stop = ^{
 		[[MacCameraHelper sharedInstance] stopCapture];
-	});
+	};
+	if (pthread_main_np()) {
+		stop();
+	} else {
+		dispatch_async(dispatch_get_main_queue(), stop);
+	}
 	INFO_LOG(Log::HLE, "__mac_stopCapture");
 	return 0;
 }
