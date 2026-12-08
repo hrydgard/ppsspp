@@ -43,6 +43,7 @@ import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.TypedValue;
+import android.view.Choreographer;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -88,6 +89,18 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class PpssppActivity extends AppCompatActivity implements SensorEventListener {
+	// Reports each vsync to native code, for frame pacing. Runs while the activity is resumed.
+	private boolean vsyncCallbackActive = false;
+	private final Choreographer.FrameCallback vsyncCallback = new Choreographer.FrameCallback() {
+		@Override
+		public void doFrame(long frameTimeNanos) {
+			if (!vsyncCallbackActive) {
+				return;
+			}
+			NativeApp.vsync(frameTimeNanos);
+			Choreographer.getInstance().postFrameCallback(this);
+		}
+	};
 	private static final String TAG = "PpssppActivity";
 
 	// Allows us to skip a lot of initialization on secondary calls to onCreate.
@@ -1294,6 +1307,10 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			Log.i(TAG, "Calling mCameraHelper.pause");
 			mCameraHelper.pause();
 		}
+		if (vsyncCallbackActive) {
+			vsyncCallbackActive = false;
+			Choreographer.getInstance().removeFrameCallback(vsyncCallback);
+		}
 		Log.i(TAG, "onPause end");
 	}
 
@@ -1313,6 +1330,10 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 
 		if (mCameraHelper != null) {
 			mCameraHelper.resume();
+		}
+		if (!vsyncCallbackActive) {
+			vsyncCallbackActive = true;
+			Choreographer.getInstance().postFrameCallback(vsyncCallback);
 		}
 		Log.i(TAG, "onResume end");
 	}

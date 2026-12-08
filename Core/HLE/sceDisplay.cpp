@@ -1047,7 +1047,9 @@ void hleLagSync(u64 userdata, int cyclesLate) {
 		scale = (float)(1.0 / __DisplayGetHostSpeedRatio());
 	}
 
-	if (scale != lagSyncScale || lagSyncRebase) {
+	// The display's measured refresh period moves a little all the time, which shouldn't restart
+	// the clock every time.
+	if (fabsf(scale - lagSyncScale) > 2e-5f * lagSyncScale || lagSyncRebase) {
 		lagSyncScale = scale;
 		lagSyncRebase = false;
 		ResetLagSyncBase();

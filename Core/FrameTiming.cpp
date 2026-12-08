@@ -95,7 +95,7 @@ constexpr double ALIGN_LIMIT = 0.625;
 double FrameTiming::AlignToHostVblank(double target, double emuVblankPeriod) {
 	double vblank = 0.0;
 	double period = 0.0;
-	if (!hostVblankFunc_ || !hostVblankFunc_(&vblank, &period) || vblank < 0.0 || fabs(period - emuVblankPeriod) > emuVblankPeriod * 0.03) {
+	if (!GetHostVblank(&vblank, &period) || vblank < 0.0 || fabs(period - emuVblankPeriod) > emuVblankPeriod * 0.03) {
 		alignValid_ = false;
 		return target;
 	}
@@ -115,6 +115,59 @@ double FrameTiming::AlignToHostVblank(double target, double emuVblankPeriod) {
 	alignOffset_ = aligned - target;
 	alignValid_ = true;
 	return aligned;
+}
+
+bool FrameTiming::GetHostVblank(double *vblankTime, double *period) {
+	if (hostVblankFunc_) {
+		return hostVblankFunc_(vblankTime, period);
+	}
+	std::lock_guard<std::mutex> guard(vblankLock_);
+	// Stale when the callbacks stopped (the app is in the background).
+	if (measuredPeriod_ <= 0.0 || time_now_d() - lastVblank_ > 0.5) {
+		return false;
+	}
+	*vblankTime = lastVblank_;
+	*period = measuredPeriod_;
+	return true;
+}
+
+void FrameTiming::NotifyHostVblank(double time) {
+	std::lock_guard<std::mutex> guard(vblankLock_);
+	const double delta = time - lastVblank_;
+	// How many vblanks since the last callback (callbacks can be skipped when the thread is busy).
+	const double guessPeriod = measuredPeriod_ > 0.0 ? measuredPeriod_ : delta;
+	const double vblanks = guessPeriod > 0.0 ? std::round(delta / guessPeriod) : 0.0;
+	const bool valid = lastVblank_ != 0.0 && delta > 1.0 / 500.0 && delta < 0.25 && vblanks >= 1.0 &&
+		fabs(delta - vblanks * guessPeriod) < guessPeriod * 0.25;
+	lastVblank_ = time;
+	if (!valid) {
+		// A gap, or the refresh rate changed: start measuring over.
+		measuredPeriod_ = 0.0;
+		vblankCount_ = 0;
+		checkpointTime_[0] = time;
+		checkpointCount_[0] = 0;
+		numCheckpoints_ = 1;
+		nextCheckpoint_ = 1;
+		return;
+	}
+
+	vblankCount_ += (int64_t)vblanks;
+	const int newest = (nextCheckpoint_ + VBLANK_CHECKPOINTS - 1) % VBLANK_CHECKPOINTS;
+	if (vblankCount_ - checkpointCount_[newest] >= VBLANKS_PER_CHECKPOINT) {
+		checkpointTime_[nextCheckpoint_] = time;
+		checkpointCount_[nextCheckpoint_] = vblankCount_;
+		nextCheckpoint_ = (nextCheckpoint_ + 1) % VBLANK_CHECKPOINTS;
+		numCheckpoints_ = std::min(numCheckpoints_ + 1, (int)VBLANK_CHECKPOINTS);
+	}
+
+	const int oldest = numCheckpoints_ < VBLANK_CHECKPOINTS ? 0 : nextCheckpoint_;
+	const int64_t count = vblankCount_ - checkpointCount_[oldest];
+	if (count >= 30) {
+		measuredPeriod_ = (time - checkpointTime_[oldest]) / (double)count;
+	} else if (measuredPeriod_ <= 0.0) {
+		// A first guess, until there's enough to measure across.
+		measuredPeriod_ = delta / vblanks;
+	}
 }
 
 void FrameTiming::ComputePresentMode(Draw::DrawContext *draw, bool fastForward) {

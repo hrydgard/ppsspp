@@ -99,6 +99,7 @@ struct JNIEnv {};
 #include "android/jni/AndroidEGLGraphicsContext.h"
 #include "Common/StringUtils.h"
 #include "Common/TimeUtil.h"
+#include "Core/FrameTiming.h"
 
 #include "Core/CmdLine.h"
 #include "Core/Config.h"
@@ -1504,6 +1505,11 @@ extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_gyroscope(JNIEnv *, jcl
 	if (!renderer_inited)
 		return;
 	NativeGyroscope(x, y, z, (double)timestampNs * 1e-9);
+}
+
+extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_vsync(JNIEnv *, jclass, jlong frameTimeNanos) {
+	// System.nanoTime() is CLOCK_MONOTONIC, the same clock as time_now_raw().
+	g_frameTiming.NotifyHostVblank(from_time_raw((uint64_t)frameTimeNanos));
 }
 
 extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_sendMessageFromJava(JNIEnv *env, jclass, jstring jmessage, jstring jparam) {

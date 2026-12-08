@@ -1,5 +1,7 @@
 #pragma once
 
+#include <mutex>
+
 #include "Common/GPU/thin3d.h"
 
 // See big comment in the CPP file.
@@ -36,10 +38,14 @@ public:
 	void SetHostVblankFunc(HostVblankFunc func) {
 		hostVblankFunc_ = func;
 	}
-	bool GetHostRefreshPeriod(double *period) const {
+	bool GetHostRefreshPeriod(double *period) {
 		double vblankTime;
-		return hostVblankFunc_ && hostVblankFunc_(&vblankTime, period);
+		return GetHostVblank(&vblankTime, period);
 	}
+	// For platforms that get a callback on each vblank (Choreographer, CADisplayLink) instead of
+	// setting a HostVblankFunc: the vblank's time, as time_now_d(). Callable from any thread. The
+	// refresh period is measured from these.
+	void NotifyHostVblank(double time);
 
 private:
 	// For use on the next Present. These two are set by ComputePresentMode.
@@ -49,7 +55,22 @@ private:
 	double waitUntil_;
 	double *curTimePtr_;
 
+	bool GetHostVblank(double *vblankTime, double *period);
+
 	HostVblankFunc hostVblankFunc_ = nullptr;
+
+	// From NotifyHostVblank.
+	std::mutex vblankLock_;
+	double lastVblank_ = 0.0;
+	double measuredPeriod_ = 0.0;
+	// Checkpoints (time, vblank count) over the last minute or so. The period is measured across all of
+	// them, so a callback arriving late or early barely changes it.
+	enum { VBLANK_CHECKPOINTS = 64, VBLANKS_PER_CHECKPOINT = 64 };
+	double checkpointTime_[VBLANK_CHECKPOINTS]{};
+	int64_t checkpointCount_[VBLANK_CHECKPOINTS]{};
+	int numCheckpoints_ = 0;
+	int nextCheckpoint_ = 0;
+	int64_t vblankCount_ = 0;
 	// How far the last aligned target was from the unaligned one.
 	double alignOffset_ = 0.0;
 	bool alignValid_ = false;

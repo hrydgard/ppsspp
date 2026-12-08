@@ -74,6 +74,8 @@ public class NativeApp {
 
 	public static native void accelerometer(float x, float y, float z);
 	public static native void gyroscope(float x, float y, float z, long timestampNs);
+	// Choreographer's frame time, System.nanoTime() based.
+	public static native void vsync(long frameTimeNanos);
 
 	public static native void mouse(float x, float y, int button, int action);
 	public static native void mouseDelta(float x, float y);
