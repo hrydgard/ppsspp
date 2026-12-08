@@ -1140,7 +1140,6 @@ void RadioButton::Draw(UIContext &dc) {
 	const ImageID image(checked ? "I_RADIO_SELECTED" : "I_RADIO_EMPTY");
 	dc.Draw()->DrawImage(image, bounds.x + paddingW_ + radioRadius_, bounds.centerY(), 1.0f, style.fgColor, ALIGN_CENTER);
 
-
 	if (!text_.empty()) {
 		const float textX = bounds.x + paddingW_ * 2.0f + radioRadius_ * 2.0f;
 		const Bounds textBounds(textX, bounds.y, bounds.x2() - paddingW_ - textX, bounds.h);

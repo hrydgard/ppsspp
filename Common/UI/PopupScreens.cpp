@@ -26,9 +26,9 @@ static void TextToImage(std::string_view buttonText, ImageID *image) {
 		*image = ImageID("I_CHEVRON_LEFT");
 	} else if (buttonText == di->T("Add")) {
 		*image = ImageID("I_PLUS");
-	} else if (buttonText == di->T("OK")) {
+	} else if (buttonText == di->T("OK") || buttonText == di->T("Yes")) {
 		*image = ImageID("I_CHECKMARK");
-	} else if (buttonText == di->T("Cancel")) {
+	} else if (buttonText == di->T("Cancel") || buttonText == di->T("No")) {
 		*image = ImageID("I_CANCEL");
 	} else if (buttonText == di->T("Exit")) {
 		*image = ImageID("I_EXIT");
