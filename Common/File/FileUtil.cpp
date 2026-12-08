@@ -1231,7 +1231,17 @@ bool OpenFileInEditor(const Path &fileName) {
 #else
 	iniFile = "xdg-open ";
 #endif
-	iniFile.append(fileName.ToString());
+	// Single-quoted for the shell, so spaces and the like in the path survive. A ' ends the quote,
+	// adds an escaped ' and starts a new one.
+	iniFile += '\'';
+	for (char c : fileName.ToString()) {
+		if (c == '\'') {
+			iniFile += "'\\''";
+		} else {
+			iniFile += c;
+		}
+	}
+	iniFile += '\'';
 	NOTICE_LOG(Log::Boot, "Launching %s", iniFile.c_str());
 	int retval = system(iniFile.c_str());
 	if (retval != 0) {
