@@ -383,12 +383,15 @@ jobs:
 
     - name: Install Linux dependencies
       if: runner.os == 'Linux' && matrix.extra != 'android' && !matrix.triple
+      # A stalled mirror otherwise holds the job until the 6 hour job timeout.
+      timeout-minutes: 12
       run: |
         sudo apt-get update -y -qq
-        sudo apt-get install libsdl3-dev libgl1-mesa-dev libglu1-mesa-dev libsdl3-ttf-dev libfontconfig1-dev libfribidi-dev libcurl4-openssl-dev
+        sudo apt-get install -y libsdl3-dev libgl1-mesa-dev libglu1-mesa-dev libsdl3-ttf-dev libfontconfig1-dev libfribidi-dev libcurl4-openssl-dev
 
     - name: Install cross-compilation dependencies
       if: matrix.triple
+      timeout-minutes: 12
       run: |
         sudo apt-get update -y -qq
         sudo apt-get install -y gcc-14-${{ matrix.triple }} g++-14-${{ matrix.triple }} binutils-${{ matrix.triple }} libgl-dev libglu1-mesa-dev qemu-user
