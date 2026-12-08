@@ -708,9 +708,10 @@ static inline Vec4<int> LaneColor(const int *colors, int stride, int i) {
 
 // colors a channel at a time, as SpanFunc takes them.
 static inline void ApplyTexturing(const RasterizerState &state, int *colors, int colorStride, const Vec4<int> &mask, const Vec4<float> &s, const Vec4<float> &t, const Vec4<float> &q, float ds, float dt, bool sameQ, float autoGrad = -1.0f) {
-	int level;
-	int levelFrac;
-	bool bilinear;
+	// Initialized only for GCC's sake: when no branch below sets them, perPixel is true and each pixel does.
+	int level = 0;
+	int levelFrac = 0;
+	bool bilinear = false;
 	bool perPixel = state.TexLevelMode() == GE_TEXLEVEL_MODE_SLOPE || (state.TexLevelMode() == GE_TEXLEVEL_MODE_AUTO && autoGrad >= 0.0f);
 	if (state.maxTexLevel == 0 && state.minFilt == state.magFilt) {
 		// Nothing depends on the level of detail: level 0, and either filter is the same.
