@@ -247,6 +247,7 @@ void DisplayLayoutScreen::CreateViews() {
 		ScrollView *leftScrollView = new ScrollView(ORIENT_VERTICAL, new AnchorLayoutParams(420.0f, FILL_PARENT, 0.f, 0.f, NONE, 0.f));
 		leftColumn = new ChoiceGroupList();
 		leftColumn->SetSpacing(12.0f);
+		leftColumn->SetRoundCorners();
 		leftScrollView->Add(leftColumn);
 		leftScrollView->SetClickableBackground(true);
 		root_->Add(leftScrollView);
@@ -254,6 +255,7 @@ void DisplayLayoutScreen::CreateViews() {
 
 	ScrollView *rightScrollView = new ScrollView(ORIENT_VERTICAL, new AnchorLayoutParams(300.0f, FILL_PARENT, NONE, 0.f, 0.f, 0.f));
 	ChoiceGroupList *rightColumn = new ChoiceGroupList();
+	rightColumn->SetRoundCorners();
 	rightScrollView->Add(rightColumn);
 	rightScrollView->SetClickableBackground(true);
 	rightScrollView->SetRoundCorners();
@@ -266,6 +268,8 @@ void DisplayLayoutScreen::CreateViews() {
 	if (portrait) {
 		bottomControls = new LinearLayout(ORIENT_HORIZONTAL);
 		rightColumn->Add(bottomControls);
+
+		// Combine the two columns - by setting them equal, views for both will be added to the same one.
 		leftColumn = rightColumn;
 	} else {
 		bottomControls = new LinearLayout(ORIENT_HORIZONTAL, new AnchorLayoutParams(NONE, NONE, NONE, 10.0f));
@@ -336,8 +340,8 @@ void DisplayLayoutScreen::CreateViews() {
 			return (!g_Config.bSkipBufferEffects || g_Config.bSoftwareRendering) && config.iInternalScreenRotation != 1;
 		});
 
-		Choice *center = rightColumn->Add(new ChoiceGroup())->Add(new Choice(di->T("Reset")));
-		center->OnClick.Add([this, &config, portrait, di](UI::EventParams &) {
+		Choice *reset = rightColumn->Add(new ChoiceGroup())->Add(new Choice(di->T("Reset")));
+		reset->OnClick.Add([this, &config, portrait, di](UI::EventParams &) {
 			ConfirmAction(screenManager(), di->T("Reset"), [this, &config, portrait] {
 				// Hm, not really ideal to have to use strings here.
 				// The overlay is a choice of its own, not part of the size/position, so keep it.
@@ -358,10 +362,6 @@ void DisplayLayoutScreen::CreateViews() {
 		mode_->SetEnabled(screenManager()->FindOutput(OutputRole::Game) == nullptr);
 		mode_->SetRoundCorners();
 		bottomControls->Add(mode_);
-	}
-
-	if (portrait) {
-		leftColumn->Add(new Spacer(24.0f));
 	}
 
 	if (!IsVREnabled()) {
@@ -430,8 +430,6 @@ void DisplayLayoutScreen::CreateViews() {
 	auto enableStereo = [=]() -> bool {
 		return g_Config.bStereoRendering && multiViewSupported;
 	};
-
-	leftColumn->SetRoundCorners();
 
 	leftColumn->Add(new ItemHeader(gr->T("Postprocessing shaders")));
 
