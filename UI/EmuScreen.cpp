@@ -416,9 +416,13 @@ void EmuScreen::bootComplete() {
 	System_Notify(SystemNotification::DISASSEMBLY);
 
 	NOTICE_LOG(Log::Boot, "Booted %s...", PSP_CoreParameter().fileToStart.c_str());
+	bool stateLoadStarted = false;
 	if (!Achievements::HardcoreModeActive() && !bootIsReset_) {
 		// Don't auto-load savestates in hardcore mode.
-		AutoLoadSaveState();
+		stateLoadStarted = AutoLoadSaveState();
+	}
+	if (!stateLoadStarted) {
+		SetAutomationReady();
 	}
 
 #ifndef MOBILE_DEVICE
@@ -1622,6 +1626,13 @@ void EmuScreen::update() {
 		pauseTrigger_ = true;
 	}
 
+	// --pause-screen-after
+	if (g_emuScreenAutomation.pauseScreenAfter >= 0.0 && g_emuScreenAutomation.readyTime != 0.0 && g_emuScreenAutomation.screenshotClockStart == 0.0 &&
+		time_now_d() - g_emuScreenAutomation.readyTime >= g_emuScreenAutomation.pauseScreenAfter && screenManager()->topScreen() == this) {
+		g_emuScreenAutomation.screenshotClockStart = time_now_d();
+		pauseTrigger_ = true;
+	}
+
 	if (pauseTrigger_) {
 		pauseTrigger_ = false;
 		screenManager()->push(new GamePauseScreen(gamePath_, bootPending_));
@@ -2203,19 +2214,34 @@ void EmuScreen::renderUI() {
 	ctx->Flush();
 }
 
-void EmuScreen::AutoLoadSaveState() {
-	if (autoLoadFailed_) {
+void EmuScreen::SetAutomationReady() {
+	if (g_emuScreenAutomation.readyTime != 0.0) {
 		return;
+	}
+	g_emuScreenAutomation.readyTime = time_now_d();
+	if (g_emuScreenAutomation.pauseScreenAfter < 0.0) {
+		g_emuScreenAutomation.screenshotClockStart = g_emuScreenAutomation.readyTime;
+	}
+}
+
+bool EmuScreen::AutoLoadSaveState() {
+	if (autoLoadFailed_) {
+		return false;
 	}
 
 	int autoSlot = -1;
 
 	std::string gamePrefix = SaveState::GetGamePrefix(g_paramSFO);
 
+	int autoLoadMode = g_Config.iAutoLoadSaveState;
+	if (g_emuScreenAutomation.loadNewestState) {
+		autoLoadMode = (int)AutoLoadSaveState::NEWEST;
+	}
+
 	//check if save state has save, if so, load
-	switch (g_Config.iAutoLoadSaveState) {
+	switch (autoLoadMode) {
 	case (int)AutoLoadSaveState::OFF: // "AutoLoad Off"
-		return;
+		return false;
 	case (int)AutoLoadSaveState::OLDEST: // "Oldest Save"
 		autoSlot = SaveState::GetOldestSlot(gamePrefix);
 		break;
@@ -2227,24 +2253,40 @@ void EmuScreen::AutoLoadSaveState() {
 		break;
 	}
 
-	if (g_Config.iAutoLoadSaveState && autoSlot != -1) {
+	if (autoLoadMode && autoSlot != -1) {
 		SaveState::LoadSlot(gamePrefix, autoSlot, [this, autoSlot](SaveState::Status status, std::string_view message, std::string_view metadata) {
-			ShowMessageAfterSaveStateAction(status, message, metadata);
-			auto sy = GetI18NCategory(I18NCat::SYSTEM);
+			SetAutomationReady();
 			if (status == SaveState::Status::FAILURE) {
 				autoLoadFailed_ = true;
-			} else {
+			}
+			if (g_emuScreenAutomation.loadNewestState) {
+				// Taking screenshots: keep the messages out of them.
+				if (status == SaveState::Status::FAILURE) {
+					ERROR_LOG(Log::SaveState, "--load-newest-state: Failed to load slot %d: %.*s", autoSlot, STR_VIEW(message));
+				}
+				return;
+			}
+			ShowMessageAfterSaveStateAction(status, message, metadata);
+			if (status != SaveState::Status::FAILURE) {
+				auto sy = GetI18NCategory(I18NCat::SYSTEM);
 				std::string msg = std::string(sy->T("Auto load savestate")) + ": " + StringFromFormat("%d", autoSlot);
 				g_OSD.Show(OSDType::MESSAGE_SUCCESS, msg, 2.0f, "autoload");
 			}
 		});
 		g_Config.iCurrentStateSlot = autoSlot;
+		return true;
 	}
+	if (g_emuScreenAutomation.loadNewestState) {
+		WARN_LOG(Log::SaveState, "--load-newest-state: This game has no savestates");
+	}
+	return false;
 }
 
 void EmuScreen::resized() {
 	RecreateViews();
 }
+
+EmuScreenAutomation g_emuScreenAutomation;
 
 bool MustRunBehind() {
 	return IsNetworkConnected();

@@ -1996,6 +1996,22 @@ bool Config::ShouldSaveSetting(const void *ptr) const {
 	return std::find(settingsNotToSave_.begin(), settingsNotToSave_.end(), ptr) == settingsNotToSave_.end();
 }
 
+bool Config::ForceBoolSetting(std::string_view iniKey, bool value) {
+	bool found = false;
+	for (const auto &[ptr, ref] : getPtrLUT()) {
+		if (ref.setting->GetType() != ConfigSetting::Type::TYPE_BOOL || !equals(ref.setting->IniKey(), iniKey)) {
+			continue;
+		}
+		bool *setting = (bool *)ptr;
+		*setting = value;
+		DoNotSaveSetting(setting);
+		// PostLoadCleanup() puts it back after a game-specific config is loaded or unloaded.
+		forcedBools_.emplace_back(setting, value);
+		found = true;
+	}
+	return found;
+}
+
 // If we're in game specific mode, we need to:
 // * Save the game-specific settings to the game-specific ini file.
 // * Then, save the NON-game-specific settings ONLY to the regular ini file!
@@ -2131,6 +2147,10 @@ bool Config::Save(const char *saveReason) {
 
 // A lot more cleanup tasks should be moved into here, and some of these are severely outdated.
 void Config::PostLoadCleanup() {
+	for (const auto &[setting, value] : forcedBools_) {
+		*setting = value;
+	}
+
 	// JIT_IR is the same core as JIT now that every native JIT is IR-based, and the settings no
 	// longer offer it.
 	if (iCpuCore == (int)CPUCore::JIT_IR) {

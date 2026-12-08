@@ -8,6 +8,15 @@ density of the device, showing the phone and tablet UI:
 
 The screenshots go in OUT/EDITION/STORE/DEVICE-ORIENTATION-SCREEN.png.
 
+With --game, it takes screenshots of a game instead (add --start-screen to take UI screens too):
+the game is booted, its newest savestate loaded, and the screenshot taken with the touch controls
+showing ('ingame'), and over the pause screen ('pause'):
+
+    python Tools/store_screenshots.py --memstick D:/DemoMemstick --game D:/DemoMemstick/PSP/GAME/Demo.iso --out screenshots
+
+Those go in OUT/EDITION/STORE/DEVICE-ORIENTATION-GAME-ingame.png and -pause.png, where GAME is the
+game file's name without its extension.
+
 The memstick directory is the one holding PSP/GAME and PSP/SYSTEM, so its ppsspp.ini decides the
 settings and the recent games shown. Window size and scale from this script are not saved to it.
 
@@ -67,6 +76,9 @@ MAIN_SCREEN = 'main'
 
 EDITIONS = ('normal', 'gold')
 
+# Screenshots of a game: in the game, and over its pause screen.
+GAME_SCREENS = ('ingame', 'pause')
+
 
 def default_exe():
 	arch = 'ARM64' if platform.machine().upper() in ('ARM64', 'AARCH64') else '64'
@@ -81,12 +93,17 @@ def png_size(path):
 	return struct.unpack('>II', header[16:24])
 
 
-def take(args, edition, store, device, orientation, width, height, density, insets, screen):
+def take(args, edition, store, device, orientation, width, height, density, insets, screen, game=None):
 	out_dir = os.path.join(os.path.abspath(args.out), edition, store)
 	os.makedirs(out_dir, exist_ok=True)
-	out_path = os.path.join(out_dir, '%s-%s-%s.png' % (device, orientation, screen))
+	if game:
+		game_name = os.path.splitext(os.path.basename(game))[0]
+		out_path = os.path.join(out_dir, '%s-%s-%s-%s.png' % (device, orientation, game_name, screen))
+	else:
+		out_path = os.path.join(out_dir, '%s-%s-%s.png' % (device, orientation, screen))
 	if os.path.exists(out_path):
 		os.remove(out_path)
+	delay = args.delay
 
 	cmd = [
 		args.exe,
@@ -97,8 +114,18 @@ def take(args, edition, store, device, orientation, width, height, density, inse
 		'--yres=%d' % height,
 		'--dpi=%s' % (density / 240.0),
 		'--screenshot-save=%s' % out_path,
-		'--screenshot-delay=%s' % args.delay,
 	]
+	if game:
+		# The delays count from when the savestate has loaded.
+		cmd += ['--load-newest-state', '--enable-config-bool=ShowTouchControls']
+		if screen == 'pause':
+			cmd.append('--pause-screen-after=%s' % args.game_delay)
+			delay += args.game_delay
+		else:
+			cmd.append('--screenshot-delay=%s' % args.game_delay)
+			delay = args.game_delay
+	if not game or screen == 'pause':
+		cmd.append('--screenshot-delay=%s' % args.delay)
 	if insets != NO_INSETS and not args.no_insets:
 		cmd.append('--safe-insets=%d,%d,%d,%d' % insets)
 	if store == 'ios':
@@ -108,7 +135,9 @@ def take(args, edition, store, device, orientation, width, height, density, inse
 		cmd.append('--memstick=%s' % os.path.abspath(args.memstick))
 	if args.version:
 		cmd.append('--version-override=%s' % args.version)
-	if screen != MAIN_SCREEN:
+	if game:
+		cmd.append(os.path.abspath(game))
+	elif screen != MAIN_SCREEN:
 		cmd.append('--start-screen=%s' % screen)
 
 	try:
@@ -116,7 +145,7 @@ def take(args, edition, store, device, orientation, width, height, density, inse
 		env.pop('PPSSPP_BUILD', None)
 		if edition == 'gold':
 			env['PPSSPP_BUILD'] = 'GOLD'
-		subprocess.run(cmd, env=env, timeout=args.delay + args.timeout)
+		subprocess.run(cmd, env=env, timeout=delay + args.timeout)
 	except subprocess.TimeoutExpired:
 		# subprocess.run has killed it.
 		return 'timed out'
@@ -144,9 +173,15 @@ def main():
 	parser.add_argument('--start-screen', action='append',
 		help='screens to take, named as the app\'s --start-screen takes them (like gamesettings), and main for the main screen; '
 		'repeat it or separate them with commas (default: main)')
+	parser.add_argument('--game', action='append',
+		help='take screenshots of this game (ISO, PBP or anything else PPSSPP boots), from its newest savestate; may be repeated')
+	parser.add_argument('--game-screen', choices=GAME_SCREENS, action='append',
+		help='only this game screenshot: ingame, or pause for the pause screen (default: both)')
+	parser.add_argument('--game-delay', type=float, default=1.0,
+		help='seconds to run the game after its savestate has loaded, before the screenshot or the pause screen (default: %(default)s)')
 	parser.add_argument('--density', type=float, help='use this density (Android terms, higher makes the UI larger) instead of each device\'s own, to try one out')
 	parser.add_argument('--no-insets', action='store_true', help='don\'t apply the devices\' safe insets')
-	parser.add_argument('--delay', type=float, default=0.5, help='seconds to let the UI load before the screenshot (default: %(default)s)')
+	parser.add_argument('--delay', type=float, default=0.5, help='seconds to let the UI load before the screenshot, or the pause screen open (default: %(default)s)')
 	parser.add_argument('--timeout', type=float, default=60.0, help='seconds to wait for the app beyond the delay (default: %(default)s)')
 	parser.add_argument('--list', action='store_true', help='list the devices and exit')
 	args = parser.parse_args()
@@ -167,14 +202,23 @@ def main():
 		parser.error('%s does not exist, build it or pass --exe' % args.exe)
 	if args.memstick and not os.path.isdir(args.memstick):
 		parser.error('%s is not a directory' % args.memstick)
+	for game in args.game or []:
+		if not os.path.exists(game):
+			parser.error('%s does not exist' % game)
 
 	editions = EDITIONS if args.edition == 'both' else (args.edition,)
+	# (screen, game) pairs, game None for the UI screens.
 	screens = []
-	for value in args.start_screen or [MAIN_SCREEN]:
+	ui_screens = args.start_screen or ([] if args.game else [MAIN_SCREEN])
+	for value in ui_screens:
 		for screen in value.split(','):
 			screen = screen.strip()
-			if screen and screen not in screens:
-				screens.append(screen)
+			if screen and (screen, None) not in screens:
+				screens.append((screen, None))
+	for game in args.game or []:
+		for screen in args.game_screen or GAME_SCREENS:
+			if (screen, game) not in screens:
+				screens.append((screen, game))
 
 	failures = []
 	# One at a time: each run is a full instance of the app on the same memory stick.
@@ -191,10 +235,11 @@ def main():
 					continue
 				w, h = (width, height) if orientation == 'portrait' else (height, width)
 				insets = portrait_insets if orientation == 'portrait' else landscape_insets
-				for screen in screens:
-					error = take(args, edition, store, name, orientation, w, h, args.density or density, insets, screen)
+				for screen, game in screens:
+					error = take(args, edition, store, name, orientation, w, h, args.density or density, insets, screen, game)
 					if error:
-						failures.append('%s %s %s %s: %s' % (edition, name, orientation, screen, error))
+						what = '%s %s' % (os.path.basename(game), screen) if game else screen
+						failures.append('%s %s %s %s: %s' % (edition, name, orientation, what, error))
 						print('FAILED %s' % failures[-1], file=sys.stderr)
 
 	if failures:

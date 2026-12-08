@@ -103,7 +103,9 @@ private:
 	bool hasVisibleUI();
 	void renderUI();
 
-	void AutoLoadSaveState();
+	// Returns true if a savestate load was started.
+	bool AutoLoadSaveState();
+	void SetAutomationReady();
 	bool checkPowerDown();
 	void leaveGame();
 
@@ -194,6 +196,18 @@ private:
 	// The PSP's game start intro, while a game boots (see GameBootAnimation).
 	std::unique_ptr<GameBootAnimation> gameBoot_;
 };
+
+// For taking screenshots of a game from the command line. NativeInit() fills in the options.
+struct EmuScreenAutomation {
+	bool loadNewestState = false;
+	// Seconds after the game is ready to open the pause screen. Negative: don't.
+	double pauseScreenAfter = -1.0;
+	// When the game became ready (its savestate loaded or failed to, or there was none).
+	double readyTime = 0.0;
+	// When a screenshot can be counted from: readyTime, or when the pause screen opened. 0 until then.
+	double screenshotClockStart = 0.0;
+};
+extern EmuScreenAutomation g_emuScreenAutomation;
 
 bool MustRunBehind();
 bool ShouldRunBehind();
