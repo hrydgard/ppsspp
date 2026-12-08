@@ -16,6 +16,7 @@
 // Then just place it next to PPSSPP and enable RAIntegration in PPSSPP achivement settings, then restart it.
 
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <set>
 #include <string>
@@ -174,6 +175,17 @@ double g_lastLoginAttemptTime;
 
 // rc_client implementation
 static rc_client_t *g_rcClient;
+
+// See GameDataGeneration(). Atomic since the load callbacks can run on an HTTP thread.
+static std::atomic<int> g_gameDataGeneration{0};
+
+static void GameDataChanged() {
+	g_gameDataGeneration++;
+}
+
+int GameDataGeneration() {
+	return g_gameDataGeneration;
+}
 
 // rc_client keeps raw pointers to itself in the callback data of some requests (award achievement,
 // submit leaderboard entry, ping), so it can't be destroyed while those are in flight. Shutdown()
@@ -881,6 +893,8 @@ bool LoginAsync(const char *username, const char *password) {
 
 void Logout() {
 	rc_client_logout(g_rcClient);
+	// Logging out unloads the game.
+	GameDataChanged();
 	// An aborted login or game load doesn't always call back, so clear the flags here.
 	g_isLoggingIn = false;
 	g_isIdentifying = false;
@@ -926,6 +940,7 @@ bool Shutdown(bool waitForRequests) {
 			break;
 		}
 		g_rcClient = nullptr;
+		GameDataChanged();
 		INFO_LOG(Log::Achievements, "Achievements shut down.");
 	}
 	if (!waitForRequests) {
@@ -1150,6 +1165,8 @@ void identify_and_load_callback(int result, const char *error_message, rc_client
 	auto ac = GetI18NCategory(I18NCat::ACHIEVEMENTS);
 
 	NOTICE_LOG(Log::Achievements, "Load callback: %d (%s)", result, error_message ? error_message : "");
+	// So lists opened while the game was loading pick up its data.
+	GameDataChanged();
 
 	switch (result) {
 	case RC_OK:
@@ -1278,6 +1295,7 @@ void SetGame(const Path &path, IdentifiedFileType fileType, FileLoader *fileLoad
 void UnloadGame() {
 	if (g_rcClient) {
 		rc_client_unload_game(g_rcClient);
+		GameDataChanged();
 		g_gamePath.clear();
 		s_game_hash.clear();
 		s_lastRichPresence.clear();
@@ -1291,6 +1309,8 @@ void change_media_callback(int result, const char *error_message, rc_client_t *c
 	auto ac = GetI18NCategory(I18NCat::ACHIEVEMENTS);
 	NOTICE_LOG(Log::Achievements, "Change media callback: %d (%s)", result, error_message ? error_message : "");
 	g_isIdentifying = false;
+	// A disc of another game replaces the game data.
+	GameDataChanged();
 
 	switch (result) {
 	case RC_OK:
