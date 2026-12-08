@@ -104,6 +104,10 @@ void SetGame(const Path &path, IdentifiedFileType fileType, FileLoader *fileLoad
 void ChangeUMD(const Path &path, FileLoader *fileLoader);  // for in-game UMD change
 void UnloadGame();  // Call when leaving a game.
 
+// Goes up whenever rc_client's game data (achievements, leaderboards) is freed or replaced. UI that keeps
+// pointers into that data must drop them when this changes.
+int GameDataGeneration();
+
 Statistics GetStatistics();
 
 std::string GetGameAchievementSummary(uint32_t subsetId);
