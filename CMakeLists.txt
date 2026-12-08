@@ -204,6 +204,10 @@ option(USE_SYSTEM_LIBCHDR "Dynamically link against system libchdr" ${USE_SYSTEM
 option(USE_SYSTEM_LIBZIP "Dynamically link against system libzip" ${USE_SYSTEM_LIBZIP})
 
 option(USE_SYSTEM_LIBPNG "Dynamically link against system libpng" ON)
+if(MACOSX AND NOT IOS)
+	# The app runs on Macs without Homebrew.
+	set(USE_SYSTEM_LIBPNG OFF)
+endif()
 option(USE_SYSTEM_RAPIDJSON "Build using system rapidjson" ${USE_SYSTEM_RAPIDJSON})
 option(USE_SYSTEM_ZSTD "Dynamically link against system zstd" ${USE_SYSTEM_ZSTD})
 option(USE_SYSTEM_MINIUPNPC "Dynamically link against system miniUPnPc" ${USE_SYSTEM_MINIUPNPC})
@@ -373,7 +377,14 @@ set(SDL_LIB_TARGET "")
 set(SDL_TTF_LIB_TARGET "")
 set(FONTCONFIG_LIB_TARGET "")
 
-if(NOT LIBRETRO AND NOT IOS AND NOT HEADLESS_CROSS AND NOT ANDROID)
+if(MACOSX AND NOT IOS AND NOT LIBRETRO)
+	# The official SDL3.framework (arm64 + x86_64, macOS 11+) from the SDL/macOS submodule, which the
+	# app bundle carries in Contents/Frameworks. Forced, so a cache from an earlier configure can't keep
+	# pointing at a Homebrew SDL3 that users don't have.
+	set(SDL3_DIR "${CMAKE_SOURCE_DIR}/SDL/macOS/SDL3.framework/Resources/CMake" CACHE PATH "SDL3 CMake config" FORCE)
+	find_package(SDL3 CONFIG REQUIRED)
+	set(SDL_LIB_TARGET SDL3::SDL3)
+elseif(NOT LIBRETRO AND NOT IOS AND NOT HEADLESS_CROSS AND NOT ANDROID)
 	find_package(SDL3 QUIET)
 	if(NOT SDL3_FOUND)
 		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND (EXISTS "/usr/bin/apt" OR EXISTS "/usr/bin/apt-get" OR EXISTS "/etc/debian_version"))
@@ -385,8 +396,9 @@ if(NOT LIBRETRO AND NOT IOS AND NOT HEADLESS_CROSS AND NOT ANDROID)
 	set(SDL_LIB_TARGET SDL3::SDL3)
 endif()
 
-# The Switch has no SDL3_ttf, and the UI falls back to the font atlas without it.
-if(SDL_LIB_TARGET AND NOT USE_LIBNX)
+# The Switch has no SDL3_ttf, and the UI falls back to the font atlas without it. The Mac draws text with
+# Cocoa (TextDrawerCocoa) and doesn't need it.
+if(SDL_LIB_TARGET AND NOT USE_LIBNX AND NOT MACOSX)
 	find_package(SDL3_ttf QUIET)
 	if(NOT SDL3_ttf_FOUND)
 		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND (EXISTS "/usr/bin/apt" OR EXISTS "/usr/bin/apt-get" OR EXISTS "/etc/debian_version"))
@@ -1771,6 +1783,16 @@ if(MACOSX AND NOT IOS)
 			MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/macOS/Info.plist"
 		)
 	endif()
+	# Copy SDL3.framework into the bundle, and look for it only there, not in the source tree.
+	set_target_properties(${TargetBin} PROPERTIES
+		BUILD_WITH_INSTALL_RPATH ON
+		INSTALL_RPATH "@executable_path/../Frameworks"
+	)
+	add_custom_command(TARGET ${TargetBin} POST_BUILD
+		COMMAND rm -rf "$<TARGET_BUNDLE_CONTENT_DIR:${TargetBin}>/Frameworks/SDL3.framework"
+		COMMAND ditto "${CMAKE_SOURCE_DIR}/SDL/macOS/SDL3.framework" "$<TARGET_BUNDLE_CONTENT_DIR:${TargetBin}>/Frameworks/SDL3.framework"
+		COMMAND /bin/bash "${CMAKE_SOURCE_DIR}/macOS/set-bundle-version.sh" "$<TARGET_BUNDLE_DIR:${TargetBin}>" "${CMAKE_BINARY_DIR}/git-version.cpp"
+	)
 endif()
 
 if(UNIX AND NOT ANDROID AND NOT APPLE)

@@ -387,10 +387,6 @@ jobs:
         sudo apt-get update -y -qq
         sudo apt-get install libsdl3-dev libgl1-mesa-dev libglu1-mesa-dev libsdl3-ttf-dev libfontconfig1-dev libfribidi-dev libcurl4-openssl-dev
 
-    - name: Install macOS SDL3 dependencies
-      if: runner.os == 'macOS' && matrix.id == 'macos'
-      run: brew install sdl3 sdl3_ttf
-
     - name: Install cross-compilation dependencies
       if: matrix.triple
       run: |

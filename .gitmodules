@@ -63,3 +63,6 @@
 [submodule "ext/oboe"]
 	path = ext/oboe
 	url = https://github.com/google/oboe.git
+[submodule "SDL/macOS"]
+	path = SDL/macOS
+	url = https://github.com/hrydgard/ppsspp-mac-sdl
