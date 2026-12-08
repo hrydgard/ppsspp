@@ -20,4 +20,9 @@ void OSXOpenURL(const char *url);
 
 #ifdef __cplusplus
 }
+
+#include <string>
+
+// The system's locale, like "sv_SE".
+std::string OSXLocaleIdentifier();
 #endif

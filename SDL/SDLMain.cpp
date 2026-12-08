@@ -1155,6 +1155,13 @@ std::string System_GetProperty(SystemProperty prop) {
 		return "SDL:";
 #endif
 	case SYSPROP_LANGREGION: {
+#if PPSSPP_PLATFORM(MAC)
+		// An app started from Finder has no LANG for setlocale() to read, so ask the system, like iOS does.
+		std::string identifier = OSXLocaleIdentifier();
+		if (!identifier.empty()) {
+			return identifier;
+		}
+#endif
 		// Get user-preferred locale from OS
 		setlocale(LC_ALL, "");
 		std::string locale(setlocale(LC_ALL, NULL));

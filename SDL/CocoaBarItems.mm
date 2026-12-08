@@ -34,6 +34,16 @@
 #include "Core/ConfigValues.h"
 #include "Core/Util/RecentFiles.h"
 
+std::string OSXLocaleIdentifier() {
+    NSString *identifier = [[NSLocale currentLocale] objectForKey:NSLocaleIdentifier];
+    if (!identifier) {
+        return "";
+    }
+    // Drop keywords, like the "@rg=sezzzz" of a region setting that differs from the language's.
+    std::string result = identifier.UTF8String;
+    return result.substr(0, result.find('@'));
+}
+
 #ifdef __cplusplus
 extern "C" {
 #endif
