@@ -95,7 +95,7 @@ constexpr double ALIGN_LIMIT = 0.625;
 double FrameTiming::AlignToHostVblank(double target, double emuVblankPeriod) {
 	double vblank = 0.0;
 	double period = 0.0;
-	if (!hostVblankFunc_ || !hostVblankFunc_(&vblank, &period) || fabs(period - emuVblankPeriod) > emuVblankPeriod * 0.03) {
+	if (!hostVblankFunc_ || !hostVblankFunc_(&vblank, &period) || vblank < 0.0 || fabs(period - emuVblankPeriod) > emuVblankPeriod * 0.03) {
 		alignValid_ = false;
 		return target;
 	}

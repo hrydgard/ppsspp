@@ -402,22 +402,35 @@ static double WindowMonitorRefreshRateHz() {
 	return 0.0;
 }
 
-// For FrameTiming::AlignToHostVblank. DWM's timing info is for the primary monitor, so this only
-// answers while the main window is on it.
+// WindowMonitorRefreshRateHz, checked again every couple of seconds, as the window can move to
+// another monitor.
+static double CachedWindowMonitorRefreshRateHz() {
+	static double rate = 0.0;
+	static double lastCheck = -100.0;
+	const double now = time_now_d();
+	if (lastCheck < now - 2.0) {
+		lastCheck = now;
+		rate = WindowMonitorRefreshRateHz();
+	}
+	return rate;
+}
+
+// For FrameTiming. DWM's timing info is for the primary monitor, so on another monitor this only
+// gives the refresh period.
 static bool HostVblankTiming(double *vblankTime, double *period) {
 	HWND hwnd = MainWindow::GetHWND();
 	if (!hwnd) {
 		return false;
 	}
 	const POINT origin{ 0, 0 };
-	if (MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY)) {
-		return false;
-	}
-
 	DWM_TIMING_INFO info{};
 	info.cbSize = sizeof(info);
-	if (FAILED(DwmGetCompositionTimingInfo(nullptr, &info)) || info.qpcRefreshPeriod == 0 || info.qpcVBlank == 0) {
-		return false;
+	if (MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY) ||
+		FAILED(DwmGetCompositionTimingInfo(nullptr, &info)) || info.qpcRefreshPeriod == 0 || info.qpcVBlank == 0) {
+		const double hz = CachedWindowMonitorRefreshRateHz();
+		*vblankTime = -1.0;
+		*period = hz > 0.0 ? 1.0 / hz : 0.0;
+		return hz > 20.0 && hz < 500.0;
 	}
 
 	LARGE_INTEGER frequency;
@@ -431,7 +444,7 @@ static bool HostVblankTiming(double *vblankTime, double *period) {
 	return *period > 1.0 / 500.0 && *period < 1.0 / 20.0;
 }
 #else
-static double WindowMonitorRefreshRateHz() {
+static double CachedWindowMonitorRefreshRateHz() {
 	return 0.0;
 }
 #endif
@@ -446,7 +459,7 @@ static float ScreenRefreshRateHz() {
 		lpDevMode.dmSize = sizeof(DEVMODE);
 		lpDevMode.dmDriverExtra = 0;
 
-		const double exactRate = WindowMonitorRefreshRateHz();
+		const double exactRate = CachedWindowMonitorRefreshRateHz();
 		if (exactRate > 0.0) {
 			// Below 60 is reported as 60, as before: emulation runs at 59.94 regardless, and the
 			// audio resampler would otherwise retarget for a 59.94Hz display.

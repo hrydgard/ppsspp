@@ -71,6 +71,9 @@ enum class LagSyncMode {
 	BURSTING,
 };
 LagSyncMode __DisplayGetLagSyncMode();
+// How much faster than the PSP emulation runs at normal speed (see "Run at the display's 60 Hz").
+// 1.0 normally. Safe to call from the audio thread.
+double __DisplayGetHostSpeedRatio();
 // How far emulation recently fell behind the wall clock while pacing, in seconds (a decaying peak).
 double __DisplayGetLagSyncBehindPeak();
 // Starts lag sync's clock over at its next sync. For when host time has passed without emulation

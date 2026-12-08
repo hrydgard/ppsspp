@@ -29,11 +29,16 @@ public:
 		alignValid_ = false;
 	}
 
-	// Gives the time (as time_now_d()) of a recent host vblank, and the refresh period. Platforms
-	// that can provide that set this.
+	// Gives the host display's refresh period, and the time (as time_now_d()) of a recent vblank, or
+	// a negative time if that isn't known. Returns false if the period isn't known either. Platforms
+	// that can provide these set this.
 	typedef bool (*HostVblankFunc)(double *vblankTime, double *period);
 	void SetHostVblankFunc(HostVblankFunc func) {
 		hostVblankFunc_ = func;
+	}
+	bool GetHostRefreshPeriod(double *period) const {
+		double vblankTime;
+		return hostVblankFunc_ && hostVblankFunc_(&vblankTime, period);
 	}
 
 private:

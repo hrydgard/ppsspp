@@ -163,7 +163,11 @@ static bool flippedThisFrame;
 static int framerate;
 
 // 1.001f to compensate for the classic 59.94 NTSC framerate that the PSP seems to have.
+// Host time, so with "Run at the display's 60 Hz" it's the display's refresh period instead.
 static double timePerVblank;
+// How much faster than the PSP emulation runs at normal speed: above 1 with "Run at the display's
+// 60 Hz". Read by the audio mixers, on the audio thread.
+static std::atomic<double> hostSpeedRatio{ 1.0 };
 
 // Don't include this in the state, time increases regardless of state.
 static double curFrameTime;
@@ -1039,6 +1043,8 @@ void hleLagSync(u64 userdata, int cyclesLate) {
 	if (fpsLimit != 0 && fpsLimit != framerate) {
 		// 0 is handled in FrameTimingThrottled().
 		scale = (float)framerate / fpsLimit;
+	} else {
+		scale = (float)(1.0 / __DisplayGetHostSpeedRatio());
 	}
 
 	if (scale != lagSyncScale || lagSyncRebase) {
@@ -1513,12 +1519,40 @@ void Register_sceDisplay_driver() {
 	RegisterHLEModule("sceDisplay_driver", ARRAY_SIZE(sceDisplay), sceDisplay);
 }
 
+// For "Run at the display's 60 Hz": the host display's refresh period, when it's close to 60Hz.
+// 0 when the setting doesn't apply. It's off while online, where other players run at 59.94.
+static double DisplaySyncedVblankPeriod() {
+	if (!g_Config.bSyncToDisplayRefresh || !g_Config.bVSync || framerate != 60 || IsNetworkConnected()) {
+		return 0.0;
+	}
+	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR) {
+		return 0.0;
+	}
+	double period = 0.0;
+	if (!g_frameTiming.GetHostRefreshPeriod(&period)) {
+		const float hz = System_GetPropertyFloat(SYSPROP_DISPLAY_REFRESH_RATE);
+		period = hz > 0.0f ? 1.0 / hz : 0.0;
+	}
+	// 59.4 to 60.6 Hz.
+	if (period * 60.0 < 0.99 || period * 60.0 > 1.01) {
+		return 0.0;
+	}
+	return period;
+}
+
 static void __DisplaySetFramerate(void) {
 	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR)
 		framerate = g_Config.bForce72Hz ? 72 : 60;
 	else
 		framerate = g_Config.iDisplayRefreshRate;
 
-	timePerVblank = 1.001 / (double)framerate;
 	frameMs = 1001.0 / (double)framerate;
+	const double pspVblank = 1.001 / (double)framerate;
+	const double displayVblank = DisplaySyncedVblankPeriod();
+	timePerVblank = displayVblank > 0.0 ? displayVblank : pspVblank;
+	hostSpeedRatio.store(pspVblank / timePerVblank, std::memory_order_relaxed);
+}
+
+double __DisplayGetHostSpeedRatio() {
+	return hostSpeedRatio.load(std::memory_order_relaxed);
 }
