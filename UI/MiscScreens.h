@@ -59,6 +59,8 @@ public:
 	const char *tag() const override { return "Prompt"; }
 
 private:
+	bool ReserveHiddenNavBar() const override { return true; }
+
 	std::string message_;
 	std::string yesButtonText_;
 	std::string noButtonText_;

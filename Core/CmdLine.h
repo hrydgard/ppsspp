@@ -297,7 +297,14 @@ struct CommandLineOptions {
 	// Windows: "LEFT,TOP,RIGHT,BOTTOM" in pixels, the display's safe insets (notch, home indicator).
 	std::optional<std::string> safeInsets;
 	// Application: seconds to wait before taking the --screenshot-save screenshot and exiting.
+	// When a game is booted, counted from when it's ready (see loadNewestState and pauseScreenAfter).
 	std::optional<double> screenshotDelay;
+	// Application: load the game's newest savestate once it has booted.
+	std::optional<bool> loadNewestState;
+	// Application: open the pause screen this many seconds after the game is ready.
+	std::optional<double> pauseScreenAfter;
+	// Bool settings to turn on for this run, by ini name (--enable-config-bool, may be repeated).
+	std::vector<std::string> enabledConfigBools;
 };
 
 // Splits a command line string into arguments. Handles double quotes and backslash escapes.

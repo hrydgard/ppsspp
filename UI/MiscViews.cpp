@@ -75,8 +75,9 @@ TopBar::TopBar(const UIContext &ctx, TopBarFlags flags, std::string_view title, 
 		if (flags & TopBarFlags::DropShadowTitle) {
 			titleView->SetShadow(true);
 		}
-		// If using HCENTER, to balance the centering, add a spacer on the right.
-		// Add(new Spacer(50.0f));
+	} else if (flags & TopBarFlags::ContextMenuButton) {
+		// Need a spacer to correctly position the context menu button.
+		Add(new Spacer(0.0f, new LinearLayoutParams(1.0f)));
 	}
 
 	if (flags & TopBarFlags::ContextMenuButton) {
