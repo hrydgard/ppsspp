@@ -336,9 +336,10 @@ static float ScreenDPI() {
 	return 96.0f;  // TODO UWP
 }
 #else
-// --dpi and --mobile-ui.
+// --dpi, --mobile-ui and --tv-ui.
 static float g_forcedDPIScale = 0.0f;
 static bool g_mobileUI = false;
+static bool g_tvUI = false;
 // --safe-insets, in pixels: left, top, right, bottom.
 static float g_safeInsets[4];
 
@@ -390,6 +391,9 @@ int64_t System_GetPropertyInt(SystemProperty prop) {
 	case SYSPROP_AUDIO_FRAMES_PER_BUFFER:
 		return g_audioBackend ? g_audioBackend->PeriodFrames() : -1;
 	case SYSPROP_DEVICE_TYPE:
+		if (g_tvUI) {
+			return DEVICE_TYPE_TV;
+		}
 		return g_mobileUI ? DEVICE_TYPE_MOBILE : DEVICE_TYPE_DESKTOP;
 	case SYSPROP_DISPLAY_COUNT:
 		return GetSystemMetrics(SM_CMONITORS);
@@ -1242,6 +1246,7 @@ int WINAPI WinMain(HINSTANCE _hInstance, HINSTANCE hPrevInstance, LPSTR szCmdLin
 	}
 
 	g_mobileUI = cmdLineOptions.mobileUI.value_or(false);
+	g_tvUI = cmdLineOptions.tvUI.value_or(false);
 	g_forcedDPIScale = (float)cmdLineOptions.dpi.value_or(0.0);
 	if (cmdLineOptions.safeInsets.has_value()) {
 		if (sscanf(cmdLineOptions.safeInsets.value().c_str(), "%f,%f,%f,%f", &g_safeInsets[0], &g_safeInsets[1], &g_safeInsets[2], &g_safeInsets[3]) != 4) {

@@ -292,6 +292,8 @@ struct CommandLineOptions {
 	std::optional<std::string> versionOverride;
 	// Windows: report a mobile device type, to get the phone and tablet UI.
 	std::optional<bool> mobileUI;
+	// Windows: report a TV device type, to get the TV UI.
+	std::optional<bool> tvUI;
 	// No Exit button on the main screen, like the iOS App Store build.
 	std::optional<bool> hideExitButton;
 	// Windows: "LEFT,TOP,RIGHT,BOTTOM" in pixels, the display's safe insets (notch, home indicator).
@@ -305,6 +307,8 @@ struct CommandLineOptions {
 	std::optional<double> pauseScreenAfter;
 	// Bool settings to turn on for this run, by ini name (--enable-config-bool, may be repeated).
 	std::vector<std::string> enabledConfigBools;
+	// And to turn off (--disable-config-bool).
+	std::vector<std::string> disabledConfigBools;
 };
 
 // Splits a command line string into arguments. Handles double quotes and backslash escapes.
