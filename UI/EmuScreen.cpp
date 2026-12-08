@@ -348,6 +348,7 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 	coreParam.vshmainArgs = vshmainArgs_;
 	coreParam.mountRoot = g_Config.mountRoot;
 	coreParam.startBreak = !g_Config.bAutoRun;
+	coreParam.updateRecent = !g_emuScreenAutomation.noRecent;
 	coreParam.headLess = false;
 
 	if (g_Config.iInternalResolution == 0) {

@@ -303,6 +303,8 @@ struct CommandLineOptions {
 	std::optional<double> screenshotDelay;
 	// Application: load the game's newest savestate once it has booted.
 	std::optional<bool> loadNewestState;
+	// Application: don't add the booted game to the recent list.
+	std::optional<bool> noRecent;
 	// Application: open the pause screen this many seconds after the game is ready.
 	std::optional<double> pauseScreenAfter;
 	// Bool settings to turn on for this run, by ini name (--enable-config-bool, may be repeated).

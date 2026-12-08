@@ -329,6 +329,7 @@ static const CommandLineParam g_autoParams[] = {
 	{POFF(screenshotFilenameSave), CmdParamType::String, "screenshot-save", '\0', "Save a PNG screenshot of the window's contents to FILE after --screenshot-delay, then exit", CmdLineMode::Application},
 	{POFF(screenshotDelay), CmdParamType::Double, "screenshot-delay", '\0', "Seconds to wait before the --screenshot-save screenshot (default 0.5). With a game, counted from when it's ready: its savestate loaded, or the pause screen opened", CmdLineMode::Application},
 	{POFF(loadNewestState), CmdParamType::Bool, "load-newest-state", '\0', "Load the game's newest savestate once it has booted", CmdLineMode::Application},
+	{POFF(noRecent), CmdParamType::Bool, "no-recent", '\0', "Don't add the booted game to the recent list", CmdLineMode::Application},
 	{POFF(pauseScreenAfter), CmdParamType::Double, "pause-screen-after", '\0', "Open the pause screen this many seconds after the game is ready (its savestate loaded)", CmdLineMode::Application},
 	// TODO: At some point we should maybe simply expose all config settings to be set directly from the command line automatically?
 };

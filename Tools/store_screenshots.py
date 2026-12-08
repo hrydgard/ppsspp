@@ -127,7 +127,7 @@ def take(args, edition, store, device, orientation, width, height, density, inse
 	]
 	if game:
 		# The delays count from when the savestate has loaded.
-		cmd += ['--load-newest-state', '--disable-config-bool=ShowDeveloperMenu']
+		cmd += ['--load-newest-state', '--no-recent', '--disable-config-bool=ShowDeveloperMenu']
 		if device in NO_TOUCH_DEVICES:
 			cmd.append('--disable-config-bool=ShowTouchControls')
 		else:
