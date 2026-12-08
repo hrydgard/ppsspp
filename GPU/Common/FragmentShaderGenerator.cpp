@@ -329,11 +329,9 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 			WRITE(p, "  vec3 v_color1: COLOR1;\n");
 		}
 		WRITE(p, "  %s v_fogdepth: TEXCOORD1;\n", screenLinear ? "vec2" : "float");
-		if (needFragCoord) {
-			if (compat.shaderLanguage == HLSL_D3D11) {
-				WRITE(p, "  vec4 pixelPos : SV_POSITION;\n");
-			}
-		}
+		// D3D11 links the stages by order: this matches the vertex shader's gl_Position, which comes right before the
+		// ones after it here. Always there, so what comes after it is always in the same place.
+		WRITE(p, "  vec4 pixelPos : SV_POSITION;\n");
 		if (fsMinmaxDiscard || fsDepthClamp) {
 			WRITE(p, "  vec2 v_zw : TEXCOORD2;\n");
 		}

@@ -296,11 +296,12 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		}
 
 		WRITE(p, "  %s v_fogdepth : TEXCOORD1;\n", fogType);
+		// D3D11 links the stages by order, so the fragment shader (which always has it here) can leave out only the
+		// ones after it.
+		WRITE(p, "  vec4 gl_Position   : SV_Position;\n");
 		if (fsMinmaxDiscard || fsDepthClamp) {
 			WRITE(p, "  highp vec2 v_zw : TEXCOORD2;\n");
 		}
-		// gl_Position must be last for D3D11.
-		WRITE(p, "  vec4 gl_Position   : SV_Position;\n");
 		if (clipMinMax && clipNearPlane) {
 			WRITE(p, "  float3 gl_ClipDistance : SV_ClipDistance;\n");
 		} else if (clipMinMax) {
