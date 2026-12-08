@@ -41,6 +41,7 @@
 #include "GPU/GPUCommon.h"
 #include "GPU/GPUState.h"
 #include "GPU/ge_constants.h"
+#include "GPU/Common/TextureDecoder.h"
 #include "Common/Math/CrossSIMD.h"
 
 // Set by sceMpegBaseCscInit / sceMpegBaseCscSetPixelMode, and used when the caller passes 0.
@@ -51,11 +52,15 @@ static int g_mpegBasePixelMode = GE_CMODE_32BIT_ABGR8888;
 // these every frame, and they are a couple of hundred kilobytes, so allocating them per call was
 // pure overhead. Nothing here needs saving - it is rebuilt from the ME's buffers on every call.
 static std::vector<u8> g_untileScratch;
+// Where a frame bound for the swizzled VRAM mirror is converted before it's swizzled into place.
+static std::vector<u8> g_swizzleScratch;
 
 void __MpegBaseInit() {
 	// None of this survives a boot on hardware.
 	g_untileScratch.clear();
 	g_untileScratch.shrink_to_fit();
+	g_swizzleScratch.clear();
+	g_swizzleScratch.shrink_to_fit();
 	g_mpegBaseBufferWidth = 512;
 	g_mpegBasePixelMode = GE_CMODE_32BIT_ABGR8888;
 }
@@ -653,7 +658,13 @@ static int MpegBaseCscRange(u32 bufferRGB, u32 bufferRGB2, u32 cscAddr, int buff
 		return MpegBaseCscFields(bufferRGB, bufferRGB2, topFieldOnly, bufferWidth, bpp, luma, cb, cr, width, height,
 			rangeX, rangeY, rangeWidth, rangeHeight);
 	}
-	const u32 destSize = (u32)(rangeHeight * bufferWidth * bpp);
+	// Output to the swizzled VRAM mirror (0x04200000) is written swizzled, as our sceMpeg HLE does in
+	// MediaEngine::writeVideoImage, since the texture cache reads a texture there as swizzled.
+	// Swizzling works in tiles 8 rows tall, so the last one is padded out. See issue #23301.
+	const bool swizzle = Memory::IsVRAMAddress(bufferRGB) && (bufferRGB & 0x00200000) != 0;
+	const int rowBytes = bufferWidth * bpp;
+	const int destRows = swizzle ? ((rangeHeight + 7) & ~7) : rangeHeight;
+	const u32 destSize = (u32)(destRows * rowBytes);
 	if (!Memory::IsValidRange(bufferRGB, destSize)) {
 		return hleLogError(Log::Mpeg, -1, "output buffer not writable");
 	}
@@ -662,14 +673,22 @@ static int MpegBaseCscRange(u32 bufferRGB, u32 bufferRGB2, u32 cscAddr, int buff
 		return hleLogError(Log::Mpeg, -1, "output buffer not writable");
 	}
 
-	MpegCscRange(dest, bufferWidth, g_mpegBasePixelMode, luma, cb, cr, width,
-		rangeX, rangeY, rangeWidth, rangeHeight);
+	if (swizzle) {
+		// Zeroed, since the padding past the range and the rest of the last tile get copied too.
+		g_swizzleScratch.assign(destSize, 0);
+		MpegCscRange(g_swizzleScratch.data(), bufferWidth, g_mpegBasePixelMode, luma, cb, cr, width,
+			rangeX, rangeY, rangeWidth, rangeHeight);
+		DoSwizzleTex16((const u32 *)g_swizzleScratch.data(), dest, rowBytes / 16, destRows / 8, rowBytes);
+	} else {
+		MpegCscRange(dest, bufferWidth, g_mpegBasePixelMode, luma, cb, cr, width,
+			rangeX, rangeY, rangeWidth, rangeHeight);
+	}
 	NotifyMemInfo(MemBlockFlags::WRITE, bufferRGB, destSize, "MpegBaseCsc");
 	// The CPU just wrote a video frame into what is usually a display buffer. The hardware backends
 	// don't see that on their own, so without telling them the screen keeps showing the last frame
 	// the GE drew (the same notification our sceMpegAvcCsc HLE does). The pixel mode numbering
-	// matches GEBufferFormat, as it does there.
-	gpu->PerformWriteFormattedFromMemory(bufferRGB, destSize, bufferWidth, (GEBufferFormat)g_mpegBasePixelMode, rangeWidth);
+	// matches GEBufferFormat, as it does there, and a swizzled frame is not a rectangle of rows.
+	gpu->PerformWriteFormattedFromMemory(bufferRGB, destSize, bufferWidth, (GEBufferFormat)g_mpegBasePixelMode, swizzle ? 0 : rangeWidth);
 	// This runs on the DMACPLUS and takes real time. A psmfplayer game blits the current video
 	// frame every render frame while it waits for the next, so an instant return is a tight loop
 	// that never yields and starves the audio thread that paces playback, and the A/V pipeline
