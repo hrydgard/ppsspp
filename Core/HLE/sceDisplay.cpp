@@ -597,6 +597,7 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 		return;
 
 	if (lastFrameTime == 0.0 || wasPaused) {
+		g_frameTiming.ResetVblankAlignment();
 		nextFrameTime = time_now_d() + scaledTimestep;
 	} else {
 		// Advance lastFrameTime by a constant amount each frame,
@@ -631,19 +632,30 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 
 	// Lag sync paces emulation already. A wait here too would be out of phase with it, and it would race
 	// to catch up afterwards.
-	if (curFrameTime < nextFrameTime && throttle && !lagSyncScheduled) {
+	// With vsync, wake at a fixed phase of the host's vblanks (see AlignToHostVblank). Only at the
+	// normal speed, where the emulated vblank rate is close to the host's.
+	double waitTarget = nextFrameTime;
+	const int fpsLimit = FrameTimingLimit();
+	if (throttle && !lagSyncScheduled && fpsLimit == framerate && g_frameTiming.PresentMode() != Draw::PresentMode::IMMEDIATE) {
+		waitTarget = g_frameTiming.AlignToHostVblank(nextFrameTime, timePerVblank);
+	} else {
+		g_frameTiming.ResetVblankAlignment();
+	}
+
+	if (curFrameTime < waitTarget && throttle && !lagSyncScheduled) {
 		// If time gap is huge just jump (somebody fast-forwarded)
 		if (nextFrameTime - curFrameTime > 2*scaledTimestep) {
 			nextFrameTime = curFrameTime;
+			g_frameTiming.ResetVblankAlignment();
 		} else {
-			lagSyncWindowIdle += nextFrameTime - curFrameTime;
+			lagSyncWindowIdle += waitTarget - curFrameTime;
 			// Wait until we've caught up.
 			// If we're ending the frame here, we'll defer the sleep until after the command buffers
 			// have been handed off to the render thread, for some more overlap.
 			if (endOfFrame) {
-				g_frameTiming.DeferWaitUntil(nextFrameTime, &curFrameTime);
+				g_frameTiming.DeferWaitUntil(waitTarget, &curFrameTime);
 			} else {
-				WaitUntil(curFrameTime, nextFrameTime, "display-wait");
+				WaitUntil(curFrameTime, waitTarget, "display-wait");
 				curFrameTime = time_now_d();  // I guess we could also just set it to nextFrameTime...
 			}
 		}
@@ -678,17 +690,9 @@ static void DoFrameIdleTiming() {
 	// Give a little extra wiggle room in case the next vblank does more work.
 	const double goal = lastFrameTime + (numVBlanksSinceFlip - 1) * scaledVblank - 0.001;
 	if (numVBlanksSinceFlip >= 2 && before < goal) {
-		double cur_time;
-		while ((cur_time = time_now_d()) < goal) {
-#ifdef _WIN32
-			sleep_ms(1, "frame-idle");
-#else
-			const double left = goal - cur_time;
-			if (left > 0.0f && left < 1.0f) {  // Sanity check
-				sleep_us((int)(left * 1000000), "frame-idle");
-			}
-#endif
-		}
+		// Precise, like the frame wait. sleep_ms(1) in a loop could oversleep by a millisecond or more
+		// on Windows.
+		WaitUntil(before, goal, "frame-idle");
 		lagSyncWindowIdle += time_now_d() - before;
 
 		if ((DebugOverlay)g_Config.iDebugOverlay == DebugOverlay::FRAME_GRAPH || g_coreCollectDebugStats) {
