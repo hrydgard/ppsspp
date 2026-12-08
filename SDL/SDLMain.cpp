@@ -632,6 +632,8 @@ static void InitSDLAudioDevice(const std::string &name = "") {
 	fmt.format = SDL_AUDIO_S16;
 	fmt.channels = 2;
 	g_audioFramesPerBuffer = std::max(g_Config.iSDLAudioBufferSize, 128);
+	// SDL3 takes the buffer size as a hint, which it may round or ignore on some platforms.
+	SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(g_audioFramesPerBuffer).c_str());
 
 	std::string startDevice = name;
 	if (startDevice.empty()) {
