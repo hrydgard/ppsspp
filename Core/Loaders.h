@@ -20,6 +20,7 @@
 #include <string>
 #include <memory>
 #include <vector>
+#include <vector>
 
 #include "Common/CommonTypes.h"
 #include "Common/File/Path.h"
@@ -59,6 +60,10 @@ enum class IdentifiedFileType {
 	PPSSPP_SAVESTATE,
 
 	PPSSPP_GE_DUMP,
+
+	// A ZArchive (.zar), see Core/FileLoaders/ZArchiveFileLoader.h. ResolveFileLoaderTarget resolves
+	// it to the game inside, so this is only seen when that fails, or when just identifying.
+	ZARCHIVE,
 
 	UNKNOWN,
 };
@@ -140,6 +145,9 @@ public:
 	size_t ReadAt(s64 absolutePos, size_t bytes, void *data, Flags flags = Flags::NONE) override {
 		return backend_->ReadAt(absolutePos, bytes, data, flags);
 	}
+	FileLoader *Backend() const {
+		return backend_;
+	}
 	FileLoader *Steal() {
 		FileLoader *backend = backend_;
 		backend_ = nullptr;
@@ -167,6 +175,12 @@ bool UmdReplace(const Path &filepath, FileLoader **fileLoader, std::string &erro
 // Mounts a disc image at umd0:, umd1:, umd: and disc0:, whether or not one was there.
 bool UmdMount(const Path &filepath, FileLoader **fileLoader, std::string &error);
 
+// For a game started from a ZArchive (.zar): the archive paths of its discs, and the index of the one
+// in the drive (-1 if none of them). Returns false if the running game isn't from an archive.
+bool GetRunningArchiveDiscs(std::vector<std::string> *discs, int *currentDisc);
+// Like UmdReplace, but switches to another disc from the same ZArchive.
+bool UmdReplaceArchiveDisc(int discIndex, FileLoader **fileLoader, std::string &error);
+
 class IFileSystem;
 class BlockDevice;
 // What a disc holds, as PSP_UMD_TYPE_* bits (game, video, audio), or 0 if it's none of those.
@@ -179,6 +193,15 @@ u32 DetectUmdDiscType(FileLoader *fileLoader);
 bool UmdHasBootableGame(FileLoader *fileLoader);
 // The same for an image that's already open.
 bool UmdHasBootableGame(std::shared_ptr<BlockDevice> bd);
+
+// The DISC_ID from the PARAM.SFO of a PBP or a disc image, or empty.
+std::string GetPBPGameID(FileLoader *loader);
+std::string GetISOGameID(FileLoader *loader);
+
+class ZArchive;
+struct ZArchiveContents;
+// The disc IDs of an archive's discs, from their PARAM.SFO, in disc order. Empty where unreadable.
+std::vector<std::string> GetZArchiveDiscIDs(const std::shared_ptr<ZArchive> &archive, const ZArchiveContents &contents);
 
 enum class ArchiveType {
 	ZIP,
