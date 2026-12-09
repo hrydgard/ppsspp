@@ -3082,6 +3082,8 @@ static bool RebootFromVSHInto(const std::string &filename) {
 			WARN_LOG(Log::sceModule, "No %s for %s, starting it in place", hostPath.c_str(), filename.c_str());
 			return false;
 		}
+		// Boot the game's folder, like the game browser does, so Recents gets the folder.
+		hostPath = hostPath.NavigateUp();
 	}
 	if (hostPath.empty()) {
 		return false;
