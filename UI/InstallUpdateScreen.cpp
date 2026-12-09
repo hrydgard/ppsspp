@@ -34,11 +34,10 @@
 #include "UI/BackgroundAudio.h"
 #include "UI/InstallUpdateScreen.h"
 #include "UI/MiscViews.h"
-#include "UI/EmuScreen.h"
 
-InstallUpdateScreen::InstallUpdateScreen(const Path &path, std::string_view title, bool allowRun, u64 archiveSize)
+InstallUpdateScreen::InstallUpdateScreen(const Path &path, std::string_view title, u64 archiveSize)
 	: UITwoPaneBaseDialogScreen(Path(), TwoPaneFlags::SettingsToTheRight | TwoPaneFlags::ContentsCanScroll),
-	path_(path), title_(title), allowRun_(allowRun) {
+	path_(path), title_(title) {
 	destination_ = GetSysDirectory(DIRECTORY_NAND);
 
 	fileSize_ = archiveSize;
@@ -120,21 +119,12 @@ void InstallUpdateScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopu
 	using namespace UI;
 
 	auto iz = GetI18NCategory(I18NCat::INSTALLZIP);
-	auto dev = GetI18NCategory(I18NCat::DEVELOPER);
 
 	LinearLayout *container = parent->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 0.0f, UI::Gravity::G_HCENTER, Margins(10))));
 	installChoice_ = container->Add(new Choice(iz->T("Install"), ImageID("I_FOLDER_UPLOAD")));
 	installChoice_->OnClick.Add([this](UI::EventParams &e) {
 		StartInstall();
 	});
-
-	if (allowRun_) {
-		// Not actually likely to work in any meaningful way, so we show a warning icon.
-		Choice *runChoice = container->Add(new Choice(dev->T("Run"), ImageID("I_WARNING")));
-		runChoice->OnClick.Add([this](UI::EventParams &e) {
-			screenManager()->switchScreen(new EmuScreen(path_));
-		});
-	}
 
 	progressBar_ = container->Add(new ProgressBar());
 	progressBar_->SetVisibility(V_GONE);

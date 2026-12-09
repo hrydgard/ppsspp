@@ -40,12 +40,10 @@
 class InstallUpdateScreen : public UITwoPaneBaseDialogScreen {
 public:
 	// title is the updater's SFO title, which already carries the version ("PSP Update ver 6.61").
-	// allowRun offers to boot the updater instead of unpacking it - which makes sense when the
-	// user picked the updater to launch it, but not when they came here to install a firmware.
 	// archiveSize is how big the firmware itself is; pass it for a disc, where the size of the
 	// file we were handed is the game's and says nothing about what's being installed. Zero means
 	// "the file is the updater", which is the PBP case.
-	InstallUpdateScreen(const Path &path, std::string_view title, bool allowRun, u64 archiveSize = 0);
+	InstallUpdateScreen(const Path &path, std::string_view title, u64 archiveSize = 0);
 
 	void CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) override;
 	void CreateContentViews(UI::ViewGroup *parent) override;
@@ -77,7 +75,6 @@ private:
 	std::string title_;
 	u64 fileSize_ = 0;
 	bool overwrites_ = false;
-	bool allowRun_ = false;
 	// What's in the NAND right now, for overwrite warnings.
 	InstalledFirmwareInfo installed_;
 
