@@ -71,6 +71,9 @@ static void CopySummaryToClipboard(Draw::DrawContext *draw) {
 	w.C("Driver: ").W(draw->GetInfoString(Draw::InfoField::DRIVER)).endl();
 	w.C("Depth buffer format: ").W(DataFormatToString(draw->GetDeviceCaps().preferredDepthBufferFormat)).endl();
 	w.C("Refresh rate: ").W(ApplySafeSubstitutions(si->T("%1 Hz"), StringFromFormat("%0.2f", System_GetPropertyFloat(SYSPROP_DISPLAY_REFRESH_RATE)))).endl();
+	for (const std::string &display : System_GetPropertyStringVec(SYSPROP_DISPLAY_LIST)) {
+		w.C("Display ").W(display).endl();
+	}
 
 	System_CopyStringToClipboard(summary);
 	delete[] summary;
@@ -297,6 +300,15 @@ void SystemInfoScreen::CreateDeviceInfoTab(UI::LinearLayout *deviceSpecs) {
 		presentModes.pop_back();
 	}
 	displayInfo->Add(new InfoItem(si->T("Present modes"), presentModes));
+
+	// Each line is "#id "name" details", shown as the label and the value.
+	for (const std::string &display : System_GetPropertyStringVec(SYSPROP_DISPLAY_LIST)) {
+		size_t split = display.find('"', display.find('"') + 1);
+		if (split == std::string::npos) {
+			split = display.size() - 1;
+		}
+		displayInfo->Add(new InfoItem(display.substr(0, split + 1), display.substr(split + 1)));
+	}
 
 	ChoiceGroup *versionInfo = groups->Add(new ChoiceGroup(si->T("Version Information")));
 	std::string apiVersion;

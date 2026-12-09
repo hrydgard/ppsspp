@@ -192,6 +192,7 @@ enum SystemProperty {
 	SYSPROP_DISPLAY_LOGICAL_DPI,
 	SYSPROP_DISPLAY_DPI,
 	SYSPROP_DISPLAY_COUNT,
+	SYSPROP_DISPLAY_LIST,  // String vec: one line per display, with details (Android). For System Information.
 
 	// Float only:
 	SYSPROP_DISPLAY_SAFE_INSET_LEFT,

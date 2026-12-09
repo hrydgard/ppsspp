@@ -137,6 +137,7 @@ static std::string boardName;
 // The name the user gave the device (like "Galaxy S26"). Set from the UI thread.
 static std::mutex g_deviceNameLock;
 static std::string g_deviceName;
+static std::vector<std::string> g_displayList;  // Also under g_deviceNameLock.
 
 std::string g_externalDir;  // Original external dir (root of Android storage).
 std::string g_extFilesDir;  // App private external dir.
@@ -362,6 +363,12 @@ std::vector<std::string> System_GetPropertyStringVec(SystemProperty prop) {
 	switch (prop) {
 	case SYSPROP_ADDITIONAL_STORAGE_DIRS:
 		return g_additionalStorageDirs;
+
+	case SYSPROP_DISPLAY_LIST:
+	{
+		std::lock_guard<std::mutex> guard(g_deviceNameLock);
+		return g_displayList;
+	}
 
 	case SYSPROP_TEMP_DIRS:
 	default:
@@ -1052,6 +1059,14 @@ extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_setDeviceName(JNIEnv *e
 	std::string name = jname ? GetJavaString(env, jname) : "";
 	std::lock_guard<std::mutex> guard(g_deviceNameLock);
 	g_deviceName = name;
+}
+
+extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_setDisplayList(JNIEnv *env, jclass, jstring jlist) {
+	std::vector<std::string> list;
+	SplitString(jlist ? GetJavaString(env, jlist) : "", '\n', list);
+	list.erase(std::remove(list.begin(), list.end(), std::string()), list.end());
+	std::lock_guard<std::mutex> guard(g_deviceNameLock);
+	g_displayList = std::move(list);
 }
 
 // Secondary outputs (a TV on HDMI, for one). The surface's window is kept until the output is removed.
