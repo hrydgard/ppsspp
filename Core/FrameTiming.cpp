@@ -119,16 +119,21 @@ bool FrameTiming::GetHostVblank(double *vblankTime, double *period, double *phas
 	if (phaseShift) {
 		*phaseShift = 0.0;
 	}
-	if (hostVblankFunc_) {
-		return hostVblankFunc_(vblankTime, period);
-	}
 	std::lock_guard<std::mutex> guard(vblankLock_);
+	if (time_now_d() - variableRefreshReported_ < 1.0) {
+		// VRR: no fixed refresh to align to or run at.
+		return false;
+	}
+	// When presents were displayed, from the backend, is the most direct.
 	if (presentVblanks_.Get(vblankTime, period)) {
 		// The shift was found against these times, so only applies with them.
 		if (phaseShift) {
 			*phaseShift = phaseShift_;
 		}
 		return true;
+	}
+	if (hostVblankFunc_) {
+		return hostVblankFunc_(vblankTime, period);
 	}
 	return callbackVblanks_.Get(vblankTime, period);
 }
@@ -194,8 +199,17 @@ void FrameTiming::VblankTracker::Notify(double time) {
 //   Moving the phase by half a refresh puts it as far from the deadline as it gets.
 // - Frames were queued after a stall and the queue stayed that deep: the delay stays a refresh or
 //   more over the lowest. Waiting one refresh longer, once, drains a frame.
-void FrameTiming::NotifyPresentFeedback(double queuePresent, double actualPresent) {
+void FrameTiming::NotifyPresentFeedback(const PresentFeedback &feedback) {
+	const double queuePresent = feedback.queuePresent;
+	const double actualPresent = feedback.actualPresent;
 	std::lock_guard<std::mutex> guard(vblankLock_);
+	if (feedback.variableRefresh) {
+		// Presents show when they come, so the delay checks don't apply either.
+		variableRefreshReported_ = actualPresent;
+		lastDelay_ = -1.0;
+		delaySecondsFilled_ = 0;
+		return;
+	}
 	presentVblanks_.Notify(actualPresent);
 
 	const double delay = actualPresent - queuePresent;

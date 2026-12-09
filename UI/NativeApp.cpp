@@ -1139,8 +1139,8 @@ bool NativeInitGraphics(GraphicsContext *graphicsContext) {
 
 	_assert_(g_draw);
 
-	g_draw->SetPresentFeedbackFunc([](double queuePresent, double actualPresent) {
-		g_frameTiming.NotifyPresentFeedback(queuePresent, actualPresent);
+	g_draw->SetPresentFeedbackFunc([](const PresentFeedback &feedback) {
+		g_frameTiming.NotifyPresentFeedback(feedback);
 	});
 
 	if (!CreateGlobalPipelines()) {

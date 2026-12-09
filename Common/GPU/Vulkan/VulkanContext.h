@@ -319,6 +319,8 @@ public:
 		VkPhysicalDeviceMultiviewFeatures multiview;
 		VkPhysicalDevicePresentWaitFeaturesKHR presentWait;
 		VkPhysicalDevicePresentIdFeaturesKHR presentId;
+		VkPhysicalDevicePresentId2FeaturesKHR presentId2;
+		VkPhysicalDevicePresentTimingFeaturesEXT presentTiming;
 		VkPhysicalDeviceProvokingVertexFeaturesEXT provokingVertex;
 		VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR presentModeFifoProps;
 		VkPhysicalDeviceScalarBlockLayoutFeatures scalarBlockLayout;
@@ -406,6 +408,21 @@ public:
 	}
 
 	VkSwapchainKHR GetSwapchain() const { return swapchain_; }
+
+	// VK_EXT_present_timing on the current swapchain: which stage's time each present asks for, and in
+	// which time domain. stage is 0 when the swapchain doesn't do present timing.
+	struct PresentTiming {
+		VkPresentStageFlagsEXT stage = 0;
+		VkTimeDomainKHR timeDomain = VK_TIME_DOMAIN_DEVICE_KHR;
+		uint64_t timeDomainId = 0;
+		uint64_t timeDomainsCounter = 0;
+		// The host clock the times are converted to (CLOCK_MONOTONIC or the QPC). timeDomain is either
+		// this or a swapchain-local domain, calibrated against it.
+		VkTimeDomainKHR hostDomain = VK_TIME_DOMAIN_DEVICE_KHR;
+	};
+	const PresentTiming &GetPresentTiming() const { return presentTiming_; }
+	// Picks the time domain again, when the swapchain's time domains changed.
+	void UpdatePresentTimingDomain();
 	VkFormat GetSwapchainFormat() const { return presentation_ ? presentation_->GetFormat() : swapchainFormat_; }
 	bool IsSwapchainInited() const { return swapchainInited_; }
 	// True when we chose a pre-transform that doesn't match the surface's current one (we refuse 270
@@ -612,6 +629,9 @@ private:
 	std::vector<VkSurfaceFormatKHR> surfFormats_{};
 
 	VkPresentModeKHR presentMode_ = VK_PRESENT_MODE_FIFO_KHR;
+	PresentTiming presentTiming_;
+	bool SurfaceSupportsPresentTiming(VkPresentStageFlagsEXT *stages);
+	void InitPresentTiming(VkPresentStageFlagsEXT stages);
 	std::vector<VkPresentModeKHR> availablePresentModes_;
 
 	std::vector<VkCommandBuffer> cmdQueue_;

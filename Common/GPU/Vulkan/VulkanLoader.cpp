@@ -244,6 +244,13 @@ PFN_vkCreateRenderPass2 vkCreateRenderPass2;
 PFN_vkWaitForPresentKHR vkWaitForPresentKHR;
 PFN_vkGetPastPresentationTimingGOOGLE vkGetPastPresentationTimingGOOGLE;
 PFN_vkGetRefreshCycleDurationGOOGLE vkGetRefreshCycleDurationGOOGLE;
+PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR vkGetPhysicalDeviceSurfaceCapabilities2KHR;
+PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR vkGetPhysicalDeviceCalibrateableTimeDomainsKHR;
+PFN_vkGetCalibratedTimestampsKHR vkGetCalibratedTimestampsKHR;
+PFN_vkSetSwapchainPresentTimingQueueSizeEXT vkSetSwapchainPresentTimingQueueSizeEXT;
+PFN_vkGetSwapchainTimingPropertiesEXT vkGetSwapchainTimingPropertiesEXT;
+PFN_vkGetSwapchainTimeDomainPropertiesEXT vkGetSwapchainTimeDomainPropertiesEXT;
+PFN_vkGetPastPresentationTimingEXT vkGetPastPresentationTimingEXT;
 } // namespace PPSSPP_VK
 
 using namespace PPSSPP_VK;
@@ -807,6 +814,11 @@ void VulkanLoadInstanceFunctions(VkInstance instance, const VulkanExtensions &en
 	LOAD_INSTANCE_FUNC(instance, vkGetPhysicalDeviceSurfaceCapabilitiesKHR);
 	LOAD_INSTANCE_FUNC(instance, vkGetPhysicalDeviceSurfaceFormatsKHR);
 	LOAD_INSTANCE_FUNC(instance, vkGetPhysicalDeviceSurfacePresentModesKHR);
+	if (enabledExtensions.KHR_get_surface_capabilities2) {
+		LOAD_INSTANCE_FUNC(instance, vkGetPhysicalDeviceSurfaceCapabilities2KHR);
+	}
+	// From VK_KHR_calibrated_timestamps, a device extension, which isn't known yet. Null where no driver has it.
+	LOAD_INSTANCE_FUNC(instance, vkGetPhysicalDeviceCalibrateableTimeDomainsKHR);
 
 	LOAD_INSTANCE_FUNC(instance, vkCreateSwapchainKHR);
 	LOAD_INSTANCE_FUNC(instance, vkDestroySwapchainKHR);
@@ -988,6 +1000,15 @@ void VulkanLoadDeviceFunctions(VkDevice device, const VulkanExtensions &enabledE
 	if (enabledExtensions.GOOGLE_display_timing) {
 		LOAD_DEVICE_FUNC(device, vkGetPastPresentationTimingGOOGLE);
 		LOAD_DEVICE_FUNC(device, vkGetRefreshCycleDurationGOOGLE);
+	}
+	if (enabledExtensions.KHR_calibrated_timestamps) {
+		LOAD_DEVICE_FUNC(device, vkGetCalibratedTimestampsKHR);
+	}
+	if (enabledExtensions.EXT_present_timing) {
+		LOAD_DEVICE_FUNC(device, vkSetSwapchainPresentTimingQueueSizeEXT);
+		LOAD_DEVICE_FUNC(device, vkGetSwapchainTimingPropertiesEXT);
+		LOAD_DEVICE_FUNC(device, vkGetSwapchainTimeDomainPropertiesEXT);
+		LOAD_DEVICE_FUNC(device, vkGetPastPresentationTimingEXT);
 	}
 	if (enabledExtensions.KHR_dedicated_allocation) {
 		LOAD_DEVICE_FUNC_CORE(device, vkGetBufferMemoryRequirements2, vkGetBufferMemoryRequirements2KHR, VK_API_VERSION_1_1);

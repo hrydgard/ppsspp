@@ -48,11 +48,11 @@ public:
 	// setting a HostVblankFunc: the vblank's time, as time_now_d(). Callable from any thread. The
 	// refresh period is measured from these.
 	void NotifyHostVblank(double time);
-	// From backends that report when each present was displayed (VK_GOOGLE_display_timing): when it
-	// was queued, and when it started to show, as time_now_d(). Callable from any thread. These
-	// are preferred to NotifyHostVblank as vblank times, and the delay between the two moves the
-	// alignment's phase off the presentation deadline, and finds frames queued for longer than needed.
-	void NotifyPresentFeedback(double queuePresent, double actualPresent);
+	// From backends that report when each present was displayed (VK_EXT_present_timing,
+	// VK_GOOGLE_display_timing). Callable from any thread. The display times are preferred to
+	// NotifyHostVblank's as vblank times, and the delay from queueing to display moves the alignment's
+	// phase off the presentation deadline, and finds frames queued for longer than needed.
+	void NotifyPresentFeedback(const PresentFeedback &feedback);
 	// True once after NotifyPresentFeedback found frames queued a refresh or more longer than they
 	// need (after a stall, say). The frame timing then waits one refresh longer, once, so the queue
 	// drains.
@@ -97,6 +97,9 @@ private:
 	std::mutex vblankLock_;
 	VblankTracker callbackVblanks_;
 	VblankTracker presentVblanks_;
+	// The presentation engine said the display's refresh rate is variable (VRR), at this time. There's
+	// nothing to align to then.
+	double variableRefreshReported_ = -100.0;
 
 	// From NotifyPresentFeedback: the delay from queueing a present to its display, per second.
 	enum { DELAY_SECONDS = 8 };

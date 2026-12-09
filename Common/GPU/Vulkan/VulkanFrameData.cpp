@@ -131,11 +131,25 @@ VkResult FrameData::QueuePresent(VulkanContext *vulkan, FrameDataShared &shared)
 	// Can't move these into the if.
 	VkPresentIdKHR presentID{ VK_STRUCTURE_TYPE_PRESENT_ID_KHR };
 	VkPresentTimesInfoGOOGLE presentGOOGLE{ VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE };
+	VkPresentId2KHR presentID2{ VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR };
+	VkPresentTimingsInfoEXT presentTimings{ VK_STRUCTURE_TYPE_PRESENT_TIMINGS_INFO_EXT };
+	VkPresentTimingInfoEXT presentTiming{ VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT };
 
 	uint64_t frameId = this->frameId;
 	VkPresentTimeGOOGLE presentTimeGOOGLE{ (uint32_t)frameId, 0 };  // it's ok to truncate this. it'll wrap around and work (if we ever reach 4 billion frames..)
 
-	if (shared.measurePresentTime && vulkan->Extensions().KHR_present_id && vulkan->GetDeviceFeatures().enabled.presentId.presentId) {
+	const VulkanContext::PresentTiming &timing = vulkan->GetPresentTiming();
+	if (requestPresentTiming && timing.stage) {
+		// IDs to match the results with, and which time to report. No target time: present as usual.
+		ChainStruct(present, &presentID2);
+		presentID2.swapchainCount = 1;
+		presentID2.pPresentIds = &frameId;
+		ChainStruct(present, &presentTimings);
+		presentTimings.swapchainCount = 1;
+		presentTimings.pTimingInfos = &presentTiming;
+		presentTiming.timeDomainId = timing.timeDomainId;
+		presentTiming.presentStageQueries = timing.stage;
+	} else if (shared.measurePresentTime && vulkan->Extensions().KHR_present_id && vulkan->GetDeviceFeatures().enabled.presentId.presentId) {
 		ChainStruct(present, &presentID);
 		presentID.pPresentIds = &frameId;
 		presentID.swapchainCount = 1;
