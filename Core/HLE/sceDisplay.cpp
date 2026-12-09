@@ -113,6 +113,9 @@ static int lagSyncEvent = -1;
 static double lagSyncRealBase = 0.0;
 static u64 lagSyncEmuBase = 0;
 static float lagSyncScale = 1.0f;
+// Added to lag sync's goals so that flips land at a fixed phase of the host's vblanks (see
+// AlignLagSyncToHostVblank).
+static double lagSyncAlignOffset = 0.0;
 // Take the base at the next sync. Set where host time passes before emulation runs again (the rest
 // of a boot or of a state load), which isn't emulation falling behind and mustn't be caught up.
 static bool lagSyncRebase = false;
@@ -253,6 +256,29 @@ static bool WantLagSyncPacing() {
 static void ResetLagSyncBase() {
 	lagSyncRealBase = time_now_d();
 	lagSyncEmuBase = CoreTiming::GetGlobalTimeUs();
+	lagSyncAlignOffset = 0.0;
+	g_frameTiming.ResetVblankAlignment();
+}
+
+// Where in the host's refresh period the frame throttle wakes up to present, as a fraction of the
+// period after a vblank (see FrameTiming::AlignToHostVblank). Shortly after a vblank leaves the most
+// room before the next one.
+constexpr double VBLANK_PHASE = 0.15;
+// The same for lag sync. A flip there can come up to LAG_SYNC_MIN_SLEEP plus a sync interval (3 ms)
+// before its goal, so the goal is later in the period, to keep the flip after the vblank.
+constexpr double LAG_SYNC_VBLANK_PHASE = 0.3;
+
+// Called at a flip while lag sync paces: moves its schedule so the flip's goal lands at a fixed phase
+// of the host's vblanks, like the frame throttle's wait. The offset changes slowly as the rates
+// drift apart, and by a whole period when the alignment moves.
+static void AlignLagSyncToHostVblank() {
+	if (lagSyncRebase) {
+		// The base is about to be set again.
+		return;
+	}
+	const double emulated = (double)(CoreTiming::GetGlobalTimeUs() - lagSyncEmuBase) / 1000000.0;
+	const double goal = lagSyncRealBase + emulated * lagSyncScale;
+	lagSyncAlignOffset = g_frameTiming.AlignToHostVblank(goal, timePerVblank, LAG_SYNC_VBLANK_PHASE) - goal;
 }
 
 static void UpdateLagSyncBehind(double behind, double now) {
@@ -636,14 +662,19 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 
 	// Lag sync paces emulation already. A wait here too would be out of phase with it, and it would race
 	// to catch up afterwards.
-	// With vsync, wake at a fixed phase of the host's vblanks (see AlignToHostVblank). Only at the
-	// normal speed, where the emulated vblank rate is close to the host's.
+	// With vsync, wake at a fixed phase of the host's vblanks (see AlignToHostVblank), or with lag sync,
+	// move its schedule there. Only at the normal speed, where the emulated vblank rate is close to the
+	// host's.
 	double waitTarget = nextFrameTime;
 	const int fpsLimit = FrameTimingLimit();
-	if (throttle && !lagSyncScheduled && fpsLimit == framerate && g_frameTiming.PresentMode() != Draw::PresentMode::IMMEDIATE) {
-		waitTarget = g_frameTiming.AlignToHostVblank(nextFrameTime, timePerVblank);
+	const bool alignToHost = throttle && fpsLimit == framerate && g_frameTiming.PresentMode() != Draw::PresentMode::IMMEDIATE;
+	if (alignToHost && lagSyncScheduled) {
+		AlignLagSyncToHostVblank();
+	} else if (alignToHost) {
+		waitTarget = g_frameTiming.AlignToHostVblank(nextFrameTime, timePerVblank, VBLANK_PHASE);
 	} else {
 		g_frameTiming.ResetVblankAlignment();
+		lagSyncAlignOffset = 0.0;
 	}
 
 	if (curFrameTime < waitTarget && throttle && !lagSyncScheduled) {
@@ -1057,7 +1088,7 @@ void hleLagSync(u64 userdata, int cyclesLate) {
 
 	// Measured from a fixed base rather than from the previous sync, so oversleeping doesn't add up.
 	const double emulated = (double)(CoreTiming::GetGlobalTimeUs() - lagSyncEmuBase) / 1000000.0;
-	const double goal = lagSyncRealBase + emulated * scale;
+	const double goal = lagSyncRealBase + emulated * scale + lagSyncAlignOffset;
 	const double before = time_now_d();
 	double now = before;
 	if (before > goal + LAG_SYNC_MAX_BEHIND || goal > before + LAG_SYNC_MAX_BEHIND) {

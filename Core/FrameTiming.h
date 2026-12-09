@@ -24,9 +24,10 @@ public:
 	}
 
 	// Moves a frame's wait target onto a fixed phase of the host display's vblanks, for when the host
-	// refreshes at about the emulated vblank rate. Returns the target unchanged when there's no vblank
-	// timing for the host display, or its rate is too different.
-	double AlignToHostVblank(double target, double emuVblankPeriod);
+	// refreshes at about the emulated vblank rate. phase is where in the host's refresh period, as a
+	// fraction of it after a vblank. Returns the target unchanged when there's no vblank timing for the
+	// host display, or its rate is too different.
+	double AlignToHostVblank(double target, double emuVblankPeriod, double phase);
 	void ResetVblankAlignment() {
 		alignValid_ = false;
 	}

@@ -79,9 +79,6 @@ void FrameTiming::PostSubmit() {
 	}
 }
 
-// Where in the host's refresh period we wake up to present, as a fraction of the period after a
-// vblank. Presenting shortly after a vblank leaves the most room before the next one.
-constexpr double VBLANK_PHASE = 0.15;
 // How far an aligned target may get from the unaligned one before it moves by a whole period. Past
 // half a period so that once it has moved, noise in the vblank timestamps can't move it back.
 constexpr double ALIGN_LIMIT = 0.625;
@@ -92,7 +89,7 @@ constexpr double ALIGN_LIMIT = 0.625;
 // (stutter), once every 15-20 seconds. Waking at the same phase of the host's vblanks every frame
 // keeps the present far from that point, and turns each crossing into a single repeated frame. The
 // emulated frame rate stays the same on average, as the unaligned schedule is kept.
-double FrameTiming::AlignToHostVblank(double target, double emuVblankPeriod) {
+double FrameTiming::AlignToHostVblank(double target, double emuVblankPeriod, double phaseInPeriod) {
 	double vblank = 0.0;
 	double period = 0.0;
 	if (!GetHostVblank(&vblank, &period) || vblank < 0.0 || fabs(period - emuVblankPeriod) > emuVblankPeriod * 0.03) {
@@ -100,7 +97,7 @@ double FrameTiming::AlignToHostVblank(double target, double emuVblankPeriod) {
 		return target;
 	}
 
-	const double phase = vblank + period * VBLANK_PHASE;
+	const double phase = vblank + period * phaseInPeriod;
 	// Continue from the last frame's offset, so the target only moves by a whole period when the
 	// offset reaches the limit.
 	const double estimate = alignValid_ ? target + alignOffset_ : target;
