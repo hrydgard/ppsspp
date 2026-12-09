@@ -195,6 +195,7 @@ static std::atomic<bool> renderLoopRunning;
 static std::atomic<bool> renderer_inited{false};
 
 static bool sustainedPerfSupported = false;
+static bool externalDisplayBlocked = false;
 static std::string g_installerName;
 
 // Written on the Java UI thread, read on the render thread.
@@ -442,6 +443,8 @@ bool System_GetPropertyBool(SystemProperty prop) {
 		return true;
 	case SYSPROP_SUPPORTS_SUSTAINED_PERF_MODE:
 		return sustainedPerfSupported;  // 7.0 introduced sustained performance mode as an optional feature.
+	case SYSPROP_EXTERNAL_DISPLAY_BLOCKED:
+		return externalDisplayBlocked;
 	case SYSPROP_HAS_TEXT_INPUT_DIALOG:
 		return androidVersion >= 11;  // honeycomb
 	case SYSPROP_HAS_TEXT_CLIPBOARD:
@@ -1540,6 +1543,8 @@ extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_sendMessageFromJava(JNI
 		System_PostUIMessage(UIMessage::SOFT_KEYBOARD_HIDDEN);
 	} else if (msg == "sustained_perf_supported") {
 		sustainedPerfSupported = true;
+	} else if (msg == "external_display_blocked") {
+		externalDisplayBlocked = true;
 	} else if (msg == "safe_insets") {
 		// INFO_LOG(Log::System, "Got insets: %s", prm.c_str());
 		// We don't bother with supporting exact rectangular regions. Safe insets are good enough.

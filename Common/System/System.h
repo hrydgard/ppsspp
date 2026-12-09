@@ -224,6 +224,7 @@ enum SystemProperty {
 
 	SYSPROP_SUPPORTS_PERMISSIONS,
 	SYSPROP_SUPPORTS_SUSTAINED_PERF_MODE,
+	SYSPROP_EXTERNAL_DISPLAY_BLOCKED,  // The device reports second displays that aren't TVs, so we never show the game on one (Android).
 	SYSPROP_SUPPORTS_OPEN_FILE_IN_EDITOR,  // See FileUtil.cpp: OpenFileInEditor
 
 	// Android-specific.

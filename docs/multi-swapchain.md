@@ -291,7 +291,8 @@ can be tested on its own.
   `DeviceProductInfo.CONNECTION_TO_SINK_BUILT_IN`), virtual displays (`getType()` says `VIRTUAL`), on 12
   and up displays without any product info unless they're wireless or simulated (a TV on a cable has
   its EDID), displays squarer than 3:2, every display on an AYN device (#23311: the Odin 2 Max reports
-  one without having a second screen), and the one the activity itself is on (desktop windowing).
+  one without having a second screen; `isExternalDisplayBlocked()`, which also hides the setting
+  through `SYSPROP_EXTERNAL_DISPLAY_BLOCKED`), and the one the activity itself is on (desktop windowing).
   Every display, with what was made of it,
   is in the log and in System Information (and its copied summary). The presentation isn't focusable, so
   the controller's keys, Back among them, stay with the activity. That's a `Presentation` with a `SurfaceView`, whose

@@ -446,6 +446,9 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 				NativeApp.sendMessageFromJava("sustained_perf_supported", "1");
 			}
 		}
+		if (isExternalDisplayBlocked()) {
+			NativeApp.sendMessageFromJava("external_display_blocked", "1");
+		}
 	}
 
 	public void Initialize() {
@@ -1105,12 +1108,17 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		if (shortSide <= 0 || (float)longSide / (float)shortSide < 1.5f) {
 			return "too square for a TV";
 		}
-		// AYN's handhelds report presentation displays that aren't TVs: the Thor's second screen, and one on
-		// the Odin 2 Max, which has no second screen (#23311). Last, so the log says if a rule above catches it.
-		if ("AYN".equalsIgnoreCase(Build.MANUFACTURER)) {
-			return "AYN device";
+		// Last, so the log says if a rule above catches it.
+		if (isExternalDisplayBlocked()) {
+			return "blocked on this device";
 		}
 		return null;
+	}
+
+	// Devices that report presentation displays that aren't TVs. AYN's handhelds: the Thor's second screen, and
+	// one on the Odin 2 Max, which has no second screen (#23311). The setting is hidden on these.
+	private static boolean isExternalDisplayBlocked() {
+		return "AYN".equalsIgnoreCase(Build.MANUFACTURER);
 	}
 
 	// One line per display, for System Information and the log, with what we made of it.

@@ -190,7 +190,7 @@ void BuildGraphicsSettings(SettingsPage *page) {
 #if (PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)) || PPSSPP_PLATFORM(ANDROID)
 	// Showing the game there needs a second swapchain. Otherwise the system mirrors the screen.
 	// Looked up each time: the draw context is replaced when Android loses the surface, and this page isn't rebuilt.
-	page->Setting(&g_Config.iExternalDisplay).EnabledFunc([host] {
+	page->Setting(&g_Config.iExternalDisplay).Visible(!System_GetPropertyBool(SYSPROP_EXTERNAL_DISPLAY_BLOCKED)).EnabledFunc([host] {
 		Draw::DrawContext *draw = host->PageScreenManager()->getDrawContext();
 		return draw && draw->GetDeviceCaps().multipleSwapchains;
 	}).OnChange([previous = g_Config.iExternalDisplay](UI::EventParams &e) mutable {
