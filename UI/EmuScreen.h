@@ -172,6 +172,7 @@ private:
 	double ignoreCharsUntil_ = 0.0;
 
 	UI::Button *cardboardDisableButton_ = nullptr;
+	UI::View *playHereView_ = nullptr;  // "Play on this screen", while the game is on another output.
 
 	std::string extraAssertInfoStr_;
 
