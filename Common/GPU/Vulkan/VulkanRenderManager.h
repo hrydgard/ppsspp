@@ -625,6 +625,8 @@ private:
 	bool presentFeedback_ = false;
 	std::atomic<PresentFeedbackFunc> presentFeedbackFunc_{};
 	std::vector<VkPastPresentationTimingGOOGLE> pastPresentTimings_;
+	double googleRefreshPeriod_ = 0.0;
+	double lastRefreshCycleQuery_ = -100.0;
 
 	// VK_EXT_present_timing, used instead where the swapchain has it.
 	void PollPresentTimingEXT(PresentFeedbackFunc func);

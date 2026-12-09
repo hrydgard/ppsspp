@@ -89,16 +89,18 @@ constexpr double ALIGN_LIMIT = 0.625;
 // (stutter), once every 15-20 seconds. Waking at the same phase of the host's vblanks every frame
 // keeps the present far from that point, and turns each crossing into a single repeated frame. The
 // emulated frame rate stays the same on average, as the unaligned schedule is kept.
-double FrameTiming::AlignToHostVblank(double target, double emuVblankPeriod, double phaseInPeriod) {
+double FrameTiming::AlignToHostVblank(double target, double emuVblankPeriod, double phaseInPeriod, double minPhase) {
 	double vblank = 0.0;
 	double period = 0.0;
 	double shift = 0.0;
-	if (!GetHostVblank(&vblank, &period, &shift) || vblank < 0.0 || fabs(period - emuVblankPeriod) > emuVblankPeriod * 0.03) {
+	if (!GetHostVblank(&vblank, &period, &shift) || vblank < 0.0 || RefreshesPerFrame(period, emuVblankPeriod, 0.03, HalfRefreshAllowed()) == 0) {
 		alignValid_ = false;
 		return target;
 	}
 
-	const double phase = vblank + period * phaseInPeriod + shift;
+	// At two refreshes per frame, this still aligns to each refresh: when the drift moves the target by
+	// a whole refresh, one frame shows for three refreshes instead of two.
+	const double phase = vblank + std::max(period * phaseInPeriod, minPhase) + shift;
 	// Continue from the last frame's offset, so the target only moves by a whole period when the
 	// offset reaches the limit.
 	const double estimate = alignValid_ ? target + alignOffset_ : target;
@@ -113,6 +115,35 @@ double FrameTiming::AlignToHostVblank(double target, double emuVblankPeriod, dou
 	alignOffset_ = aligned - target;
 	alignValid_ = true;
 	return aligned;
+}
+
+int FrameTiming::RefreshesPerFrame(double refreshPeriod, double framePeriod, double tolerance, bool allowTwo) {
+	for (int n = 1; n <= (allowTwo ? 2 : 1); n++) {
+		if (fabs(refreshPeriod * n - framePeriod) <= framePeriod * tolerance) {
+			return n;
+		}
+	}
+	return 0;
+}
+
+bool FrameTiming::HalfRefreshAllowed() {
+#if PPSSPP_PLATFORM(ANDROID) || PPSSPP_PLATFORM(IOS)
+	// Phone displays that switch between 60 and 120 Hz do so as the system decides, not per frame.
+	return true;
+#else
+	std::lock_guard<std::mutex> guard(vblankLock_);
+	return time_now_d() - fixedRefreshReported_ < 1.0;
+#endif
+}
+
+bool FrameTiming::GetHostFramePeriod(double framePeriod, double tolerance, double *hostFramePeriod) {
+	double period;
+	if (!GetHostRefreshPeriod(&period)) {
+		return false;
+	}
+	const int n = RefreshesPerFrame(period, framePeriod, tolerance, HalfRefreshAllowed());
+	*hostFramePeriod = period * n;
+	return n != 0;
 }
 
 bool FrameTiming::GetHostVblank(double *vblankTime, double *period, double *phaseShift) {
@@ -153,23 +184,49 @@ bool FrameTiming::VblankTracker::Get(double *vblankTime, double *period) const {
 	return true;
 }
 
-void FrameTiming::VblankTracker::Notify(double time) {
+// Starts measuring over from this time.
+void FrameTiming::VblankTracker::Restart(double time) {
+	lastVblank_ = time;
+	measuredPeriod_ = 0.0;
+	skippingRun_ = 0;
+	vblankCount_ = 0;
+	checkpointTime_[0] = time;
+	checkpointCount_[0] = 0;
+	numCheckpoints_ = 1;
+	nextCheckpoint_ = 1;
+}
+
+void FrameTiming::VblankTracker::Notify(double time, double periodHint) {
+	// Loose, as a hint measured from callbacks is rough at first. A refresh rate change is far more.
+	if (periodHint > 0.0 && measuredPeriod_ > 0.0 && fabs(measuredPeriod_ - periodHint) > periodHint * 0.05) {
+		// The hint says the refresh rate changed.
+		Restart(time);
+		return;
+	}
+
 	const double delta = time - lastVblank_;
 	// How many vblanks since the last time (some can be skipped).
-	const double guessPeriod = measuredPeriod_ > 0.0 ? measuredPeriod_ : delta;
+	const double guessPeriod = measuredPeriod_ > 0.0 ? measuredPeriod_ : (periodHint > 0.0 ? periodHint : delta);
 	const double vblanks = guessPeriod > 0.0 ? std::round(delta / guessPeriod) : 0.0;
 	const bool valid = lastVblank_ != 0.0 && delta > 1.0 / 500.0 && delta < 0.25 && vblanks >= 1.0 &&
 		fabs(delta - vblanks * guessPeriod) < guessPeriod * 0.25;
-	lastVblank_ = time;
 	if (!valid) {
 		// A gap, or the refresh rate changed: start measuring over.
-		measuredPeriod_ = 0.0;
-		vblankCount_ = 0;
-		checkpointTime_[0] = time;
-		checkpointCount_[0] = 0;
-		numCheckpoints_ = 1;
-		nextCheckpoint_ = 1;
+		Restart(time);
 		return;
+	}
+	lastVblank_ = time;
+
+	// Without a hint, times that keep coming two or more vblanks apart mean the display slowed down to
+	// a fraction of the measured rate (120 to 60 Hz), which still fits the old period. Skipped vblanks
+	// (a busy thread) don't go on for two seconds.
+	if (vblanks >= 2.0 && periodHint <= 0.0) {
+		if (++skippingRun_ >= 120) {
+			Restart(time);
+			return;
+		}
+	} else {
+		skippingRun_ = 0;
 	}
 
 	vblankCount_ += (int64_t)vblanks;
@@ -203,14 +260,24 @@ void FrameTiming::NotifyPresentFeedback(const PresentFeedback &feedback) {
 	const double queuePresent = feedback.queuePresent;
 	const double actualPresent = feedback.actualPresent;
 	std::lock_guard<std::mutex> guard(vblankLock_);
-	if (feedback.variableRefresh) {
+	if (feedback.refreshRateKnown && feedback.variableRefresh) {
 		// Presents show when they come, so the delay checks don't apply either.
 		variableRefreshReported_ = actualPresent;
 		lastDelay_ = -1.0;
 		delaySecondsFilled_ = 0;
 		return;
 	}
-	presentVblanks_.Notify(actualPresent);
+	if (feedback.refreshRateKnown) {
+		fixedRefreshReported_ = actualPresent;
+	}
+	// The refresh period, as presents can be several refreshes apart. Callbacks measure it where the
+	// presentation engine doesn't say.
+	double periodHint = feedback.refreshPeriod;
+	double callbackVblank;
+	if (periodHint <= 0.0 && callbackVblanks_.Get(&callbackVblank, &periodHint) == false) {
+		periodHint = 0.0;
+	}
+	presentVblanks_.Notify(actualPresent, periodHint);
 
 	const double delay = actualPresent - queuePresent;
 	double vblank;

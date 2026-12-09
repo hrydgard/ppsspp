@@ -265,8 +265,10 @@ static void ResetLagSyncBase() {
 // room before the next one.
 constexpr double VBLANK_PHASE = 0.15;
 // The same for lag sync. A flip there can come up to LAG_SYNC_MIN_SLEEP plus a sync interval (3 ms)
-// before its goal, so the goal is later in the period, to keep the flip after the vblank.
+// before its goal, so the goal is later in the period, to keep the flip after the vblank: at least
+// LAG_SYNC_MIN_VBLANK_PHASE (seconds), which matters at 120 Hz.
 constexpr double LAG_SYNC_VBLANK_PHASE = 0.3;
+constexpr double LAG_SYNC_MIN_VBLANK_PHASE = 0.0035;
 
 // Called at a flip while lag sync paces: moves its schedule so the flip's goal lands at a fixed phase
 // of the host's vblanks, like the frame throttle's wait. The offset changes slowly as the rates
@@ -278,7 +280,7 @@ static void AlignLagSyncToHostVblank() {
 	}
 	const double emulated = (double)(CoreTiming::GetGlobalTimeUs() - lagSyncEmuBase) / 1000000.0;
 	const double goal = lagSyncRealBase + emulated * lagSyncScale;
-	lagSyncAlignOffset = g_frameTiming.AlignToHostVblank(goal, timePerVblank, LAG_SYNC_VBLANK_PHASE) - goal;
+	lagSyncAlignOffset = g_frameTiming.AlignToHostVblank(goal, timePerVblank, LAG_SYNC_VBLANK_PHASE, LAG_SYNC_MIN_VBLANK_PHASE) - goal;
 }
 
 static void UpdateLagSyncBehind(double behind, double now) {
@@ -1570,16 +1572,21 @@ static double DisplaySyncedVblankPeriod() {
 	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR) {
 		return 0.0;
 	}
+	// 59.4 to 60.6 Hz, or twice that (two refreshes per frame) where allowed.
+	const double framePeriod = 1.0 / 60.0;
 	double period = 0.0;
-	if (!g_frameTiming.GetHostRefreshPeriod(&period)) {
-		const float hz = System_GetPropertyFloat(SYSPROP_DISPLAY_REFRESH_RATE);
-		period = hz > 0.0f ? 1.0 / hz : 0.0;
+	if (g_frameTiming.GetHostFramePeriod(framePeriod, 0.01, &period)) {
+		return period;
 	}
-	// 59.4 to 60.6 Hz.
-	if (period * 60.0 < 0.99 || period * 60.0 > 1.01) {
+	if (g_frameTiming.GetHostRefreshPeriod(&period)) {
+		// Measured, and doesn't fit.
 		return 0.0;
 	}
-	return period;
+	const float hz = System_GetPropertyFloat(SYSPROP_DISPLAY_REFRESH_RATE);
+	if (hz <= 0.0f) {
+		return 0.0;
+	}
+	return FrameTiming::RefreshesPerFrame(1.0 / hz, framePeriod, 0.01, g_frameTiming.HalfRefreshAllowed()) / (double)hz;
 }
 
 static void __DisplaySetFramerate(void) {

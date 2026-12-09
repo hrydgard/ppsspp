@@ -61,8 +61,9 @@ struct PresentFeedback {
 	// When it started to show (a vblank).
 	double actualPresent = 0.0;
 	// Where the presentation engine says: the display's refresh period, or 0 if not known, and whether
-	// its refresh rate is variable (VRR).
+	// its refresh rate is variable (VRR), if refreshRateKnown.
 	double refreshPeriod = 0.0;
+	bool refreshRateKnown = false;
 	bool variableRefresh = false;
 };
 // Called on the thread that presents.

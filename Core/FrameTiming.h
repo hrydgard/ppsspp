@@ -25,10 +25,11 @@ public:
 	}
 
 	// Moves a frame's wait target onto a fixed phase of the host display's vblanks, for when the host
-	// refreshes at about the emulated vblank rate. phase is where in the host's refresh period, as a
-	// fraction of it after a vblank. Returns the target unchanged when there's no vblank timing for the
-	// host display, or its rate is too different.
-	double AlignToHostVblank(double target, double emuVblankPeriod, double phase);
+	// refreshes at about the emulated vblank rate, or twice it where that's allowed (see
+	// HalfRefreshAllowed). phase is where in the host's refresh period, as a fraction of it after a
+	// vblank, but at least minPhase seconds after. Returns the target unchanged when there's no vblank
+	// timing for the host display, or its rate doesn't fit.
+	double AlignToHostVblank(double target, double emuVblankPeriod, double phase, double minPhase = 0.0);
 	void ResetVblankAlignment() {
 		alignValid_ = false;
 	}
@@ -44,6 +45,14 @@ public:
 		double vblankTime;
 		return GetHostVblank(&vblankTime, period);
 	}
+	// The host's refresh period, or twice it where HalfRefreshAllowed, whichever is within tolerance
+	// (a fraction) of framePeriod.
+	bool GetHostFramePeriod(double framePeriod, double tolerance, double *hostFramePeriod);
+	// 1 or 2 refreshes per frame, or 0 if neither fits.
+	static int RefreshesPerFrame(double refreshPeriod, double framePeriod, double tolerance, bool allowTwo);
+	// Whether a frame may span two host refreshes (60 fps at 120 Hz). Not on desktop monitors that may
+	// be VRR, unless VK_EXT_present_timing says the refresh rate is fixed.
+	bool HalfRefreshAllowed();
 	// For platforms that get a callback on each vblank (Choreographer, CADisplayLink) instead of
 	// setting a HostVblankFunc: the vblank's time, as time_now_d(). Callable from any thread. The
 	// refresh period is measured from these.
@@ -74,13 +83,19 @@ private:
 	// Measures the refresh period from vblank times, which can skip vblanks.
 	class VblankTracker {
 	public:
-		void Notify(double time);
+		// periodHint: the refresh period, where the presentation engine says (0 if not). With it, times
+		// that are always several vblanks apart (presents in a 30 fps game) still measure the refresh.
+		void Notify(double time, double periodHint = 0.0);
 		// False before there's a period, or when the times stopped coming.
 		bool Get(double *vblankTime, double *period) const;
 
 	private:
+		void Restart(double time);
+
 		double lastVblank_ = 0.0;
 		double measuredPeriod_ = 0.0;
+		// Consecutive times two or more vblanks apart.
+		int skippingRun_ = 0;
 		// Checkpoints (time, vblank count) over the last minute or so. The period is measured across all
 		// of them, so a time arriving late or early barely changes it.
 		enum { CHECKPOINTS = 64, VBLANKS_PER_CHECKPOINT = 64 };
@@ -100,6 +115,8 @@ private:
 	// The presentation engine said the display's refresh rate is variable (VRR), at this time. There's
 	// nothing to align to then.
 	double variableRefreshReported_ = -100.0;
+	// And when it last said the refresh rate is fixed.
+	double fixedRefreshReported_ = -100.0;
 
 	// From NotifyPresentFeedback: the delay from queueing a present to its display, per second.
 	enum { DELAY_SECONDS = 8 };

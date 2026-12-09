@@ -967,6 +967,13 @@ void VulkanRenderManager::PollPresentFeedback() {
 	}
 
 	const double now = time_now_d();
+	// The refresh period, as presents can be several refreshes apart. It changes on displays that
+	// switch rates, so asked for again every second.
+	if (now - lastRefreshCycleQuery_ >= 1.0) {
+		lastRefreshCycleQuery_ = now;
+		VkRefreshCycleDurationGOOGLE refreshCycle{};
+		googleRefreshPeriod_ = vkGetRefreshCycleDurationGOOGLE(vulkan_->GetDevice(), swapchain, &refreshCycle) == VK_SUCCESS ? (double)refreshCycle.refreshDuration * 1e-9 : 0.0;
+	}
 	for (uint32_t i = 0; i < count; i++) {
 		const VkPastPresentationTimingGOOGLE &timing = pastPresentTimings_[i];
 		// The present ID is the frame ID, truncated. The history only goes back a few frames.
@@ -982,6 +989,7 @@ void VulkanRenderManager::PollPresentFeedback() {
 		PresentFeedback feedback;
 		feedback.queuePresent = frame.queuePresent;
 		feedback.actualPresent = actualPresent;
+		feedback.refreshPeriod = googleRefreshPeriod_;
 		func(feedback);
 	}
 }
@@ -1094,6 +1102,7 @@ void VulkanRenderManager::PollPresentTimingEXT(PresentFeedbackFunc func) {
 		feedback.queuePresent = frame.queuePresent;
 		feedback.actualPresent = actualPresent;
 		feedback.refreshPeriod = presentRefreshPeriod_;
+		feedback.refreshRateKnown = presentTimingPropertiesCounter_ != UINT64_MAX;
 		feedback.variableRefresh = presentVariableRefresh_;
 		func(feedback);
 	}
@@ -2133,6 +2142,7 @@ void VulkanRenderManager::Run(VKRRenderThreadTask &task) {
 				presentRefreshPeriod_ = 0.0;
 				presentVariableRefresh_ = false;
 				lastCalibration_ = -100.0;
+				lastRefreshCycleQuery_ = -100.0;
 			}
 			frameData.requestPresentTiming = presentFeedbackFunc_.load() && vulkan_->GetPresentTiming().stage && presentTimingOutstanding_ < 12;
 			VkResult res = frameData.QueuePresent(vulkan_, frameDataShared_);
