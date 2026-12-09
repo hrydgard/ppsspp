@@ -54,6 +54,10 @@ struct FrameTimeData {
 };
 constexpr size_t FRAME_TIME_HISTORY_LENGTH = 32;
 
+// Reports when a present was queued, and when it started to show, as time_now_d(). Called on the
+// thread that presents.
+typedef void (*PresentFeedbackFunc)(double queuePresent, double actualPresent);
+
 // Different APIs use different coordinate conventions
 enum class CoordConvention {
 	Direct3D11,

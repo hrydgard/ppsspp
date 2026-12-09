@@ -977,6 +977,9 @@ public:
 	// Not very elegant, but more elegant than the old passId hack.
 	virtual void SetInvalidationCallback(InvalidationCallback callback) = 0;
 
+	// For backends that find out when presents were displayed (Vulkan with VK_GOOGLE_display_timing).
+	virtual void SetPresentFeedbackFunc(PresentFeedbackFunc func) {}
+
 	// Total amount of frames rendered. Unaffected by game pause, so more robust than gpuStats.totals.numFlips
 	virtual int GetFrameCount() = 0;
 

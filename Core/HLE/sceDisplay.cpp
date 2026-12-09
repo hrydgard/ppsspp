@@ -668,6 +668,15 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 	double waitTarget = nextFrameTime;
 	const int fpsLimit = FrameTimingLimit();
 	const bool alignToHost = throttle && fpsLimit == framerate && g_frameTiming.PresentMode() != Draw::PresentMode::IMMEDIATE;
+	if (g_frameTiming.TakeQueueDrainRequest() && alignToHost) {
+		// Frames wait in the presentation queue a refresh or more longer than they need to (see
+		// NotifyPresentFeedback). Producing one a refresh later, once, drains one.
+		if (lagSyncScheduled) {
+			lagSyncRealBase += timePerVblank;
+		} else {
+			nextFrameTime += timePerVblank;
+		}
+	}
 	if (alignToHost && lagSyncScheduled) {
 		AlignLagSyncToHostVblank();
 	} else if (alignToHost) {

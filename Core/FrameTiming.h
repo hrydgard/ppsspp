@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <mutex>
 
 #include "Common/GPU/thin3d.h"
@@ -47,6 +48,17 @@ public:
 	// setting a HostVblankFunc: the vblank's time, as time_now_d(). Callable from any thread. The
 	// refresh period is measured from these.
 	void NotifyHostVblank(double time);
+	// From backends that report when each present was displayed (VK_GOOGLE_display_timing): when it
+	// was queued, and when it started to show, as time_now_d(). Callable from any thread. These
+	// are preferred to NotifyHostVblank as vblank times, and the delay between the two moves the
+	// alignment's phase off the presentation deadline, and finds frames queued for longer than needed.
+	void NotifyPresentFeedback(double queuePresent, double actualPresent);
+	// True once after NotifyPresentFeedback found frames queued a refresh or more longer than they
+	// need (after a stall, say). The frame timing then waits one refresh longer, once, so the queue
+	// drains.
+	bool TakeQueueDrainRequest() {
+		return drainRequested_.exchange(false);
+	}
 
 private:
 	// For use on the next Present. These two are set by ComputePresentMode.
@@ -56,22 +68,58 @@ private:
 	double waitUntil_;
 	double *curTimePtr_;
 
-	bool GetHostVblank(double *vblankTime, double *period);
+	bool GetHostVblank(double *vblankTime, double *period, double *phaseShift = nullptr);
+	void EndDelaySecond(double now);
+
+	// Measures the refresh period from vblank times, which can skip vblanks.
+	class VblankTracker {
+	public:
+		void Notify(double time);
+		// False before there's a period, or when the times stopped coming.
+		bool Get(double *vblankTime, double *period) const;
+
+	private:
+		double lastVblank_ = 0.0;
+		double measuredPeriod_ = 0.0;
+		// Checkpoints (time, vblank count) over the last minute or so. The period is measured across all
+		// of them, so a time arriving late or early barely changes it.
+		enum { CHECKPOINTS = 64, VBLANKS_PER_CHECKPOINT = 64 };
+		double checkpointTime_[CHECKPOINTS]{};
+		int64_t checkpointCount_[CHECKPOINTS]{};
+		int numCheckpoints_ = 0;
+		int nextCheckpoint_ = 0;
+		int64_t vblankCount_ = 0;
+	};
 
 	HostVblankFunc hostVblankFunc_ = nullptr;
 
-	// From NotifyHostVblank.
+	// Guards the trackers and the present delay state.
 	std::mutex vblankLock_;
-	double lastVblank_ = 0.0;
-	double measuredPeriod_ = 0.0;
-	// Checkpoints (time, vblank count) over the last minute or so. The period is measured across all of
-	// them, so a callback arriving late or early barely changes it.
-	enum { VBLANK_CHECKPOINTS = 64, VBLANKS_PER_CHECKPOINT = 64 };
-	double checkpointTime_[VBLANK_CHECKPOINTS]{};
-	int64_t checkpointCount_[VBLANK_CHECKPOINTS]{};
-	int numCheckpoints_ = 0;
-	int nextCheckpoint_ = 0;
-	int64_t vblankCount_ = 0;
+	VblankTracker callbackVblanks_;
+	VblankTracker presentVblanks_;
+
+	// From NotifyPresentFeedback: the delay from queueing a present to its display, per second.
+	enum { DELAY_SECONDS = 8 };
+	double delayMin_[DELAY_SECONDS]{};
+	int delaySecond_ = 0;
+	int delaySecondsFilled_ = 0;
+	double delaySecondStart_ = 0.0;
+	double lastDelay_ = -1.0;
+	// Consecutive presents whose delays differed by half a refresh or more, this second.
+	int delaySwitches_ = 0;
+	int excessSeconds_ = 0;
+	double lastDrain_ = -100.0;
+	// Seconds the delay pattern checks are off for, after something changed the delays on purpose.
+	double delayChecksFrom_ = 0.0;
+	std::atomic<bool> drainRequested_{ false };
+	// Added to the alignment's phase (seconds), moved by half a refresh when the presents turn out to
+	// be at the presentation deadline.
+	double phaseShift_ = 0.0;
+	double lastPhaseShift_ = -100.0;
+	// Phase moves less than 10 seconds apart. Something else must be moving the presents if moving the
+	// phase keeps not helping.
+	int phaseShiftStreak_ = 0;
+
 	// How far the last aligned target was from the unaligned one.
 	double alignOffset_ = 0.0;
 	bool alignValid_ = false;

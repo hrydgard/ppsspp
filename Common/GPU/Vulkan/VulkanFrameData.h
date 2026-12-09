@@ -104,11 +104,13 @@ struct FrameDataShared {
 	VkFence readbackFence = VK_NULL_HANDLE;
 	bool useMultiThreading = false;
 	bool measurePresentTime = false;
+	// Gives presents IDs for VK_GOOGLE_display_timing's feedback.
+	bool presentFeedback = false;
 
 	std::vector<SwapchainImageData> swapchainImages_;
 	uint32_t swapchainImageCount_ = 0;
 
-	void Init(VulkanContext *vulkan, bool useMultiThreading, bool measurePresentTime);
+	void Init(VulkanContext *vulkan, bool useMultiThreading, bool measurePresentTime, bool presentFeedback);
 	void Destroy(VulkanContext *vulkan);
 };
 

@@ -326,7 +326,13 @@ VulkanRenderManager::VulkanRenderManager(VulkanContext *vulkan, bool useThread, 
 	// For present timing experiments. Disabled for now.
 	measurePresentTime_ = false;
 
-	frameDataShared_.Init(vulkan, useThread, measurePresentTime_);
+	// Frame pacing uses the times presents were displayed. Their clock is CLOCK_MONOTONIC on Android and
+	// Linux, which time_now_d() also reads; elsewhere it isn't specified.
+#if PPSSPP_PLATFORM(ANDROID) || PPSSPP_PLATFORM(LINUX)
+	presentFeedback_ = vulkan->Extensions().GOOGLE_display_timing && !vulkan->GetPresentation();
+#endif
+
+	frameDataShared_.Init(vulkan, useThread, measurePresentTime_, presentFeedback_);
 
 	// All of them, not just the current inflight frame count: that can go up later (on the next
 	// CreateBackbuffers after SetInflightFrames), and the VulkanContext keeps its count across render
@@ -931,6 +937,39 @@ void VulkanRenderManager::PresentWaitThreadFunc() {
 	}
 
 	INFO_LOG(Log::G3D, "Leaving PresentWaitThreadFunc()");
+}
+
+// On the thread that presents, as VK_GOOGLE_display_timing's queries want.
+void VulkanRenderManager::PollPresentFeedback() {
+	const PresentFeedbackFunc func = presentFeedbackFunc_.load();
+	if (!presentFeedback_ || !func) {
+		return;
+	}
+	VkSwapchainKHR swapchain = vulkan_->GetSwapchain();
+	uint32_t count = 0;
+	if (vkGetPastPresentationTimingGOOGLE(vulkan_->GetDevice(), swapchain, &count, nullptr) != VK_SUCCESS || count == 0) {
+		return;
+	}
+	pastPresentTimings_.resize(count);
+	if (vkGetPastPresentationTimingGOOGLE(vulkan_->GetDevice(), swapchain, &count, pastPresentTimings_.data()) < 0) {
+		return;
+	}
+
+	const double now = time_now_d();
+	for (uint32_t i = 0; i < count; i++) {
+		const VkPastPresentationTimingGOOGLE &timing = pastPresentTimings_[i];
+		// The present ID is the frame ID, truncated. The history only goes back a few frames.
+		const FrameTimeData &frame = frameTimeHistory_[timing.presentID];
+		if ((uint32_t)frame.frameId != timing.presentID || frame.queuePresent <= 0.0) {
+			continue;
+		}
+		const double actualPresent = from_time_raw(timing.actualPresentTime);
+		// A clock other than ours would give times nowhere near now.
+		if (fabs(actualPresent - now) > 1.0) {
+			continue;
+		}
+		func(frame.queuePresent, actualPresent);
+	}
 }
 
 void VulkanRenderManager::PollPresentTiming() {
@@ -1979,6 +2018,7 @@ void VulkanRenderManager::Run(VKRRenderThreadTask &task) {
 			} else {
 				// Success
 				outOfDateFrames_ = 0;
+				PollPresentFeedback();
 			}
 		} else {
 			// We only get here if vkAcquireNextImage returned VK_ERROR_OUT_OF_DATE.

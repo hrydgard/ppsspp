@@ -248,6 +248,9 @@ public:
 	void SetInvalidationCallback(InvalidationCallback callback) {
 		invalidationCallback_ = callback;
 	}
+	void SetPresentFeedbackFunc(PresentFeedbackFunc func) {
+		presentFeedbackFunc_ = func;
+	}
 
 	// This starts a new step containing a render pass (unless it can be trivially merged into the previous one, which is pretty common).
 	//
@@ -582,6 +585,7 @@ private:
 
 	void PresentWaitThreadFunc();
 	void PollPresentTiming();
+	void PollPresentFeedback();
 
 	void ResetDescriptorLists(int frame);
 	void FlushDescriptors(int frame);
@@ -617,6 +621,10 @@ private:
 
 	bool useRenderThread_ = true;
 	bool measurePresentTime_ = false;
+	// Polls VK_GOOGLE_display_timing after each present, for presentFeedbackFunc_.
+	bool presentFeedback_ = false;
+	std::atomic<PresentFeedbackFunc> presentFeedbackFunc_{};
+	std::vector<VkPastPresentationTimingGOOGLE> pastPresentTimings_;
 
 	// This is the offset within this frame, in case of a mid-frame sync.
 	VKRStep *curRenderStep_ = nullptr;

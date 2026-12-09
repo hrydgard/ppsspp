@@ -575,6 +575,9 @@ public:
 	void SetInvalidationCallback(InvalidationCallback callback) override {
 		renderManager_.SetInvalidationCallback(callback);
 	}
+	void SetPresentFeedbackFunc(PresentFeedbackFunc func) override {
+		renderManager_.SetPresentFeedbackFunc(func);
+	}
 
 	std::string GetGpuProfileString() const override {
 		return renderManager_.GetGpuProfileString();

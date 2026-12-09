@@ -92,12 +92,13 @@ constexpr double ALIGN_LIMIT = 0.625;
 double FrameTiming::AlignToHostVblank(double target, double emuVblankPeriod, double phaseInPeriod) {
 	double vblank = 0.0;
 	double period = 0.0;
-	if (!GetHostVblank(&vblank, &period) || vblank < 0.0 || fabs(period - emuVblankPeriod) > emuVblankPeriod * 0.03) {
+	double shift = 0.0;
+	if (!GetHostVblank(&vblank, &period, &shift) || vblank < 0.0 || fabs(period - emuVblankPeriod) > emuVblankPeriod * 0.03) {
 		alignValid_ = false;
 		return target;
 	}
 
-	const double phase = vblank + period * phaseInPeriod;
+	const double phase = vblank + period * phaseInPeriod + shift;
 	// Continue from the last frame's offset, so the target only moves by a whole period when the
 	// offset reaches the limit.
 	const double estimate = alignValid_ ? target + alignOffset_ : target;
@@ -114,12 +115,31 @@ double FrameTiming::AlignToHostVblank(double target, double emuVblankPeriod, dou
 	return aligned;
 }
 
-bool FrameTiming::GetHostVblank(double *vblankTime, double *period) {
+bool FrameTiming::GetHostVblank(double *vblankTime, double *period, double *phaseShift) {
+	if (phaseShift) {
+		*phaseShift = 0.0;
+	}
 	if (hostVblankFunc_) {
 		return hostVblankFunc_(vblankTime, period);
 	}
 	std::lock_guard<std::mutex> guard(vblankLock_);
-	// Stale when the callbacks stopped (the app is in the background).
+	if (presentVblanks_.Get(vblankTime, period)) {
+		// The shift was found against these times, so only applies with them.
+		if (phaseShift) {
+			*phaseShift = phaseShift_;
+		}
+		return true;
+	}
+	return callbackVblanks_.Get(vblankTime, period);
+}
+
+void FrameTiming::NotifyHostVblank(double time) {
+	std::lock_guard<std::mutex> guard(vblankLock_);
+	callbackVblanks_.Notify(time);
+}
+
+bool FrameTiming::VblankTracker::Get(double *vblankTime, double *period) const {
+	// Stale when the times stopped coming (the app is in the background, or the backend changed).
 	if (measuredPeriod_ <= 0.0 || time_now_d() - lastVblank_ > 0.5) {
 		return false;
 	}
@@ -128,10 +148,9 @@ bool FrameTiming::GetHostVblank(double *vblankTime, double *period) {
 	return true;
 }
 
-void FrameTiming::NotifyHostVblank(double time) {
-	std::lock_guard<std::mutex> guard(vblankLock_);
+void FrameTiming::VblankTracker::Notify(double time) {
 	const double delta = time - lastVblank_;
-	// How many vblanks since the last callback (callbacks can be skipped when the thread is busy).
+	// How many vblanks since the last time (some can be skipped).
 	const double guessPeriod = measuredPeriod_ > 0.0 ? measuredPeriod_ : delta;
 	const double vblanks = guessPeriod > 0.0 ? std::round(delta / guessPeriod) : 0.0;
 	const bool valid = lastVblank_ != 0.0 && delta > 1.0 / 500.0 && delta < 0.25 && vblanks >= 1.0 &&
@@ -149,21 +168,114 @@ void FrameTiming::NotifyHostVblank(double time) {
 	}
 
 	vblankCount_ += (int64_t)vblanks;
-	const int newest = (nextCheckpoint_ + VBLANK_CHECKPOINTS - 1) % VBLANK_CHECKPOINTS;
+	const int newest = (nextCheckpoint_ + CHECKPOINTS - 1) % CHECKPOINTS;
 	if (vblankCount_ - checkpointCount_[newest] >= VBLANKS_PER_CHECKPOINT) {
 		checkpointTime_[nextCheckpoint_] = time;
 		checkpointCount_[nextCheckpoint_] = vblankCount_;
-		nextCheckpoint_ = (nextCheckpoint_ + 1) % VBLANK_CHECKPOINTS;
-		numCheckpoints_ = std::min(numCheckpoints_ + 1, (int)VBLANK_CHECKPOINTS);
+		nextCheckpoint_ = (nextCheckpoint_ + 1) % CHECKPOINTS;
+		numCheckpoints_ = std::min(numCheckpoints_ + 1, (int)CHECKPOINTS);
 	}
 
-	const int oldest = numCheckpoints_ < VBLANK_CHECKPOINTS ? 0 : nextCheckpoint_;
+	const int oldest = numCheckpoints_ < CHECKPOINTS ? 0 : nextCheckpoint_;
 	const int64_t count = vblankCount_ - checkpointCount_[oldest];
 	if (count >= 30) {
 		measuredPeriod_ = (time - checkpointTime_[oldest]) / (double)count;
 	} else if (measuredPeriod_ <= 0.0) {
 		// A first guess, until there's enough to measure across.
 		measuredPeriod_ = delta / vblanks;
+	}
+}
+
+// A present is displayed at the first vblank whose deadline it makes, so its delay (queue to display)
+// is the time to that deadline plus a fixed lead. With the alignment, every present comes at the same
+// phase, so the delay stays the same, unless:
+// - The phase is at the deadline. Jitter then makes presents alternate between two vblanks: delays a
+//   refresh apart that switch back and forth, or with FIFO a queue that keeps growing by a frame.
+//   Moving the phase by half a refresh puts it as far from the deadline as it gets.
+// - Frames were queued after a stall and the queue stayed that deep: the delay stays a refresh or
+//   more over the lowest. Waiting one refresh longer, once, drains a frame.
+void FrameTiming::NotifyPresentFeedback(double queuePresent, double actualPresent) {
+	std::lock_guard<std::mutex> guard(vblankLock_);
+	presentVblanks_.Notify(actualPresent);
+
+	const double delay = actualPresent - queuePresent;
+	double vblank;
+	double period;
+	if (delay < 0.0 || delay > 0.5 || !presentVblanks_.Get(&vblank, &period)) {
+		lastDelay_ = -1.0;
+		return;
+	}
+
+	if (lastDelay_ >= 0.0 && fabs(delay - lastDelay_) > period * 0.5) {
+		delaySwitches_++;
+	}
+	lastDelay_ = delay;
+
+	if (delaySecondsFilled_ == 0) {
+		delaySecondStart_ = actualPresent;
+		delayMin_[0] = delay;
+		delaySecond_ = 0;
+		delaySecondsFilled_ = 1;
+		return;
+	}
+	if (actualPresent - delaySecondStart_ >= 1.0) {
+		EndDelaySecond(actualPresent);
+		delaySecond_ = (delaySecond_ + 1) % DELAY_SECONDS;
+		delayMin_[delaySecond_] = delay;
+		delaySecondsFilled_ = std::min(delaySecondsFilled_ + 1, (int)DELAY_SECONDS);
+		delaySecondStart_ = actualPresent;
+		delaySwitches_ = 0;
+	} else {
+		delayMin_[delaySecond_] = std::min(delayMin_[delaySecond_], delay);
+	}
+}
+
+void FrameTiming::EndDelaySecond(double now) {
+	double vblank;
+	double period;
+	if (!presentVblanks_.Get(&vblank, &period) || now < delayChecksFrom_) {
+		excessSeconds_ = 0;
+		return;
+	}
+
+	// Presents alternating between two vblanks: at the deadline.
+	bool atDeadline = delaySwitches_ >= 4;
+
+	double lowest = delayMin_[delaySecond_];
+	for (int i = 0; i < delaySecondsFilled_; i++) {
+		lowest = std::min(lowest, delayMin_[i]);
+	}
+	if (delaySecondsFilled_ >= 3 && delayMin_[delaySecond_] > lowest + period * 0.75) {
+		excessSeconds_++;
+	} else {
+		excessSeconds_ = 0;
+	}
+	if (excessSeconds_ >= 2) {
+		excessSeconds_ = 0;
+		// With FIFO, presents at the deadline show up as a queue that keeps growing by a frame.
+		if (now - lastDrain_ < 10.0) {
+			atDeadline = true;
+		}
+		INFO_LOG(Log::System, "Frame timing: presents are displayed %0.1f ms later than they can be, waiting a refresh to drain the queue", (delayMin_[delaySecond_] - lowest) * 1000.0);
+		lastDrain_ = now;
+		drainRequested_ = true;
+		// Restart the delay history, as draining changes it.
+		delaySecondsFilled_ = 0;
+		delayChecksFrom_ = now + 2.0;
+	}
+
+	if (atDeadline) {
+		phaseShiftStreak_ = now - lastPhaseShift_ < 10.0 ? phaseShiftStreak_ + 1 : 1;
+		lastPhaseShift_ = now;
+		if (phaseShiftStreak_ > 3) {
+			WARN_LOG(Log::System, "Frame timing: moving the phase didn't keep presents off the deadline, not trying for a minute");
+			phaseShiftStreak_ = 0;
+			delayChecksFrom_ = now + 60.0;
+			return;
+		}
+		phaseShift_ = std::fmod(phaseShift_ + period * 0.5, period);
+		INFO_LOG(Log::System, "Frame timing: presents are at the presentation deadline, moving the phase by half a refresh (now %0.1f ms)", phaseShift_ * 1000.0);
+		delayChecksFrom_ = now + 2.0;
 	}
 }
 
