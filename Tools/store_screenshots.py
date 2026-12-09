@@ -45,7 +45,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # for portrait and for landscape. On iOS that is what updateSafeInsets in ios/ViewController.mm
 # makes of the system's: only the larger of the side pair and the top/bottom pair is kept, and
 # screens bigger than an iPhone's get 38 points on each side in landscape for the rounded corners.
-#   6.9" iPhone: 62 points of Dynamic Island and 34 of home indicator, at 3 pixels per point.
+#   6.3" and 6.9" iPhones: 62 points of Dynamic Island and 34 of home indicator, at 3 pixels per point.
 #   iPhone Duo folded: the sensor bar is an 84 point inset down the right edge in portrait, which
 #     is larger than the 34 points of home indicator, so that is the only one kept.
 #   iPhone Duo open: 82 points at the top and 34 at the bottom in portrait.
@@ -60,6 +60,9 @@ DEVICES = [
 	('fold-open', 'android', 2076, 2152, 390, (0, 100, 0, 0), NO_INSETS),
 	('tablet-7', 'android', 1080, 1920, 320, NO_INSETS, NO_INSETS),
 	('tablet-10', 'android', 1440, 2560, 320, NO_INSETS, NO_INSETS),
+	# "iPhone with Dynamic Island (medium display)", the iPhone size App Store Connect requires.
+	('iphone-6.3', 'ios', 1206, 2622, 450, (0, 186, 0, 102), (186, 0, 186, 0)),
+	# "iPhone with Dynamic Island (large display)", optional (in the Media Manager).
 	('iphone-6.9', 'ios', 1320, 2868, 450, (0, 186, 0, 102), (186, 0, 186, 0)),
 	('iphone-duo-folded', 'ios', 1398, 2034, 450, (0, 0, 252, 0), NO_INSETS),
 	('iphone-duo-open', 'ios', 2007, 2853, 450, (0, 246, 0, 102), (114, 0, 114, 0)),
