@@ -403,6 +403,7 @@ public:
 	int iUISoundStyle;  // UISoundStyle
 	int iHomeScreenStyle;  // HomeScreenStyle
 	bool bGameBootAnimation;
+	bool bColdBootUMD;
 	bool bEnableStateUndo;
 	bool bConfirmLoadState;
 	std::string sStateLoadUndoGame;

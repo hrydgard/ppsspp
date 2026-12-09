@@ -214,6 +214,9 @@ extern const char *const UMD_VIDEO_MIN_FIRMWARE;
 Path GetUmdVideoVSHPath();
 // vshmain.prx, if a firmware with an XMB we can boot is installed. Empty otherwise.
 Path GetVSHBootPath();
+// Optional UMD coldboot requires the installed shell and essential startup resources.
+// Empty means use the normal game launch path.
+Path GetUMDColdBootPath();
 // What the XMB is called in the game list and the window title, like "XMB 6.61" (untranslated), if path is a
 // firmware's vshmain.prx. Empty otherwise. version gets the firmware's version ("6.61"), empty if unknown.
 std::string GetVSHTitle(const Path &path, std::string *version = nullptr);

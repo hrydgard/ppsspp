@@ -374,6 +374,8 @@ static constexpr ConfigSetting generalSettings[] = {
 		.Label(I18NCat::SYSTEM, "HOME button screen").Choices(homeScreenStyleNames),
 	ConfigSetting("GameBootAnimation", SETTING(g_Config, bGameBootAnimation), false, CfgFlag::DEFAULT)
 		.Label(I18NCat::SYSTEM, "Play game launch animation like the PSP"),
+	ConfigSetting("ColdBootUMD", SETTING(g_Config, bColdBootUMD), false, CfgFlag::DEFAULT)
+		.Label(I18NCat::SYSTEM, "Boot PSP firmware before starting UMD games"),
 
 	ConfigSetting("DisableHTTPS", SETTING(g_Config, bDisableHTTPS), false, CfgFlag::DONT_SAVE),
 	ConfigSetting("AutoLoadSaveState", SETTING(g_Config, iAutoLoadSaveState), 0, CfgFlag::PER_GAME)

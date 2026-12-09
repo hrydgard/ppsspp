@@ -1501,6 +1501,37 @@ Path GetVSHBootPath() {
 	return InstalledFirmwareFile("vsh/module/vshmain.prx");
 }
 
+Path GetUMDColdBootPath() {
+	if (g_Config.nandRootDirectory.empty())
+		return Path();
+
+	InstalledFirmwareInfo info;
+	ReadInstalledFirmwareInfo(g_Config.nandRootDirectory, &info, false);
+	if (!info.hasVsh || !FirmwareVersionSupportsVSH(info.version) ||
+		!InstalledFirmwareFitsModel(info, g_Config.iPSPModel))
+		return Path();
+
+	// The basic XMB check alone also accepts a partial firmware installation.
+	// Check the essential files used by the opening animation and UMD launch.
+	for (const char *file : {
+		"vsh/module/vshmain.prx", "vsh/module/paf.prx",
+		"vsh/module/common_gui.prx", "vsh/module/common_util.prx",
+		"vsh/module/opening_plugin.prx", "vsh/module/game_plugin.prx",
+		"vsh/module/impose_plugin.prx",
+		"vsh/resource/opening_plugin.rco", "vsh/resource/gameboot.pmf",
+		"vsh/resource/system_plugin.rco", "vsh/resource/system_plugin_bg.rco",
+		"vsh/resource/system_plugin_fg.rco", "vsh/resource/topmenu_plugin.rco",
+		"vsh/resource/topmenu_icon.rco", "vsh/resource/impose_plugin.rco",
+		"font/ltn0.pgf",
+	}) {
+		File::FileInfo fileInfo;
+		if (!File::GetFileInfo(InstalledFirmwareFile(file), &fileInfo) ||
+			!fileInfo.exists || fileInfo.isDirectory || fileInfo.size == 0)
+			return Path();
+	}
+	return InstalledFirmwareFile("vsh/module/vshmain.prx");
+}
+
 const char *const VSH_DISC_ID = "VSHM00000";
 
 std::string GetVSHTitle(const Path &path, std::string *version) {

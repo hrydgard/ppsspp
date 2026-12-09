@@ -239,6 +239,10 @@ static void BuildPSPSettingsPage(SettingsPage *page) {
 	page->Setting(&g_Config.bGameBootAnimation).EnabledFunc([gameBootAvailable] {
 		return gameBootAvailable;
 	});
+	const bool coldBootAvailable = !GetUMDColdBootPath().empty();
+	page->Setting(&g_Config.bColdBootUMD).EnabledFunc([coldBootAvailable] {
+		return coldBootAvailable;
+	});
 }
 
 void BuildSystemSettings(SettingsPage *page, SystemPageState *state) {
