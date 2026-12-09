@@ -938,19 +938,10 @@ void DumpExecute::TransferSrc(u32 ptr, u32 sz) {
 
 // The PSP replayer writes recorded memory with the CPU, and the PSP sends every CPU access to VRAM's 0x04200000 and
 // 0x04600000 mirrors through the depth layout. With the software renderer PPSSPP's mirrors do that for 16-bit
-// accesses only, so a write into one goes a run of 32 aligned bytes at a time, which the layout keeps together.
+// accesses only, so a write into one goes through MemcpyDepthMirrored.
 // IL-2's depth texture at 0x04710000 is recorded as the game sampled it, and only comes back so.
 static void CopyToMemory(u32 addr, const u8 *data, u32 size) {
-	if (!Memory::DepthMirrorsActive() || !Memory::IsDepthTexVRAMAddress(addr)) {
-		Memory::MemcpyUnchecked(addr, data, size);
-		return;
-	}
-	for (u32 pos = 0; pos < size; ) {
-		const u32 a = addr + pos;
-		const u32 n = std::min(32 - (a & 31), size - pos);
-		Memory::MemcpyUnchecked(Memory::DepthMirrored16(a), data + pos, n);
-		pos += n;
-	}
+	Memory::MemcpyDepthMirrored(addr, data, size);
 }
 
 static void SetMemory(u32 addr, u8 value, u32 size) {

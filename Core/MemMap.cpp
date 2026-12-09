@@ -108,6 +108,20 @@ u32 DepthMirroredSlow(u32 address) {
 	const DepthLayout &layout = DEPTH_LAYOUTS[(address >> 22) & 1][g_depthTranslationIndex];
 	return (address & 0x40000000) | 0x04000000 | layout.Stored(address & 0x001FFFFF);
 }
+
+void MemcpyDepthMirrored(u32 to_address, const void *from_data, u32 len) {
+	if (!DepthMirrorsActive() || !IsDepthTexVRAMAddress(to_address)) {
+		MemcpyUnchecked(to_address, from_data, len);
+		return;
+	}
+	const u8 *from = (const u8 *)from_data;
+	for (u32 pos = 0; pos < len; ) {
+		const u32 a = to_address + pos;
+		const u32 n = std::min(32 - (a & 31), len - pos);
+		MemcpyUnchecked(DepthMirrored16(a), from + pos, n);
+		pos += n;
+	}
+}
 // Used to store the PSP model on game startup.
 u32 g_PSPModel;
 u32 g_UserPartitionSize;

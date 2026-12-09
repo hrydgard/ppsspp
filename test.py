@@ -599,6 +599,7 @@ tests_good = [
   "umd/wait/wait",
   "umd/register",
   "video/mpeg/cscvme",
+  "video/mpeg/cscmirror",
   "video/mpeg/ringbuffer/avail",
   "video/mpeg/ringbuffer/construct",
   "video/mpeg/ringbuffer/destruct",

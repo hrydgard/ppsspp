@@ -943,7 +943,13 @@ int MediaEngine::writeVideoImage(u32 bufferPtr, int frameWidth, int videoPixelMo
 		break;
 	}
 
-	if (swizzle) {
+	if (swizzle && Memory::DepthMirrorsActive()) {
+		// The PSP writes VRAM's 0x04200000 and 0x04600000 mirrors through the depth layouts, whatever
+		// does the writing (pspautotests video/mpeg/cscmirror), and the software renderer models that.
+		// The hardware renderers' texture cache reads a texture in those mirrors as swizzled instead.
+		Memory::MemcpyDepthMirrored(bufferPtr, imgbuf, videoLineSize * height);
+		delete [] imgbuf;
+	} else if (swizzle) {
 		const int bxc = videoLineSize / 16;
 		int byc = (height + 7) / 8;
 		if (byc == 0)
@@ -1046,7 +1052,11 @@ int MediaEngine::writeVideoImageWithRange(u32 bufferPtr, int frameWidth, int vid
 		break;
 	}
 
-	if (swizzle) {
+	if (swizzle && Memory::DepthMirrorsActive()) {
+		// See writeVideoImage.
+		Memory::MemcpyDepthMirrored(bufferPtr, swizzleBuf, videoLineSize * height);
+		delete [] swizzleBuf;
+	} else if (swizzle) {
 		WARN_LOG_REPORT_ONCE(vidswizzle, Log::ME, "Swizzling Video with range");
 
 		const int bxc = videoLineSize / 16;
