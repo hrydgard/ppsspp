@@ -2,7 +2,7 @@
 """Takes the app store screenshots of PPSSPP's UI, using the Windows build.
 
 Each screenshot is a separate run of the app, in a window whose contents have the pixel size and
-density of the device, showing the phone and tablet UI:
+density of the device, showing the phone and tablet UI (the TV UI on the TV):
 
     python Tools/store_screenshots.py --memstick D:/DemoMemstick --version v1.21 --edition both --start-screen main,gamesettings --out screenshots
 
@@ -10,7 +10,7 @@ The screenshots go in OUT/EDITION/STORE/DEVICE-ORIENTATION-SCREEN.png.
 
 With --game, it takes screenshots of a game instead (add --start-screen to take UI screens too):
 the game is booted, its newest savestate loaded, and the screenshot taken with the touch controls
-showing ('ingame'), and over the pause screen ('pause'):
+showing (not on the TV and Chromebook) ('ingame'), and over the pause screen ('pause'):
 
     python Tools/store_screenshots.py --memstick D:/DemoMemstick --game D:/DemoMemstick/PSP/GAME/Demo.iso --out screenshots
 
@@ -64,12 +64,22 @@ DEVICES = [
 	('iphone-duo-folded', 'ios', 1398, 2034, 450, (0, 0, 252, 0), NO_INSETS),
 	('iphone-duo-open', 'ios', 2007, 2853, 450, (0, 246, 0, 102), (114, 0, 114, 0)),
 	('ipad-13', 'ios', 2064, 2752, 400, (0, 0, 0, 40), (76, 0, 76, 40)),
+	# Android TV runs 1080p at xhdpi. ChromeOS gives Android apps a density from its display zoom;
+	# 240 is a 1080p laptop at 150%, an estimate.
+	('tv', 'android', 1080, 1920, 320, NO_INSETS, NO_INSETS),
+	('chromebook', 'android', 1080, 1920, 240, NO_INSETS, NO_INSETS),
 ]
+
+# The UI the app shows (--mobile-ui or --tv-ui). Android apps on a Chromebook get the mobile one.
+TV_DEVICES = {'tv'}
+# Played with a controller or keyboard, so the game screenshots have no touch controls.
+NO_TOUCH_DEVICES = {'tv', 'chromebook'}
 
 ORIENTATIONS = ('portrait', 'landscape')
 
-# Not taken: the open Android foldable is nearly square, so its two orientations look alike.
-SKIPPED = {('fold-open', 'portrait')}
+# Not taken: the open Android foldable is nearly square, so its two orientations look alike, and
+# TVs and Chromebooks are landscape only.
+SKIPPED = {('fold-open', 'portrait'), ('tv', 'portrait'), ('chromebook', 'portrait')}
 
 # Without --start-screen, only the main screen is taken. 'main' also names it in --start-screen.
 MAIN_SCREEN = 'main'
@@ -108,7 +118,7 @@ def take(args, edition, store, device, orientation, width, height, density, inse
 	cmd = [
 		args.exe,
 		'--windowed',
-		'--mobile-ui',
+		'--tv-ui' if device in TV_DEVICES else '--mobile-ui',
 		'--skip-logo',
 		'--xres=%d' % width,
 		'--yres=%d' % height,
@@ -117,7 +127,12 @@ def take(args, edition, store, device, orientation, width, height, density, inse
 	]
 	if game:
 		# The delays count from when the savestate has loaded.
-		cmd += ['--load-newest-state', '--enable-config-bool=ShowTouchControls']
+		# The default layout is fitted to the screen, so a layout saved by an earlier run doesn't carry over.
+		cmd += ['--load-newest-state', '--no-recent', '--default-touch-layout', '--disable-config-bool=ShowDeveloperMenu']
+		if device in NO_TOUCH_DEVICES:
+			cmd.append('--disable-config-bool=ShowTouchControls')
+		else:
+			cmd.append('--enable-config-bool=ShowTouchControls')
 		if screen == 'pause':
 			cmd.append('--pause-screen-after=%s' % args.game_delay)
 			delay += args.game_delay

@@ -200,6 +200,7 @@ private:
 // For taking screenshots of a game from the command line. NativeInit() fills in the options.
 struct EmuScreenAutomation {
 	bool loadNewestState = false;
+	bool noRecent = false;
 	// Seconds after the game is ready to open the pause screen. Negative: don't.
 	double pauseScreenAfter = -1.0;
 	// When the game became ready (its savestate loaded or failed to, or there was none).

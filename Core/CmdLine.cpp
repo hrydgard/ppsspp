@@ -323,11 +323,14 @@ static const CommandLineParam g_autoParams[] = {
 	{POFF(devStore), CmdParamType::Bool, "dev-store", '\0', "Use dev-store.ppsspp.org for the Homebrew Store", CmdLineMode::Application},
 	{POFF(versionOverride), CmdParamType::String, "version-override", '\0', "Show this version on the main and About screens instead of the build's own", CmdLineMode::Application},
 	{POFF(mobileUI), CmdParamType::Bool, "mobile-ui", '\0', "Show the phone and tablet UI (Windows)", CmdLineMode::Application},
+	{POFF(tvUI), CmdParamType::Bool, "tv-ui", '\0', "Show the TV UI (Windows)", CmdLineMode::Application},
 	{POFF(hideExitButton), CmdParamType::Bool, "no-exit-button", '\0', "Leave the Exit button out of the main screen, like the iOS App Store build", CmdLineMode::Application},
 	{POFF(safeInsets), CmdParamType::String, "safe-insets", '\0', "Display safe insets in pixels, as LEFT,TOP,RIGHT,BOTTOM (Windows)", CmdLineMode::Application},
 	{POFF(screenshotFilenameSave), CmdParamType::String, "screenshot-save", '\0', "Save a PNG screenshot of the window's contents to FILE after --screenshot-delay, then exit", CmdLineMode::Application},
 	{POFF(screenshotDelay), CmdParamType::Double, "screenshot-delay", '\0', "Seconds to wait before the --screenshot-save screenshot (default 0.5). With a game, counted from when it's ready: its savestate loaded, or the pause screen opened", CmdLineMode::Application},
 	{POFF(loadNewestState), CmdParamType::Bool, "load-newest-state", '\0', "Load the game's newest savestate once it has booted", CmdLineMode::Application},
+	{POFF(noRecent), CmdParamType::Bool, "no-recent", '\0', "Don't add the booted game to the recent list", CmdLineMode::Application},
+	{POFF(defaultTouchLayout), CmdParamType::Bool, "default-touch-layout", '\0', "Use the default touch control layout for this run, without saving it", CmdLineMode::Application},
 	{POFF(pauseScreenAfter), CmdParamType::Double, "pause-screen-after", '\0', "Open the pause screen this many seconds after the game is ready (its savestate loaded)", CmdLineMode::Application},
 	// TODO: At some point we should maybe simply expose all config settings to be set directly from the command line automatically?
 };
@@ -408,6 +411,7 @@ int CommandLineOptions::PrintUsage(const char *progname, const char *situationTe
 		PRINT_STDOUT("  --ignore TESTNAME     ignore the specified test (may be repeated)\n");
 	}
 	PRINT_STDOUT("  --enable-config-bool=NAME  turn on the bool setting NAME (as in ppsspp.ini) for this run (may be repeated)\n");
+	PRINT_STDOUT("  --disable-config-bool=NAME turn it off\n");
 
 	PRINT_STDOUT("  --graphics=BACKEND    use a different gpu backend\n");
 	PRINT_STDOUT("                        options: gles, software, etc. (also opengl3.1, etc.)\n");
@@ -428,6 +432,7 @@ CommandLineParseResult CommandLineOptions::Parse(int argc, const char *argv[], C
 	constexpr std::string_view controlsOption = "--controlconfig=";
 	constexpr std::string_view logLevelOption = "--loglevel=";
 	constexpr std::string_view enableConfigBoolOption = "--enable-config-bool=";
+	constexpr std::string_view disableConfigBoolOption = "--disable-config-bool=";
 
 	// The rest is handled in NativeInit().
 	// NOTE: We don't increment i here, as we'll sometimes handle options that read the next argument.
@@ -572,6 +577,8 @@ CommandLineParseResult CommandLineOptions::Parse(int argc, const char *argv[], C
 		} else if (startsWith(argv[i], enableConfigBoolOption)) {
 			// Can be repeated, so not a regular auto-param.
 			enabledConfigBools.emplace_back(argv[i] + enableConfigBoolOption.size());
+		} else if (startsWith(argv[i], disableConfigBoolOption)) {
+			disabledConfigBools.emplace_back(argv[i] + disableConfigBoolOption.size());
 		} else if (equals(argv[i], "--ignore")) {
 			// Headless: skip a specific test. Can be repeated, so not a regular auto-param.
 			if (i + 1 < argc) {
@@ -821,6 +828,14 @@ void CommandLineOptions::ApplyToConfig() const {
 	for (const std::string &name : enabledConfigBools) {
 		if (!g_Config.ForceBoolSetting(name, true)) {
 			WARN_LOG(Log::System, "--enable-config-bool: There's no bool setting named '%s'", name.c_str());
+		}
+	}
+	if (defaultTouchLayout.value_or(false)) {
+		g_Config.ForceDefaultTouchLayout();
+	}
+	for (const std::string &name : disabledConfigBools) {
+		if (!g_Config.ForceBoolSetting(name, false)) {
+			WARN_LOG(Log::System, "--disable-config-bool: There's no bool setting named '%s'", name.c_str());
 		}
 	}
 

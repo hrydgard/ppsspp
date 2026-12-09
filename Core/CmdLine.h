@@ -292,6 +292,8 @@ struct CommandLineOptions {
 	std::optional<std::string> versionOverride;
 	// Windows: report a mobile device type, to get the phone and tablet UI.
 	std::optional<bool> mobileUI;
+	// Windows: report a TV device type, to get the TV UI.
+	std::optional<bool> tvUI;
 	// No Exit button on the main screen, like the iOS App Store build.
 	std::optional<bool> hideExitButton;
 	// Windows: "LEFT,TOP,RIGHT,BOTTOM" in pixels, the display's safe insets (notch, home indicator).
@@ -301,10 +303,16 @@ struct CommandLineOptions {
 	std::optional<double> screenshotDelay;
 	// Application: load the game's newest savestate once it has booted.
 	std::optional<bool> loadNewestState;
+	// Application: don't add the booted game to the recent list.
+	std::optional<bool> noRecent;
+	// Reset the touch control layout for this run, without saving it.
+	std::optional<bool> defaultTouchLayout;
 	// Application: open the pause screen this many seconds after the game is ready.
 	std::optional<double> pauseScreenAfter;
 	// Bool settings to turn on for this run, by ini name (--enable-config-bool, may be repeated).
 	std::vector<std::string> enabledConfigBools;
+	// And to turn off (--disable-config-bool).
+	std::vector<std::string> disabledConfigBools;
 };
 
 // Splits a command line string into arguments. Handles double quotes and backslash escapes.
