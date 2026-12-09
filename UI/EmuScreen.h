@@ -172,6 +172,7 @@ private:
 	double ignoreCharsUntil_ = 0.0;
 
 	UI::Button *cardboardDisableButton_ = nullptr;
+	UI::Button *memoryScannerButton_ = nullptr;
 
 	std::string extraAssertInfoStr_;
 
@@ -214,3 +215,4 @@ bool MustRunBehind();
 bool ShouldRunBehind();
 // The orientation of the output the game goes to (like a TV), if there's one. Its display layout is the one for that.
 bool GetGameOutputOrientation(ScreenManager *screenManager, DeviceOrientation *orientation);
+bool MemoryScannerAvailable();
