@@ -127,7 +127,8 @@ def take(args, edition, store, device, orientation, width, height, density, inse
 	]
 	if game:
 		# The delays count from when the savestate has loaded.
-		cmd += ['--load-newest-state', '--no-recent', '--disable-config-bool=ShowDeveloperMenu']
+		# The default layout is fitted to the screen, so a layout saved by an earlier run doesn't carry over.
+		cmd += ['--load-newest-state', '--no-recent', '--default-touch-layout', '--disable-config-bool=ShowDeveloperMenu']
 		if device in NO_TOUCH_DEVICES:
 			cmd.append('--disable-config-bool=ShowTouchControls')
 		else:

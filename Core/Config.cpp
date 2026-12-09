@@ -2012,6 +2012,22 @@ bool Config::ForceBoolSetting(std::string_view iniKey, bool value) {
 	return found;
 }
 
+void Config::ForceDefaultTouchLayout() {
+	forceDefaultTouchLayout_ = true;
+	touchControlsLandscape.ResetLayout();
+	touchControlsPortrait.ResetLayout();
+	// InitPadLayout() fills in positions for the screen, which mustn't be saved either.
+	const TouchControlConfig *blocks[] = { &touchControlsLandscape, &touchControlsPortrait };
+	for (const auto &[ptr, ref] : getPtrLUT()) {
+		for (const TouchControlConfig *block : blocks) {
+			const char *start = (const char *)block;
+			if ((const char *)ptr >= start && (const char *)ptr < start + sizeof(TouchControlConfig)) {
+				DoNotSaveSetting((void *)ptr);
+			}
+		}
+	}
+}
+
 // If we're in game specific mode, we need to:
 // * Save the game-specific settings to the game-specific ini file.
 // * Then, save the NON-game-specific settings ONLY to the regular ini file!
@@ -2149,6 +2165,10 @@ bool Config::Save(const char *saveReason) {
 void Config::PostLoadCleanup() {
 	for (const auto &[setting, value] : forcedBools_) {
 		*setting = value;
+	}
+	if (forceDefaultTouchLayout_) {
+		touchControlsLandscape.ResetLayout();
+		touchControlsPortrait.ResetLayout();
 	}
 
 	// JIT_IR is the same core as JIT now that every native JIT is IR-based, and the settings no

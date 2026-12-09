@@ -330,6 +330,7 @@ static const CommandLineParam g_autoParams[] = {
 	{POFF(screenshotDelay), CmdParamType::Double, "screenshot-delay", '\0', "Seconds to wait before the --screenshot-save screenshot (default 0.5). With a game, counted from when it's ready: its savestate loaded, or the pause screen opened", CmdLineMode::Application},
 	{POFF(loadNewestState), CmdParamType::Bool, "load-newest-state", '\0', "Load the game's newest savestate once it has booted", CmdLineMode::Application},
 	{POFF(noRecent), CmdParamType::Bool, "no-recent", '\0', "Don't add the booted game to the recent list", CmdLineMode::Application},
+	{POFF(defaultTouchLayout), CmdParamType::Bool, "default-touch-layout", '\0', "Use the default touch control layout for this run, without saving it", CmdLineMode::Application},
 	{POFF(pauseScreenAfter), CmdParamType::Double, "pause-screen-after", '\0', "Open the pause screen this many seconds after the game is ready (its savestate loaded)", CmdLineMode::Application},
 	// TODO: At some point we should maybe simply expose all config settings to be set directly from the command line automatically?
 };
@@ -828,6 +829,9 @@ void CommandLineOptions::ApplyToConfig() const {
 		if (!g_Config.ForceBoolSetting(name, true)) {
 			WARN_LOG(Log::System, "--enable-config-bool: There's no bool setting named '%s'", name.c_str());
 		}
+	}
+	if (defaultTouchLayout.value_or(false)) {
+		g_Config.ForceDefaultTouchLayout();
 	}
 	for (const std::string &name : disabledConfigBools) {
 		if (!g_Config.ForceBoolSetting(name, false)) {

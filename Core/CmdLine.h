@@ -305,6 +305,8 @@ struct CommandLineOptions {
 	std::optional<bool> loadNewestState;
 	// Application: don't add the booted game to the recent list.
 	std::optional<bool> noRecent;
+	// Reset the touch control layout for this run, without saving it.
+	std::optional<bool> defaultTouchLayout;
 	// Application: open the pause screen this many seconds after the game is ready.
 	std::optional<double> pauseScreenAfter;
 	// Bool settings to turn on for this run, by ini name (--enable-config-bool, may be repeated).
