@@ -395,6 +395,11 @@ std::string ParamSFOData::GenerateFakeID(const Path &filename) const {
 		path = filename;
 
 	std::string file = path.GetFilename();
+	// A homebrew booted through its EBOOT.PBP is named after its folder, like one booted through the
+	// folder. Otherwise every homebrew booted that way would share one ID, and their savestates.
+	if (equalsNoCase(file, "EBOOT.PBP") && path.CanNavigateUp()) {
+		file = path.NavigateUp().GetFilename();
+	}
 
 	// Deliberately byte-wise and ASCII-only. Filenames are UTF-8, and a plain char is signed on x86
 	// and unsigned on ARM - so summing chars directly gave Windows and Android different IDs for the
