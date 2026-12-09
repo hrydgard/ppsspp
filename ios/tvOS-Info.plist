@@ -8,6 +8,10 @@
 	<string>PPSSPP</string>
 	<key>CFBundleExecutable</key>
 	<string>PPSSPP</string>
+	<!-- Only exempt encryption: HTTPS goes through the OS (NSURLSession). Saves answering the export
+	     compliance question in App Store Connect for every build. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>CFBundleIdentifier</key>
 	<string>org.ppsspp.ppsspp</string>
 	<key>CFBundleInfoDictionaryVersion</key>
