@@ -124,6 +124,8 @@ def take(args, edition, store, device, orientation, width, height, density, inse
 		'--yres=%d' % height,
 		'--dpi=%s' % (density / 240.0),
 		'--screenshot-save=%s' % out_path,
+		# Leave the memstick's config as it was, whatever the run changes.
+		'--no-save-config',
 	]
 	if game:
 		# The delays count from when the savestate has loaded.
