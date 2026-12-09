@@ -52,6 +52,8 @@ public class NativeApp {
 	public static native void resizeOutput(int id, int width, int height);
 	public static native void removeOutput(int id);
 	public static native void setDeviceName(String name);
+	// What PpssppActivity found out about the displays, one per line, for System Information.
+	public static native void setDisplayList(String list);
 
 	public static native boolean isAtTopLevel();
 

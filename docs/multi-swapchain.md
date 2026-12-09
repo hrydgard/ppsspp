@@ -285,10 +285,16 @@ can be tested on its own.
   Casting to a Chromecast or an Android TV is mirroring only.
 - **Showing it:** while it's started, the activity watches `DisplayManager` and, when there's a
   `DISPLAY_CATEGORY_PRESENTATION` display, the backend is Vulkan and the setting says "Show the game"
-  (`queryConfig("externalDisplayOutput")`), shows an `ExternalDisplayPresentation` there. Displays that
-  are part of the device (a dual-screen handheld's second screen) are skipped, where Android can tell
-  (12 and up, `DeviceProductInfo.CONNECTION_TO_SINK_BUILT_IN`), and so are displays squarer than 3:2
-  and the one the activity itself is on (desktop windowing). The presentation isn't focusable, so
+  (`queryConfig("externalDisplayOutput")`), shows an `ExternalDisplayPresentation` there. Skipped
+  (`whyNotATv`): displays that are part of the device (a dual-screen handheld's second screen) where
+  Android can tell (the hidden `Display.getType()` says `INTERNAL`, or on 12 and up
+  `DeviceProductInfo.CONNECTION_TO_SINK_BUILT_IN`), virtual displays (`getType()` says `VIRTUAL`), on 12
+  and up displays without any product info unless they're wireless or simulated (a TV on a cable has
+  its EDID), displays squarer than 3:2, every display on an AYN device (#23311: the Odin 2 Max reports
+  one without having a second screen; `isExternalDisplayBlocked()`, which also hides the setting
+  through `SYSPROP_EXTERNAL_DISPLAY_BLOCKED`), and the one the activity itself is on (desktop windowing).
+  Every display, with what was made of it,
+  is in the log and in System Information (and its copied summary). The presentation isn't focusable, so
   the controller's keys, Back among them, stay with the activity. That's a `Presentation` with a `SurfaceView`, whose
   surface callbacks add, resize and remove a `Game` output through JNI. Otherwise Android mirrors.
   A backend change recreates the activity, which checks again.

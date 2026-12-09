@@ -132,6 +132,8 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 	// The game on a second display, while there's one (and the backend can draw to it) and we're started.
 	private ExternalDisplayPresentation externalDisplayPresentation;
 	private boolean externalDisplayWatched = false;
+	// The last display list sent to the native side (System Information).
+	private String lastDisplayDescription = "";
 	private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
 		@Override
 		public void onDisplayAdded(int displayId) {
@@ -443,6 +445,9 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 				sustainedPerfSupported = true;
 				NativeApp.sendMessageFromJava("sustained_perf_supported", "1");
 			}
+		}
+		if (isExternalDisplayBlocked()) {
+			NativeApp.sendMessageFromJava("external_display_blocked", "1");
 		}
 	}
 
@@ -1009,17 +1014,19 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 	// to a second surface (Vulkan) and the setting says so. Otherwise Android mirrors the phone there.
 	private void updateExternalDisplay() {
 		Display display = null;
+		DisplayManager displayManager = (DisplayManager)getSystemService(Context.DISPLAY_SERVICE);
+		// The display we're on (in desktop windowing, that can be the external one). Not the device's main one.
+		int ownDisplayId = getWindowManager().getDefaultDisplay().getDisplayId();
+		Display[] presentationDisplays = displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
 		if (externalDisplayWatched && "1".equals(NativeApp.queryConfig("externalDisplayOutput"))) {
-			DisplayManager displayManager = (DisplayManager)getSystemService(Context.DISPLAY_SERVICE);
-			// The display we're on (in desktop windowing, that can be the external one). Not the device's main one.
-			int ownDisplayId = getWindowManager().getDefaultDisplay().getDisplayId();
-			for (Display candidate : displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
-				if (candidate.getDisplayId() != ownDisplayId && !isBuiltInDisplay(candidate) && isTvShaped(candidate)) {
+			for (Display candidate : presentationDisplays) {
+				if (candidate.getDisplayId() != ownDisplayId && whyNotATv(candidate) == null) {
 					display = candidate;
 					break;
 				}
 			}
 		}
+		describeDisplays(displayManager.getDisplays(), presentationDisplays, ownDisplayId, display);
 		if (externalDisplayPresentation != null && (display == null || !externalDisplayPresentation.isShowing() || externalDisplayPresentation.getDisplay().getDisplayId() != display.getDisplayId())) {
 			dismissExternalDisplay();
 		}
@@ -1043,34 +1050,123 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		}
 	}
 
-	// A second screen that's part of the device (a dual-screen handheld's, a cover screen) isn't a TV, and
-	// the game shouldn't move there by itself. Only Android 12 and up can tell.
-	private static boolean isBuiltInDisplay(Display display) {
-		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-			return false;
+	// Display.getType()'s values. It's hidden API, so reading it can fail: getDisplayType returns -1 then.
+	private static final int DISPLAY_TYPE_INTERNAL = 1;
+	private static final int DISPLAY_TYPE_EXTERNAL = 2;
+	private static final int DISPLAY_TYPE_WIFI = 3;
+	private static final int DISPLAY_TYPE_OVERLAY = 4;
+	private static final int DISPLAY_TYPE_VIRTUAL = 5;
+
+	private static int getDisplayType(Display display) {
+		try {
+			Object type = Display.class.getMethod("getType").invoke(display);
+			return type instanceof Integer ? (Integer)type : -1;
+		} catch (Exception e) {
+			return -1;
 		}
-		DeviceProductInfo info = display.getDeviceProductInfo();
-		return info != null && info.getConnectionToSinkType() == DeviceProductInfo.CONNECTION_TO_SINK_BUILT_IN;
 	}
 
-	// A 4:3 or squarer display is a handheld's second screen (the AYN Thor's isn't reported as built in),
-	// not a TV, and the game shouldn't move there. TVs and monitors are 16:9 or 16:10.
-	private static boolean isTvShaped(Display display) {
-		if ("AYN".equalsIgnoreCase(Build.MANUFACTURER) && Build.MODEL != null && Build.MODEL.toLowerCase(Locale.ROOT).contains("thor")) {
-			return false;
+	private static String displayTypeName(int type) {
+		switch (type) {
+		case 0: return "UNKNOWN";
+		case DISPLAY_TYPE_INTERNAL: return "INTERNAL";
+		case DISPLAY_TYPE_EXTERNAL: return "EXTERNAL";
+		case DISPLAY_TYPE_WIFI: return "WIFI";
+		case DISPLAY_TYPE_OVERLAY: return "OVERLAY";
+		case DISPLAY_TYPE_VIRTUAL: return "VIRTUAL";
+		case -1: return "?";
+		default: return Integer.toString(type);
 		}
+	}
+
+	// Why the game shouldn't move to this presentation display by itself, or null if it should.
+	private static String whyNotATv(Display display) {
+		int type = getDisplayType(display);
+		if (type == DISPLAY_TYPE_INTERNAL) {
+			return "built in";
+		}
+		// Made by an app or the system (screen recording, casting to an app), not a screen.
+		if (type == DISPLAY_TYPE_VIRTUAL) {
+			return "virtual";
+		}
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+			// A second screen that's part of the device (a dual-screen handheld's, a cover screen).
+			DeviceProductInfo info = display.getDeviceProductInfo();
+			if (info != null && info.getConnectionToSinkType() == DeviceProductInfo.CONNECTION_TO_SINK_BUILT_IN) {
+				return "built in";
+			}
+			// A TV or monitor on a cable has product info, from its EDID. Wireless and simulated displays have none.
+			if (info == null && type != DISPLAY_TYPE_WIFI && type != DISPLAY_TYPE_OVERLAY) {
+				return "no product info";
+			}
+		}
+		// A 4:3 or squarer display is a handheld's second screen. TVs and monitors are 16:9 or 16:10.
 		DisplayMetrics metrics = new DisplayMetrics();
 		display.getRealMetrics(metrics);
 		int longSide = Math.max(metrics.widthPixels, metrics.heightPixels);
 		int shortSide = Math.min(metrics.widthPixels, metrics.heightPixels);
-		if (shortSide <= 0) {
-			return false;
+		if (shortSide <= 0 || (float)longSide / (float)shortSide < 1.5f) {
+			return "too square for a TV";
 		}
-		boolean tvShaped = (float)longSide / (float)shortSide >= 1.5f;
-		if (!tvShaped) {
-			Log.i(TAG, "Not showing the game on display " + display.getDisplayId() + " (" + display.getName() + "), " + metrics.widthPixels + "x" + metrics.heightPixels + " is too square for a TV");
+		// Last, so the log says if a rule above catches it.
+		if (isExternalDisplayBlocked()) {
+			return "blocked on this device";
 		}
-		return tvShaped;
+		return null;
+	}
+
+	// Devices that report presentation displays that aren't TVs. AYN's handhelds: the Thor's second screen, and
+	// one on the Odin 2 Max, which has no second screen (#23311). The setting is hidden on these.
+	private static boolean isExternalDisplayBlocked() {
+		return "AYN".equalsIgnoreCase(Build.MANUFACTURER);
+	}
+
+	// One line per display, for System Information and the log, with what we made of it.
+	private void describeDisplays(Display[] displays, Display[] presentationDisplays, int ownDisplayId, Display chosen) {
+		StringBuilder sb = new StringBuilder();
+		for (Display d : displays) {
+			DisplayMetrics metrics = new DisplayMetrics();
+			d.getRealMetrics(metrics);
+			sb.append('#').append(d.getDisplayId()).append(" \"").append(d.getName()).append("\" ");
+			sb.append(metrics.widthPixels).append('x').append(metrics.heightPixels);
+			sb.append(String.format(Locale.ROOT, " %.2fHz", d.getRefreshRate()));
+			sb.append(" type=").append(displayTypeName(getDisplayType(d)));
+			sb.append(String.format(Locale.ROOT, " flags=0x%x", d.getFlags()));
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+				DeviceProductInfo info = d.getDeviceProductInfo();
+				if (info == null) {
+					sb.append(" product=none");
+				} else {
+					sb.append(" product=\"").append(info.getName()).append("\" pnp=").append(info.getManufacturerPnpId());
+					sb.append(" sink=").append(info.getConnectionToSinkType());
+				}
+			}
+			boolean presentation = false;
+			for (Display p : presentationDisplays) {
+				if (p.getDisplayId() == d.getDisplayId()) {
+					presentation = true;
+					break;
+				}
+			}
+			sb.append(": ");
+			if (d.getDisplayId() == ownDisplayId) {
+				sb.append("ours");
+			} else if (!presentation) {
+				sb.append("not a presentation display");
+			} else if (chosen != null && chosen.getDisplayId() == d.getDisplayId()) {
+				sb.append("game shown here");
+			} else {
+				String why = whyNotATv(d);
+				sb.append(why != null ? "skipped, " + why : "would get the game");
+			}
+			sb.append('\n');
+		}
+		String description = sb.toString();
+		if (!description.equals(lastDisplayDescription)) {
+			lastDisplayDescription = description;
+			Log.i(TAG, "Displays:\n" + description);
+			NativeApp.setDisplayList(description);
+		}
 	}
 
 	private void dismissExternalDisplay() {

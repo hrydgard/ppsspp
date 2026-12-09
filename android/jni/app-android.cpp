@@ -137,6 +137,7 @@ static std::string boardName;
 // The name the user gave the device (like "Galaxy S26"). Set from the UI thread.
 static std::mutex g_deviceNameLock;
 static std::string g_deviceName;
+static std::vector<std::string> g_displayList;  // Also under g_deviceNameLock.
 
 std::string g_externalDir;  // Original external dir (root of Android storage).
 std::string g_extFilesDir;  // App private external dir.
@@ -194,6 +195,7 @@ static std::atomic<bool> renderLoopRunning;
 static std::atomic<bool> renderer_inited{false};
 
 static bool sustainedPerfSupported = false;
+static bool externalDisplayBlocked = false;
 static std::string g_installerName;
 
 // Written on the Java UI thread, read on the render thread.
@@ -363,6 +365,12 @@ std::vector<std::string> System_GetPropertyStringVec(SystemProperty prop) {
 	case SYSPROP_ADDITIONAL_STORAGE_DIRS:
 		return g_additionalStorageDirs;
 
+	case SYSPROP_DISPLAY_LIST:
+	{
+		std::lock_guard<std::mutex> guard(g_deviceNameLock);
+		return g_displayList;
+	}
+
 	case SYSPROP_TEMP_DIRS:
 	default:
 		return {};
@@ -435,6 +443,8 @@ bool System_GetPropertyBool(SystemProperty prop) {
 		return true;
 	case SYSPROP_SUPPORTS_SUSTAINED_PERF_MODE:
 		return sustainedPerfSupported;  // 7.0 introduced sustained performance mode as an optional feature.
+	case SYSPROP_EXTERNAL_DISPLAY_BLOCKED:
+		return externalDisplayBlocked;
 	case SYSPROP_HAS_TEXT_INPUT_DIALOG:
 		return androidVersion >= 11;  // honeycomb
 	case SYSPROP_HAS_TEXT_CLIPBOARD:
@@ -1054,6 +1064,14 @@ extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_setDeviceName(JNIEnv *e
 	g_deviceName = name;
 }
 
+extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_setDisplayList(JNIEnv *env, jclass, jstring jlist) {
+	std::vector<std::string> list;
+	SplitString(jlist ? GetJavaString(env, jlist) : "", '\n', list);
+	list.erase(std::remove(list.begin(), list.end(), std::string()), list.end());
+	std::lock_guard<std::mutex> guard(g_deviceNameLock);
+	g_displayList = std::move(list);
+}
+
 // Secondary outputs (a TV on HDMI, for one). The surface's window is kept until the output is removed.
 static std::mutex g_outputWindowsLock;
 static std::map<int, ANativeWindow *> g_outputWindows;
@@ -1525,6 +1543,8 @@ extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_sendMessageFromJava(JNI
 		System_PostUIMessage(UIMessage::SOFT_KEYBOARD_HIDDEN);
 	} else if (msg == "sustained_perf_supported") {
 		sustainedPerfSupported = true;
+	} else if (msg == "external_display_blocked") {
+		externalDisplayBlocked = true;
 	} else if (msg == "safe_insets") {
 		// INFO_LOG(Log::System, "Got insets: %s", prm.c_str());
 		// We don't bother with supporting exact rectangular regions. Safe insets are good enough.
