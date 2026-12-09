@@ -2445,6 +2445,10 @@ bool Config::CreateGameConfig(std::string_view gameId) {
 	if (gameId.empty()) {
 		return false;
 	}
+	if (!bSaveSettings) {
+		INFO_LOG(Log::Config, "Not creating the game config for %.*s - saving is off", STR_VIEW(gameId));
+		return false;
+	}
 	bool exists;
 	Path fullIniFilePath = GetGameConfigFilePath(searchPath_, gameId, &exists);
 
@@ -2458,6 +2462,10 @@ bool Config::CreateGameConfig(std::string_view gameId) {
 }
 
 bool Config::DeleteGameConfig(std::string_view gameId) {
+	if (!bSaveSettings) {
+		INFO_LOG(Log::Config, "Not deleting the game config for %.*s - saving is off", STR_VIEW(gameId));
+		return false;
+	}
 	bool exists = false;
 	Path fullIniFilePath = GetGameConfigFilePath(searchPath_, gameId, &exists);
 
@@ -2479,6 +2487,11 @@ bool Config::SaveGameConfig(const std::string &gameId, std::string_view titleFor
 	if (gameId_.empty()) {
 		INFO_LOG(Log::G3D, "Switching to game-specific mode for saving config: %s", gameId.c_str());
 		gameId_ = gameId;
+	}
+
+	if (!bSaveSettings) {
+		INFO_LOG(Log::Config, "Not saving the game config for %s - saving is off", gameId.c_str());
+		return true;
 	}
 
 	bool exists;

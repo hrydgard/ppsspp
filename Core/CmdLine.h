@@ -187,8 +187,6 @@ struct CommandLineOptions {
 	std::string configFilename = "";
 	std::string controlsConfigFilename = "";
 
-	bool optionS = false;   // a legacy option
-
 	std::optional<bool> oldAtrac;
 	std::optional<std::string> jitProfile;
 	std::optional<int> jitBench;
@@ -305,6 +303,8 @@ struct CommandLineOptions {
 	std::optional<bool> loadNewestState;
 	// Application: don't add the booted game to the recent list.
 	std::optional<bool> noRecent;
+	// Don't write any config files (the main ini, the controls ini, per-game configs).
+	std::optional<bool> noSaveConfig;
 	// Reset the touch control layout for this run, without saving it.
 	std::optional<bool> defaultTouchLayout;
 	// Application: open the pause screen this many seconds after the game is ready.
