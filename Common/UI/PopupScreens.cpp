@@ -71,7 +71,7 @@ bool PopupScreen::touch(const TouchInput &touch) {
 
 bool PopupScreen::key(const KeyInput &key) {
 	if (key.flags & KeyInputFlags::DOWN) {
-		if ((key.keyCode == NKCODE_ENTER || key.keyCode == NKCODE_NUMPAD_ENTER) && defaultButton_ && finishFrame_ < 0) {
+		if ((key.keyCode == NKCODE_ENTER || key.keyCode == NKCODE_NUMPAD_ENTER) && defaultButton_ && EnterTriggersDefault() && finishFrame_ < 0) {
 			UI::EventParams e{};
 			defaultButton_->OnClick.Trigger(e);
 			return true;
@@ -537,10 +537,12 @@ void PopupSliderChoice::HandleClick(EventParams &e) {
 }
 
 void PopupSliderChoice::HandleChange(EventParams &e) {
+	const bool popupOpen = e.b != 0;
 	e.v = this;
 	OnChange.Trigger(e);
 
-	if (restoreFocus_) {
+	// A live update comes while the popup is open, and taking focus then would move it out of the popup.
+	if (restoreFocus_ && !popupOpen) {
 		SetFocusedView(this, FocusFlags::CAUSE_SCREEN_CHANGE);
 	}
 }
@@ -681,6 +683,7 @@ void SliderPopupScreen::UpdateTextBox() {
 		EventParams e{};
 		e.v = nullptr;
 		e.a = *value_;
+		e.b = 1;  // The popup is still open.
 		OnChange.Trigger(e);
 	}
 }
