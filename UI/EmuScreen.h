@@ -118,6 +118,8 @@ private:
 	bool bootPending_ = true;
 	bool bootIsReset_ = false;
 	bool coldBootAllowed_ = true;  // Only explicit frontend launches, not guest reboots.
+	bool coldBootSession_ = false;  // Suppress transient XMB entries in Recents.
+	Path coldBootTarget_;  // Original UMD, retained until the firmware hands off.
 	Path gamePath_;
 	Path mountIso_;
 	std::optional<bool> umdAutoboot_;
@@ -203,6 +205,7 @@ private:
 struct EmuScreenAutomation {
 	bool loadNewestState = false;
 	bool explicitStateLoad = false;
+	bool screenshotRequested = false;
 	bool noRecent = false;
 	// Seconds after the game is ready to open the pause screen. Negative: don't.
 	double pauseScreenAfter = -1.0;

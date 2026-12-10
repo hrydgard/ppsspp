@@ -2443,6 +2443,33 @@ bool Config::HasGameConfig(std::string_view gameId) {
 	return exists;
 }
 
+bool Config::CanColdBootUMD(std::string_view gameId) const {
+	// Preserve state loading and custom frontend overrides. Don't use an untrusted
+	// disc ID as a filename unless it consists only of ASCII letters and digits.
+	if (iAutoLoadSaveState != 0 || IsGameSpecific() || !appendedConfigFileName_.empty() ||
+		gameId.empty() || !std::all_of(gameId.begin(), gameId.end(), [](char c) {
+			return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+		})) {
+		return false;
+	}
+
+	bool exists = false;
+	const Path path = GetGameConfigFilePath(searchPath_, gameId, &exists);
+	if (!exists)
+		return true;
+
+	IniFile ini;
+	if (!ini.Load(path))
+		return false;
+	const Section *general = ini.GetSection("General");
+	if (!general)
+		return true;
+	if (!general->HasKey("AutoLoadSaveState"))
+		return true;
+	int autoLoad = 0;
+	return general->Get("AutoLoadSaveState", &autoLoad) && autoLoad == 0;
+}
+
 bool Config::CreateGameConfig(std::string_view gameId) {
 	if (gameId.empty()) {
 		return false;

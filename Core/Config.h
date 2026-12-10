@@ -831,6 +831,8 @@ public:
 	void UnloadGameConfig();
 
 	bool HasGameConfig(std::string_view gameId);
+	// Inspect the target's auto-load setting without applying its config to the XMB.
+	bool CanColdBootUMD(std::string_view gameId) const;
 	bool IsGameSpecific() const { return !gameId_.empty(); }
 	// False if the last Load() couldn't read the ini (missing, or the memory stick isn't reachable) and fell back to defaults.
 	bool LoadedFromFile() const { return loadedFromFile_; }
