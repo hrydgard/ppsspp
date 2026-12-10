@@ -363,6 +363,22 @@ private:
 	const bool portrait_;
 };
 
+class DashboardAmbientView : public UI::View {
+public:
+	DashboardAmbientView(UI::LayoutParams *params) : UI::View(params) {}
+	void Draw(UIContext &dc) override {
+		const float t = (float)time_now_d();
+		for (int i = 0; i < 18; ++i) {
+			const float seed = (float)i;
+			const float x = bounds_.x + bounds_.w * (0.08f + 0.84f * (0.5f + 0.5f * std::sin(seed * 12.7f + t * 0.035f)));
+			const float y = bounds_.y + bounds_.h * (0.12f + 0.76f * (0.5f + 0.5f * std::cos(seed * 8.3f - t * 0.045f)));
+			const float size = 2.0f + (i % 3);
+			Bounds particle(x, y, size, size);
+			dc.FillRoundRect(UI::Drawable((i % 2) ? 0x205DAAFF : 0x184D8DDF), particle, size);
+		}
+	}
+};
+
 class DashboardWaveView : public UI::View {
 public:
 	DashboardWaveView(UI::LayoutParams *params) : UI::View(params) {}
@@ -616,6 +632,7 @@ void MainScreen::CreateViews() {
 	profileBubble->OnClick.Handle(this, &MainScreen::OnCredits);
 
 	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
+	dashboard->Add(new DashboardAmbientView(new AnchorLayoutParams(FILL_PARENT, FILL_PARENT, 0, 0, 0, 0)));
 	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
 		new AnchorLayoutParams(0, 0, 0, 0));
 	rootLayout->SetSpacing(0.0f);
@@ -635,6 +652,9 @@ void MainScreen::CreateViews() {
 	LinearLayout *dpad = new LinearLayout(ORIENT_HORIZONTAL,
 		new AnchorLayoutParams(NONE, NONE, 18, 18));
 	dpad->SetSpacing(10.0f);
+	dpad->SetPadding(Margins(8, 6, 8, 6));
+	dpad->SetBG(Drawable(0x38202D44));
+	dpad->SetRoundCorners(RoundCorners::All);
 	Choice *leftButton = dpad->Add(new Choice("‹", new LayoutParams(52.0f, 48.0f)));
 	leftButton->SetRoundCorners(RoundCorners::All);
 	leftButton->OnClick.Add([moveDashboardFocus](EventParams &) { moveDashboardFocus(-1); });
@@ -647,6 +667,9 @@ void MainScreen::CreateViews() {
 	LinearLayout *selectedGameInfo = dashboard->Add(new LinearLayout(ORIENT_VERTICAL,
 		new AnchorLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0, NONE, 0, 18, Centering::Horizontal)));
 	selectedGameInfo->SetSpacing(5.0f);
+	selectedGameInfo->SetPadding(Margins(22, 10, 22, 10));
+	selectedGameInfo->SetBG(Drawable(0x38202D44));
+	selectedGameInfo->SetRoundCorners(RoundCorners::All);
 	selectedGameTitle_ = selectedGameInfo->Add(new TextView("SELECT A GAME", ALIGN_HCENTER, false));
 	selectedGameTitle_->SetTextColor(0xFFFFFFFF);
 	TextView *platformTag = selectedGameInfo->Add(new TextView("PSP  •  GAME", ALIGN_HCENTER, false));
@@ -846,6 +869,8 @@ void MainScreen::OnLoadFile(UI::EventParams &e) {
 }
 
 void MainScreen::DrawBackground(UIContext &dc) {
+	// Keep a consistent midnight base even before a game has been highlighted.
+	dc.FillRect(UI::Drawable(0xFF070B14), dc.GetBounds());
 	if (highlightedBackgrounds_.empty()) {
 		return;
 	}
