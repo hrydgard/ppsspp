@@ -634,6 +634,7 @@ public:
 			} else if (extension == ".pbp") {
 				info_->fileType = IdentifiedFileType::PSP_PBP;
 			}
+			info_->notDownloaded = true;
 			info_->MarkReadyNoLock(flags_);
 			return;
 		}

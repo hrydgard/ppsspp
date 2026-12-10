@@ -176,6 +176,7 @@ public:
 	GameRegion region = GameRegion::UNKNOWN;
 	IdentifiedFileType fileType;
 	bool hasConfig = false;
+	bool notDownloaded = false;  // An iCloud file that isn't on the device, so nothing was read from it.
 
 	// Pre read the data, create a texture the next time
 	GameInfoTex icon;
