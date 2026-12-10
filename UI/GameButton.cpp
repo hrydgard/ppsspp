@@ -104,8 +104,8 @@ static ImageID ChooseGameIcon(const std::shared_ptr<GameInfo> &ginfo) {
 void GameButton::GetContentDimensions(const UIContext &dc, float &w, float &h) const {
 	switch (viewMode_) {
 	case GameBrowserViewMode::GRID:
-		w = 144 * g_Config.fGameGridScale;
-		h = 80 * g_Config.fGameGridScale;
+		w = 180 * g_Config.fGameGridScale;
+		h = 100 * g_Config.fGameGridScale;
 		break;
 	case GameBrowserViewMode::LIST:
 		w = 500;
@@ -257,6 +257,16 @@ void GameButton::Draw(UIContext &dc) {
 			dropsize = 3;
 			iconBounds.y += iconYOffset * 2;
 			overlayBounds.y += iconYOffset * 2;
+		}
+
+		// Give the focused game a subtle console-dashboard zoom treatment.
+		// Keep the surrounding grid cell unchanged so navigation remains stable.
+		if (viewMode_ == GameBrowserViewMode::GRID && HasFocus()) {
+			const float grow = 4.0f * g_Config.fGameGridScale;
+			iconBounds.x -= grow;
+			iconBounds.y -= grow;
+			iconBounds.w += grow * 2.0f;
+			iconBounds.h += grow * 2.0f;
 		}
 
 		if (HasFocus()) {
