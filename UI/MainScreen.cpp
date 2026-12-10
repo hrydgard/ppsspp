@@ -571,7 +571,7 @@ void MainScreen::CreateViews() {
 		Choice *exitButton = buttonGroup->Add(new Choice(di->T("Exit")));
 		exitButton->OnClick.Add([](UI::EventParams &e) {
 			if (!g_Config.Save("MainScreen::OnExit")) {
-				System_Toast("Failed to save settings!\\nCheck permissions, or try to restart the device.");
+				System_Toast("Failed to save settings!\nCheck permissions, or try to restart the device.");
 			}
 			UpdateUIState(UISTATE_EXIT);
 			System_ExitApp();
