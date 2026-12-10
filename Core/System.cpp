@@ -454,6 +454,15 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 		// ERROR_LOG(Log::Loader, "PBP directory resolution failed.");
 	{
 		const bool hasSFO = LoadParamSFOFromPBP(fileLoader);
+		if (hasSFO && g_paramSFO.GetValueString("DISC_ID") == "MSTKUPDATE") {
+			// A firmware updater only runs far enough to crash: its VSH libraries want memory partitions
+			// a game boot doesn't set up. The game list offers to install it instead (InstallUpdateScreen),
+			// but it can also be started from a shortcut, "Open with" or the game's info screen.
+			ERROR_LOG(Log::Loader, "Not booting a firmware updater");
+			auto er = GetI18NCategory(I18NCat::ERRORS);
+			*errorString = er->T("FirmwareUpdaterBoot", "This is a PSP system update. It can't be run, but its firmware can be installed: open it from the game list, or use Settings > System > PSP firmware (XMB).");
+			return false;
+		}
 		if (hasSFO) {
 			InitMemorySizeForGame();
 		}

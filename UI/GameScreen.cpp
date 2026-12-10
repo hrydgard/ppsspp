@@ -792,7 +792,7 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 		Choice *btnInstallFirmware = parent->Add(new Choice(iz->T("Install PSP firmware update"), ImageID("I_FOLDER_UPLOAD")));
 		const BundledUpdateInfo update = info_->bundledUpdate;
 		btnInstallFirmware->OnClick.Add([this, update](UI::EventParams &e) {
-			screenManager()->push(new InstallUpdateScreen(gamePath_, update.title, false, update.archiveSize));
+			screenManager()->push(new InstallUpdateScreen(gamePath_, update.title, update.archiveSize));
 		});
 	}
 
