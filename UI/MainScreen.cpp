@@ -624,8 +624,8 @@ void MainScreen::CreateViews() {
 	Choice *playSelected = showcase->Add(new Choice("Play", new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT)));
 	playSelected->SetRoundCorners(RoundCorners::All);
 	playSelected->OnClick.Add([this](UI::EventParams &) {
-		if (!highlightedGamePath_.empty() && g_GameManager.GetState() != GameManagerState::INSTALLING) {
-			LaunchFile(screenManager(), nullptr, highlightedGamePath_);
+		if (!selectedDashboardGamePath_.empty() && g_GameManager.GetState() != GameManagerState::INSTALLING) {
+			LaunchFile(screenManager(), nullptr, selectedDashboardGamePath_);
 		}
 	});
 	rootLayout->Add(showcase);
@@ -893,6 +893,7 @@ void MainScreen::OnGameHighlight(UI::EventParams &e) {
 	}
 
 	highlightedGamePath_ = path;
+	selectedDashboardGamePath_ = path;
 	if (selectedGameTitle_) {
 		std::shared_ptr<GameInfo> selectedInfo = g_gameInfoCache->GetInfo(nullptr, path, GameInfoFlags::PARAM_SFO);
 		selectedGameTitle_->SetText(selectedInfo && !selectedInfo->GetTitle().empty() ? selectedInfo->GetTitle() : path.GetFilename());
@@ -926,6 +927,7 @@ void MainScreen::OnGameSelectedForDashboard(UI::EventParams &e) {
 	}
 
 	highlightedGamePath_ = path;
+	selectedDashboardGamePath_ = path;
 	InstantHighlight(path);
 	std::shared_ptr<GameInfo> selectedInfo = g_gameInfoCache->GetInfo(nullptr, path, GameInfoFlags::PARAM_SFO);
 	if (selectedGameTitle_) {
