@@ -248,7 +248,7 @@ void FirmwareScreen::BrowseForUpdater() {
 		const Path path(value);
 		std::shared_ptr<GameInfo> info = g_gameInfoCache->GetInfo(nullptr, path, GameInfoFlags::PARAM_SFO, nullptr, GameInfoFlags::EMPTY, TaskPriority::HIGH);
 		info->WaitUntilReady(GameInfoFlags::PARAM_SFO);
-		screenManager()->push(new InstallUpdateScreen(path, info->GetTitle(), false));
+		screenManager()->push(new InstallUpdateScreen(path, info->GetTitle()));
 	});
 }
 

@@ -29,16 +29,16 @@
 #include "Common/UI/ViewGroup.h"
 
 #include "Core/ConfigValues.h"
+#include "Core/System.h"
 #include "Core/Util/PathUtil.h"
 
 #include "UI/BackgroundAudio.h"
 #include "UI/InstallUpdateScreen.h"
 #include "UI/MiscViews.h"
-#include "UI/EmuScreen.h"
 
-InstallUpdateScreen::InstallUpdateScreen(const Path &path, std::string_view title, bool allowRun, u64 archiveSize)
+InstallUpdateScreen::InstallUpdateScreen(const Path &path, std::string_view title, u64 archiveSize)
 	: UITwoPaneBaseDialogScreen(Path(), TwoPaneFlags::SettingsToTheRight | TwoPaneFlags::ContentsCanScroll),
-	path_(path), title_(title), allowRun_(allowRun) {
+	path_(path), title_(title) {
 	destination_ = GetSysDirectory(DIRECTORY_NAND);
 
 	fileSize_ = archiveSize;
@@ -77,9 +77,17 @@ void InstallUpdateScreen::CreateContentViews(UI::ViewGroup *parent) {
 		container->Add(new TextView(StringFromFormat("%s: %s", st->T_cstr("Size"), NiceSizeFormat(fileSize_).c_str())));
 	}
 
-	container->Add(new Spacer(12.0f));
-	container->Add(new TextView(iz->T("Install into folder")));
-	container->Add(new TextView(GetFriendlyPath(destination_)))->SetAlign(FLAG_WRAP_TEXT);
+	if (!installed_.version.empty()) {
+		auto sy = GetI18NCategory(I18NCat::SYSTEM);
+		container->Add(new TextWithImage(ImageID("I_PSP"), ApplySafeSubstitutions("%1: %2", sy->T("Installed firmware"), installed_.version)));
+	}
+
+	// Where it would go only matters if it isn't there already.
+	if (!SameVersionInstalled()) {
+		container->Add(new Spacer(12.0f));
+		container->Add(new TextView(iz->T("Install into folder")));
+		container->Add(new TextView(GetFriendlyPath(destination_)))->SetAlign(FLAG_WRAP_TEXT);
+	}
 
 	// Show a warning in cases where the existing firmware seems valid (and not just fonts-only for example).
 	if (overwrites_ && !installed_.version.empty()) {
@@ -96,6 +104,8 @@ void InstallUpdateScreen::CreateContentViews(UI::ViewGroup *parent) {
 				ApplySafeSubstitutions(
 					iz->T("DowngradeFirmware", "Firmware %1 is installed. Going back to the older %2 resets the XMB's settings, like the theme and colors, the next time it starts."),
 					installed_.version, newVersion)));
+		} else if (newNumber != 0 && newNumber == installedNumber) {
+			container->Add(new NoticeView(NoticeLevel::INFO, ApplySafeSubstitutions(iz->T("FirmwareAlreadyInstalled", "Firmware %1 is already installed."), installed_.version), ""));
 		} else if (newNumber != 0 && installedNumber != 0 && newNumber > installedNumber) {
 			// Nothing is lost, so not a warning.
 			container->Add(new NoticeView(NoticeLevel::INFO, di->T("Confirm Overwrite"),
@@ -120,21 +130,20 @@ void InstallUpdateScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopu
 	using namespace UI;
 
 	auto iz = GetI18NCategory(I18NCat::INSTALLZIP);
-	auto dev = GetI18NCategory(I18NCat::DEVELOPER);
 
 	LinearLayout *container = parent->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 0.0f, UI::Gravity::G_HCENTER, Margins(10))));
+	// What someone who opened an updater to run it wants, once its firmware is in. First, since then
+	// installing it again is the unusual thing to do.
+	auto sy = GetI18NCategory(I18NCat::SYSTEM);
+	launchChoice_ = container->Add(new Choice(sy->T("Launch XMB"), ImageID("I_PLAY")));
+	launchChoice_->OnClick.Add([this](UI::EventParams &e) {
+		System_PostUIMessage(UIMessage::REQUEST_GAME_BOOT, (destination_ / "flash0/vsh/module/vshmain.prx").ToString());
+	});
+
 	installChoice_ = container->Add(new Choice(iz->T("Install"), ImageID("I_FOLDER_UPLOAD")));
 	installChoice_->OnClick.Add([this](UI::EventParams &e) {
 		StartInstall();
 	});
-
-	if (allowRun_) {
-		// Not actually likely to work in any meaningful way, so we show a warning icon.
-		Choice *runChoice = container->Add(new Choice(dev->T("Run"), ImageID("I_WARNING")));
-		runChoice->OnClick.Add([this](UI::EventParams &e) {
-			screenManager()->switchScreen(new EmuScreen(path_));
-		});
-	}
 
 	progressBar_ = container->Add(new ProgressBar());
 	progressBar_->SetVisibility(V_GONE);
@@ -183,6 +192,9 @@ void InstallUpdateScreen::RefreshStatus() {
 		// There's no point installing the same firmware twice, but a failure can be retried.
 		installChoice_->SetEnabled(!installing && !succeeded);
 	}
+	if (launchChoice_) {
+		launchChoice_->SetVisibility(!installing && CanLaunchXMB() ? V_VISIBLE : V_GONE);
+	}
 	if (progressBar_) {
 		progressBar_->SetVisibility(installing ? V_VISIBLE : V_GONE);
 		if (installing) {
@@ -202,6 +214,16 @@ void InstallUpdateScreen::RefreshStatus() {
 			resultView_->SetVisibility(V_VISIBLE);
 		}
 	}
+}
+
+bool InstallUpdateScreen::SameVersionInstalled() const {
+	const int installedNumber = FirmwareVersionToInt(installed_.version);
+	return installedNumber != 0 && installedNumber == FirmwareVersionToInt(VersionFromUpdaterTitle(title_));
+}
+
+bool InstallUpdateScreen::CanLaunchXMB() const {
+	// A running game would be replaced, and only some versions can boot the XMB (see FirmwareScreen).
+	return SameVersionInstalled() && installed_.hasVsh && FirmwareVersionSupportsVSH(installed_.version) && !PSP_IsInited();
 }
 
 bool InstallUpdateScreen::key(const KeyInput &key) {
@@ -225,6 +247,10 @@ void InstallUpdateScreen::update() {
 				state_->stats.written, state_->stats.failed);
 			// Its XMB sounds become our UI sounds.
 			g_BackgroundAudio.SFX().ReloadSamples();
+			// For the installed version and "Launch XMB".
+			ReadInstalledFirmwareInfo(destination_, &installed_, false);
+			overwrites_ = installed_.anythingInstalled;
+			RecreateViews();
 		} else {
 			ERROR_LOG(Log::Loader, "Failed to install the updater: %s", state_->error.c_str());
 		}
