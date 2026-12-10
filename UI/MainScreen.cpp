@@ -572,11 +572,18 @@ void MainScreen::CreateViews() {
 	// Reference-inspired console shell: compact brand row, labeled navigation,
 	// large centered game area, and touch controls kept away from the covers.
 	LinearLayout *brandBar = root_->Add(new LinearLayout(ORIENT_HORIZONTAL,
-		new LinearLayoutParams(FILL_PARENT, 58.0f, Margins(18, 8, 18, 0))));
+		new LinearLayoutParams(FILL_PARENT, 76.0f, Margins(18, 6, 18, 0))));
 	brandBar->SetSpacing(12.0f);
-	brandBar->Add(new LogoView(false, new LinearLayoutParams(112.0f, 48.0f)));
+	LinearLayout *brandIdentity = brandBar->Add(new LinearLayout(ORIENT_VERTICAL,
+		new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT)));
+	brandIdentity->SetSpacing(0.0f);
+	brandIdentity->Add(new LogoView(false, new LinearLayoutParams(112.0f, 44.0f)));
+	TextView *uiCredit = brandIdentity->Add(new TextView("Re-designed (unofficial) by Aronna Chowdhury", ALIGN_LEFT, true));
+	uiCredit->SetTextColor(0xFFE0E7F0);
+	TextView *uiCreditLink = brandIdentity->Add(new TextView("github.com/aronnachy-cyber", ALIGN_LEFT, true));
+	uiCreditLink->SetTextColor(0xFF9EADBF);
 	brandBar->Add(new Spacer(new LinearLayoutParams(1.0f)));
-	TextView *profileStatus = brandBar->Add(new TextView("●  PPSSPP", ALIGN_RIGHT, false,
+	TextView *profileStatus = brandBar->Add(new TextView("PPSSPP  •  UNOFFICIAL UI", ALIGN_RIGHT, true,
 		new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT)));
 	profileStatus->SetTextColor(0xFFE0E7F0);
 
