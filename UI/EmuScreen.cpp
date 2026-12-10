@@ -322,6 +322,7 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 				waitedForCloudDownload_ = false;
 				g_gameInfoCache->Forget(gamePath_);
 			}
+			DropCloudLaunch();
 			break;
 		}
 	}

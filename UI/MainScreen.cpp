@@ -68,6 +68,12 @@ bool MainScreen::showHomebrewTab = false;
 static Path g_cloudLaunchPath;
 #endif
 
+void DropCloudLaunch() {
+#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+	g_cloudLaunchPath.clear();
+#endif
+}
+
 static void LaunchInEmuScreen(ScreenManager *screenManager, Screen *currentScreen, EmuScreen *emuScreen) {
 	if (currentScreen) {
 		screenManager->cancelScreensAbove(currentScreen);
@@ -94,6 +100,7 @@ static void LaunchFile(ScreenManager *screenManager, Screen *currentScreen, cons
 			g_OSD.Show(OSDType::MESSAGE_WARNING, error);
 			return;
 		default:
+			DropCloudLaunch();
 			break;
 		}
 	}

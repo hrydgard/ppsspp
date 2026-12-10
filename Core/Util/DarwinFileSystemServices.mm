@@ -158,11 +158,21 @@ bool DarwinIsNotDownloaded(const Path &path) {
 	if (path.Type() != PathType::NATIVE) {
 		return false;
 	}
+	// Outside our sandbox, we only have access while a file loader has the file open, and without it
+	// iOS says a downloaded file isn't. So start access from its bookmark first, like the loader does.
+	const std::string key = path.ToString();
+	if (activeAccessTokens.find(key) == activeAccessTokens.end()) {
+		NSDictionary *bookmarks = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"SecureBookmarks"];
+		if (bookmarks[@(key.c_str())]) {
+			DarwinFileSystemServices::reauthorizeBookmarkByPath(path);
+		}
+	}
 	NSURL *url = [NSURL fileURLWithPath:@(path.c_str())];
 	NSString *status = nil;
 	if (![url getResourceValue:&status forKey:NSURLUbiquitousItemDownloadingStatusKey error:nil] || !status) {
 		return false;
 	}
+	DEBUG_LOG(Log::System, "iCloud status of %s: %s", key.c_str(), status.UTF8String);
 	return [status isEqualToString:NSURLUbiquitousItemDownloadingStatusNotDownloaded];
 }
 

@@ -39,6 +39,10 @@ struct HighlightedBackground {
 	double endTime;
 };
 
+// Drops a launch from the menu that waits for an iCloud download, when another game starts. The
+// download carries on. Does nothing except on iOS.
+void DropCloudLaunch();
+
 class MainScreen : public UIBaseScreen {
 public:
 	MainScreen();
