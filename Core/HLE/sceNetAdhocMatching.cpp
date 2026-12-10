@@ -392,7 +392,9 @@ void sendCancelPacket(SceNetAdhocMatchingContext * context, SceNetEtherAddr * ma
 	}
 
 	// Delete Peer
-	else {
+	else if (context->mode == PSP_ADHOC_MATCHING_MODE_P2P && peer->state == PSP_ADHOC_MATCHING_PEER_CANCEL_IN_PROGRESS) {
+		deletePeer(context, peer);
+	} else {
 		// Instead of removing peer immediately, We should give a little time before removing the peer and let it timed out? so it can send the BYE packet when stopping AdhocMatching after Canceling it
 		peer->lastping = CoreTiming::GetGlobalTimeUsScaled();
 	}
@@ -986,9 +988,8 @@ void actOnCancelPacket(SceNetAdhocMatchingContext * context, SceNetEtherAddr * s
 			// Spawn Leave / Kick Event
 			spawnLocalEvent(context, PSP_ADHOC_MATCHING_EVENT_LEAVE, sendermac, optlen, opt);
 
-			// Delete Peer from List
-			//deletePeer(context, peer);
-			peer->lastping = 0;
+			// Delete Peer from List so we don't immediately time out and bounce CANCEL back.
+			deletePeer(context, peer);
 		}
 
 		// Cancel Join Request
@@ -996,9 +997,9 @@ void actOnCancelPacket(SceNetAdhocMatchingContext * context, SceNetEtherAddr * s
 			// Spawn Request Cancel Event
 			spawnLocalEvent(context, PSP_ADHOC_MATCHING_EVENT_CANCEL, sendermac, optlen, opt);
 
-			// Delete Peer from List
-			//deletePeer(context, peer);
-			peer->lastping = 0;
+			// Back to a known peer from its hellos, without triggering a spurious TIMEOUT.
+			peer->state = PSP_ADHOC_MATCHING_PEER_OFFER;
+			peer->lastping = CoreTiming::GetGlobalTimeUsScaled();
 		}
 	}
 }
