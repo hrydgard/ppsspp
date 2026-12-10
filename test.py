@@ -630,6 +630,7 @@ tests_good = [
   "net/adhoc/pair/matching2",
   "net/adhoc/pair/matching3",
   "net/adhoc/pair/matchingorder",
+  "net/adhoc/pair/matchingp2p",
   "net/adhoc/pair/pdpleave",
   "net/adhoc/pair/ptpmsg",
   "net/adhoc/pair/ptppoll",

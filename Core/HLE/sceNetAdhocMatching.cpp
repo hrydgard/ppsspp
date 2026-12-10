@@ -391,9 +391,12 @@ void sendCancelPacket(SceNetAdhocMatchingContext * context, SceNetEtherAddr * ma
 		clearPeerList(context);
 	}
 
-	// Delete Peer
+	// A cancelled P2P partner is no longer a member, gets no TIMEOUT and can ask again, but it still gets
+	// a BYE when we stop (pspautotests net/adhoc/pair/matchingp2p).
 	else if (context->mode == PSP_ADHOC_MATCHING_MODE_P2P && peer->state == PSP_ADHOC_MATCHING_PEER_CANCEL_IN_PROGRESS) {
-		deletePeer(context, peer);
+		peer->state = PSP_ADHOC_MATCHING_PEER_OFFER;
+		peer->cancelledPartner = 1;
+		peer->lastping = CoreTiming::GetGlobalTimeUsScaled();
 	} else {
 		// Instead of removing peer immediately, We should give a little time before removing the peer and let it timed out? so it can send the BYE packet when stopping AdhocMatching after Canceling it
 		peer->lastping = CoreTiming::GetGlobalTimeUsScaled();
@@ -587,7 +590,8 @@ void sendByePacket(SceNetAdhocMatchingContext * context) {
 		// Peer of Interest. A client also says bye to a host it has left, which a PSP's host gets
 		// (pspautotests net/adhoc/pair/matching).
 		if (peer->state == PSP_ADHOC_MATCHING_PEER_PARENT || peer->state == PSP_ADHOC_MATCHING_PEER_CHILD || peer->state == PSP_ADHOC_MATCHING_PEER_P2P || peer->state == PSP_ADHOC_MATCHING_PEER_CANCEL_IN_PROGRESS ||
-			(context->mode == PSP_ADHOC_MATCHING_MODE_CHILD && peer->state == PSP_ADHOC_MATCHING_PEER_OFFER)) {
+			(context->mode == PSP_ADHOC_MATCHING_MODE_CHILD && peer->state == PSP_ADHOC_MATCHING_PEER_OFFER) ||
+			(context->mode == PSP_ADHOC_MATCHING_MODE_P2P && peer->state == PSP_ADHOC_MATCHING_PEER_OFFER && peer->cancelledPartner)) {
 			// Bye Opcode
 			uint8_t opcode = PSP_ADHOC_MATCHING_PACKET_BYE;
 
@@ -681,6 +685,9 @@ void actOnHelloPacket(SceNetAdhocMatchingContext * context, SceNetEtherAddr * se
 				context->peerlist = peer;
 				peerlock.unlock();
 			}
+		} else {
+			// Still there. Only reached while not paired, so this doesn't keep a partner alive.
+			peer->lastping = CoreTiming::GetGlobalTimeUsScaled();
 		}
 
 		// Peer available now
@@ -988,8 +995,11 @@ void actOnCancelPacket(SceNetAdhocMatchingContext * context, SceNetEtherAddr * s
 			// Spawn Leave / Kick Event
 			spawnLocalEvent(context, PSP_ADHOC_MATCHING_EVENT_LEAVE, sendermac, optlen, opt);
 
-			// Delete Peer from List so we don't immediately time out and bounce CANCEL back.
-			deletePeer(context, peer);
+			// Back to a peer known from its hellos, so that its BYE still gets through when it stops
+			// (pspautotests net/adhoc/pair/matchingp2p).
+			peer->state = PSP_ADHOC_MATCHING_PEER_OFFER;
+			peer->cancelledPartner = 0;
+			peer->lastping = CoreTiming::GetGlobalTimeUsScaled();
 		}
 
 		// Cancel Join Request
