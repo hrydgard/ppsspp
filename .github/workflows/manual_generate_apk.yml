@@ -1,5 +1,8 @@
 name: Manual Generate Android APK
 on:
+  push:
+    branches:
+      - feature/ps5-dashboard-ui
   workflow_dispatch:
     inputs:
 
