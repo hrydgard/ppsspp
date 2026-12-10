@@ -608,7 +608,7 @@ void MainScreen::CreateViews() {
 			PlayUISound(UISound::SELECT);
 		}
 	};
-	LinearLayout *dpad = new LinearLayout(ORIENT_VERTICAL);
+	LinearLayout *dpad = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(NONE, NONE, 12, 12));
 	dpad->SetSpacing(4.0f);
 	auto addDpadButton = [&dpad, &moveDashboardFocus](std::string_view label, FocusMove direction) {
 		Choice *button = new Choice(label, new LayoutParams(48.0f, 44.0f));
@@ -630,7 +630,7 @@ void MainScreen::CreateViews() {
 	dpadBottom->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
 	addDpadButton("↓", FocusMove::DOWN);
 	dpadBottom->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
-	dashboard->Add(dpad, new AnchorLayoutParams(NONE, NONE, 12, 12));
+	dashboard->Add(dpad);
 
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);
