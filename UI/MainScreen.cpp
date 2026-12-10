@@ -468,6 +468,12 @@ void MainScreen::CreateViews() {
 
 	tabHolder_->SetClip(true);
 
+	// Use the cover-art carousel as the default presentation for the console hub.
+	// This also upgrades existing PPSSPP configs that previously defaulted to list mode.
+	g_Config.iGameBrowserView1 = (int)GameBrowserViewMode::GRID;
+	g_Config.iGameBrowserView2 = (int)GameBrowserViewMode::GRID;
+	g_Config.iGameBrowserView3 = (int)GameBrowserViewMode::GRID;
+
 	bool showRecent = g_Config.iMaxRecent > 0;
 	bool hasStorageAccess = !System_GetPropertyBool(SYSPROP_SUPPORTS_PERMISSIONS) ||
 		System_GetPermissionStatus(SYSTEM_PERMISSION_STORAGE) == PERMISSION_STATUS_GRANTED;
