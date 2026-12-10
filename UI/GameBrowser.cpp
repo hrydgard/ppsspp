@@ -25,6 +25,7 @@
 #include "Common/UI/View.h"
 #include "Common/UI/ViewGroup.h"
 #include "Common/UI/Root.h"
+#include "Common/UI/ScrollView.h"
 #include "Common/UI/ScreenManager.h"
 
 #include "Common/Net/URL.h"
@@ -526,15 +527,22 @@ void GameBrowser::Refresh() {
 	gridSettingsChoice->OnClick.Handle(this, &GameBrowser::GridSettingsClick);
 
 	if (gridStyle) {
-		// Measure sets the cell size.
-		gameGrid_ = new UI::GridLayoutList(UI::GridLayoutSettings(), new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(0, 0, 6, 0)));
-		gameList_ = gameGrid_;
+		// Console-style horizontal game carousel. Keep the list inside a horizontal
+		// ScrollView so touch, keyboard, and controller focus can browse every game.
+		ScrollView *carousel = Add(new ScrollView(ORIENT_HORIZONTAL,
+			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(0, 4, 6, 12))));
+		carousel->SetShadows(false);
+		LinearLayoutList *items = carousel->Add(new LinearLayoutList(ORIENT_HORIZONTAL,
+			new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT)));
+		items->SetSpacing(14.0f);
+		gameList_ = items;
+		gameGrid_ = nullptr;
 	} else {
 		UI::LinearLayout *gl = new UI::LinearLayoutList(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT));
 		gl->SetSpacing(6.0f);
 		gameList_ = gl;
+		Add(gameList_);
 	}
-	Add(gameList_);
 
 	// Find games in the current directory and create new ones.
 	std::vector<GameButton *> dirButtons;
@@ -576,7 +584,7 @@ void GameBrowser::Refresh() {
 
 			if (!isGame && !isSaveData) {
 				if (browseFlags_ & BrowseFlags::NAVIGATE) {
-					dirButtons.push_back(new GameButton(GameButtonType::Dir, fileInfo[i].fullName, lastViewMode_, new UI::LinearLayoutParams(UI::FILL_PARENT, UI::FILL_PARENT)));
+					dirButtons.push_back(new GameButton(GameButtonType::Dir, fileInfo[i].fullName, lastViewMode_, new UI::LinearLayoutParams(gridStyle ? UI::WRAP_CONTENT : UI::FILL_PARENT, UI::WRAP_CONTENT)));
 					if (fileInfo[i].fullName.IsNetworkRoot()) {
 						dirButtons.back()->SetAsAbsolute();
 					}
@@ -595,7 +603,7 @@ void GameBrowser::Refresh() {
 			if (!fileInfo.empty()) {
 				for (size_t i = 0; i < fileInfo.size(); i++) {
 					if (!fileInfo[i].isDirectory) {
-						GameButton *b = new GameButton(GameButtonType::Other, fileInfo[i].fullName, lastViewMode_, new UI::LinearLayoutParams(UI::FILL_PARENT, UI::WRAP_CONTENT));
+						GameButton *b = new GameButton(GameButtonType::Other, fileInfo[i].fullName, lastViewMode_, new UI::LinearLayoutParams(gridStyle ? UI::WRAP_CONTENT : UI::FILL_PARENT, UI::WRAP_CONTENT));
 						gameButtons.push_back(b);
 					}
 				}
@@ -606,14 +614,14 @@ void GameBrowser::Refresh() {
 	GameButton *upButton = nullptr;
 	if (browseFlags_ & BrowseFlags::NAVIGATE) {
 		if (path_.CanNavigateUp()) {
-			upButton = gameList_->Add(new GameButton(GameButtonType::Dir, Path(".."), lastViewMode_, new UI::LinearLayoutParams(UI::FILL_PARENT, UI::FILL_PARENT)));
+			upButton = gameList_->Add(new GameButton(GameButtonType::Dir, Path(".."), lastViewMode_, new UI::LinearLayoutParams(gridStyle ? UI::WRAP_CONTENT : UI::FILL_PARENT, UI::WRAP_CONTENT)));
 			upButton->OnClick.Handle(this, &GameBrowser::NavigateClick);
 		}
 
 		// Add any pinned paths before other directories.
 		auto pinnedPaths = GetPinnedPaths();
 		for (const auto &pinnedPath : pinnedPaths) {
-			GameButton *pinnedDir = gameList_->Add(new GameButton(GameButtonType::Dir, pinnedPath, lastViewMode_, new UI::LinearLayoutParams(UI::FILL_PARENT, UI::FILL_PARENT)));
+			GameButton *pinnedDir = gameList_->Add(new GameButton(GameButtonType::Dir, pinnedPath, lastViewMode_, new UI::LinearLayoutParams(gridStyle ? UI::WRAP_CONTENT : UI::FILL_PARENT, UI::WRAP_CONTENT)));
 			pinnedDir->OnClick.Handle(this, &GameBrowser::NavigateClick);
 			pinnedDir->SetPinned(true);
 			pinnedDir->SetAsAbsolute();
@@ -621,7 +629,7 @@ void GameBrowser::Refresh() {
 	}
 
 	if (listingPending_) {
-		gameList_->Add(new UI::TextView(mm->T("Loading..."), ALIGN_CENTER, false, new UI::LinearLayoutParams(UI::FILL_PARENT, UI::FILL_PARENT)));
+		gameList_->Add(new UI::TextView(mm->T("Loading..."), ALIGN_CENTER, false, new UI::LinearLayoutParams(UI::WRAP_CONTENT, UI::WRAP_CONTENT)));
 	}
 
 	for (size_t i = 0; i < dirButtons.size(); i++) {
@@ -661,7 +669,7 @@ void GameBrowser::Refresh() {
 		if (!gridStyle) {
 			caption = IsCurrentPathPinned() ? mm->T("UnpinPath", "Unpin") : mm->T("PinPath", "Pin");
 		}
-		UI::Choice *pinButton = gameList_->Add(new UI::Choice(caption, new UI::LinearLayoutParams(UI::FILL_PARENT, UI::FILL_PARENT)));
+		UI::Choice *pinButton = gameList_->Add(new UI::Choice(caption, new UI::LinearLayoutParams(gridStyle ? UI::WRAP_CONTENT : UI::FILL_PARENT, UI::WRAP_CONTENT)));
 		pinButton->OnClick.Handle(this, &GameBrowser::PinToggleClick);
 		pinButton->SetIconLeft(ImageID(IsCurrentPathPinned() ? "I_UNPIN" : "I_PIN"));
 		pinButton->SetRoundCorners();
