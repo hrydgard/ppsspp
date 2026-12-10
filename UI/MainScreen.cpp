@@ -607,6 +607,11 @@ void MainScreen::CreateViews() {
 	});
 	dashboard->Add(dpad);
 
+	// Keep the focused game's title visible on the mobile dashboard.
+	selectedGameTitle_ = dashboard->Add(new TextView("SELECT A GAME", ALIGN_HCENTER, false,
+		new AnchorLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0, NONE, 0, 18, Centering::Horizontal)));
+	selectedGameTitle_->SetTextColor(0xFFFFFFFF);
+
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);
 	} else if (tabHolder_->GetVisibility() != V_GONE) {
