@@ -931,8 +931,6 @@ void MainScreen::OnGameSelectedForDashboard(UI::EventParams &e) {
 	if (selectedGameTitle_) {
 		selectedGameTitle_->SetText(selectedInfo && !selectedInfo->GetTitle().empty() ? selectedInfo->GetTitle() : path.GetFilename());
 	}
-	g_BackgroundAudio.SetGame(path);
-	lockBackgroundAudio_ = true;
 }
 
 void MainScreen::OnGameSettings(UI::EventParams &e) {
