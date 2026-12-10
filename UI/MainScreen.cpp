@@ -253,7 +253,7 @@ void MainScreen::CreateRecentTab() {
 	gameBrowsers_.push_back(tabRecentGames);
 
 	tabHolder_->AddTab(mm->T("Recent"), ImageID("I_START"), tabContainer);
-	tabRecentGames->OnChoice.Handle(this, &MainScreen::OnGameSelected);
+	tabRecentGames->OnChoice.Handle(this, &MainScreen::OnGameSelectedForDashboard);
 	tabRecentGames->OnHoldChoice.Handle(this, &MainScreen::OnGameSelected);
 	tabRecentGames->OnHighlight.Handle(this, &MainScreen::OnGameHighlight);
 }
@@ -286,7 +286,7 @@ GameBrowser *MainScreen::CreateBrowserTab(const Path &path, std::string_view tit
 		scrollView->RememberPosition(scrollPos);
 	}
 
-	gameBrowser->OnChoice.Handle(this, &MainScreen::OnGameSelected);
+	gameBrowser->OnChoice.Handle(this, &MainScreen::OnGameSelectedForDashboard);
 	gameBrowser->OnHoldChoice.Handle(this, &MainScreen::OnGameSelected);
 	gameBrowser->OnHighlight.Handle(this, &MainScreen::OnGameHighlight);
 
@@ -577,19 +577,35 @@ void MainScreen::CreateViews() {
 	rootLayout->Add(leftColumn);
 	dashboard->Add(rootLayout);
 
-	// Main-screen-only directional pad. It moves UI focus and is destroyed with
-	// MainScreen, so it never appears over an emulated game.
-	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
-	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
-		new AnchorLayoutParams(0, 0, 0, 0));
-	rootLayout->SetSpacing(0.0f);
-	leftColumn->ReplaceLayoutParams(new LinearLayoutParams(1.0f));
-	rootLayout->Add(header);
-	rootLayout->Add(leftColumn);
-
-	// Games launch directly when their cover is tapped; no separate Play panel.
-
-	dashboard->Add(rootLayout);
+	// Main-screen-only left/right D-pad. It moves focus between game covers.
+	// The controls are owned by this dashboard and never appear during gameplay.
+	auto moveDashboardFocus = [this](FocusMove direction) {
+		View *focused = GetFocusedView();
+		if (!focused) {
+			root_->SetFocus(FocusFlags::CAUSE_FOCUS_MOVE);
+			return;
+		}
+		View *next = root_->FindNeighbor(focused, direction, NeighborResult()).view;
+		if (next) {
+			next->SetFocus(FocusFlags::CAUSE_FOCUS_MOVE);
+			root_->SubviewFocused(next);
+			PlayUISound(UISound::SELECT);
+		}
+	};
+	LinearLayout *dpad = new LinearLayout(ORIENT_HORIZONTAL,
+		new AnchorLayoutParams(NONE, NONE, 16, 16));
+	dpad->SetSpacing(10.0f);
+	Choice *leftButton = dpad->Add(new Choice("‹", new LayoutParams(56.0f, 52.0f)));
+	leftButton->SetRoundCorners(RoundCorners::All);
+	leftButton->OnClick.Add([moveDashboardFocus](EventParams &) {
+		moveDashboardFocus(FocusMove::LEFT);
+	});
+	Choice *rightButton = dpad->Add(new Choice("›", new LayoutParams(56.0f, 52.0f)));
+	rightButton->SetRoundCorners(RoundCorners::All);
+	rightButton->OnClick.Add([moveDashboardFocus](EventParams &) {
+		moveDashboardFocus(FocusMove::RIGHT);
+	});
+	dashboard->Add(dpad);
 
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);
