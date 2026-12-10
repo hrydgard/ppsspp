@@ -472,48 +472,20 @@ void GameBrowser::Refresh() {
 	std::string pathStr = path_.GetPath().IsNetworkRoot() ? std::string(mm->T("Network")) : GetFriendlyPath(path_.GetPath(), aliasMatch_, aliasDisplay_);
 
 	if (browseFlags_ & BrowseFlags::NAVIGATE) {
-		Choice *homeChoice = topBar->Add(new Choice(ImageID("I_HOME_ICON"), new LayoutParams(WRAP_CONTENT, 64.0f)));
-		homeChoice->SetRoundCorners(RoundCorners::All);
-		homeChoice->OnClick.Handle(this, &GameBrowser::OnHomeClick);
-		if (System_GetPropertyBool(SYSPROP_HAS_ADDITIONAL_STORAGE)) {
-			Choice *sdCardChoice = topBar->Add(new Choice(ImageID("I_SDCARD"), new LayoutParams(WRAP_CONTENT, 64.0f)));
-			sdCardChoice->SetRoundCorners(RoundCorners::All);
-			sdCardChoice->OnClick.Handle(this, &GameBrowser::StorageClick);
-		}
-#if PPSSPP_PLATFORM(IOS_APP_STORE)
-		// Don't show a browse button, not meaningful to browse outside the documents folder it seems,
-		// as we can't list things like document folders of another app, as far as I can tell.
-		// However, we do show a Load.. button for picking individual files, that seems to work.
-#elif PPSSPP_PLATFORM(IOS) || PPSSPP_PLATFORM(MAC)
-		// on Darwin, we don't show the 'Browse' text alongside the image
-		// we show just the image, because we don't need to emphasize the button on Darwin
-		// (tvOS has no folder browser.)
-		if (System_GetPropertyBool(SYSPROP_HAS_FOLDER_BROWSER)) {
-			Choice *browseChoice = topBar->Add(new Choice(ImageID("I_FOLDER_OPEN"), new LayoutParams(WRAP_CONTENT, 64.0f)));
-			browseChoice->SetRoundCorners(RoundCorners::All);
-			browseChoice->OnClick.Handle(this, &GameBrowser::BrowseClick);
-		}
-#else
-		if ((browseFlags_ & BrowseFlags::BROWSE) && System_GetPropertyBool(SYSPROP_HAS_FOLDER_BROWSER)) {
-			// Collapse the button title on very small screens (Retroid Pocket) or portrait mode.
-			std::string_view browseTitle = (g_display.dp_xres <= 550 || portrait_) ? "" : mm->T("Browse");
-			Choice *browseChoice = topBar->Add(new Choice(browseTitle, ImageID("I_FOLDER_OPEN"), new LayoutParams(WRAP_CONTENT, 64.0f)));
-			browseChoice->SetRoundCorners(RoundCorners::All);
-			browseChoice->OnClick.Handle(this, &GameBrowser::BrowseClick);
-		}
+		// Home and SD-card shortcuts are intentionally omitted from the redesigned dashboard.
+		// Game import is available beside the profile button in the global header.
+#if !PPSSPP_PLATFORM(IOS_APP_STORE)
 		if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_TV) {
 			Choice *enterPathChoice = topBar->Add(new Choice(mm->T("Enter Path"), new LayoutParams(WRAP_CONTENT, 64.0f)));
 			enterPathChoice->SetRoundCorners(RoundCorners::All);
 			enterPathChoice->OnClick.Add([=](UI::EventParams &) {
-				auto mm = GetI18NCategory(I18NCat::MAINMENU);
 				System_InputBoxGetString(token_, mm->T("Enter Path"), path_.GetPath().ToString(), false, [=](std::string_view responseString, int responseValue) {
 					this->SetPath(Path(responseString));
-					});
 				});
+			});
 		}
 #endif
 	}
-
 	if (!isRecent && !gridStyle) {
 		Add(new TextView(pathStr, ALIGN_VCENTER | FLAG_WRAP_TEXT, true, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(8, 0, 8, 0))));
 	}

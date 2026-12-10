@@ -543,7 +543,6 @@ void MainScreen::CreateViews() {
 	Button *focusButton = nullptr;
 	if (hasStorageAccess) {
 		CreateBrowserTab(Path(g_Config.currentDirectory), "Games", "How to get games", getGamesUri, BrowseFlags::STANDARD, &g_Config.iGameBrowserView2, &g_Config.fGameListScrollPosition);
-		CreateBrowserTab(GetSysDirectory(DIRECTORY_GAME), "Homebrew & Demos", "How to get homebrew & demos", getHomebrewUri, BrowseFlags::HOMEBREW_STORE, &g_Config.iGameBrowserView3, &g_Config.fHomebrewScrollPosition);
 
 		if (g_Config.bRemoteTab && !g_Config.sLastRemoteISOServer.empty()) {
 			Path remotePath(FormatRemoteISOUrl(g_Config.sLastRemoteISOServer.c_str(), g_Config.iLastRemoteISOPort, RemoteSubdir().c_str()));
@@ -554,8 +553,8 @@ void MainScreen::CreateViews() {
 		if (g_lastMainScreenTab >= 0 && g_lastMainScreenHadRecent == showRecent) {
 			tabHolder_->SetCurrentTab(g_lastMainScreenTab, true);
 		} else {
-			// 0 is Recent, 1 is Games, 2 is Homebrew & Demos.
-			int defaultTab = std::clamp(g_Config.iDefaultTab, 0, 2);
+			// 0 is Recent, 1 is Games. Homebrew & Demos is removed from this dashboard.
+			int defaultTab = std::clamp(g_Config.iDefaultTab, 0, 1);
 			if (defaultTab == 0 && (!showRecent || !g_recentFiles.HasAny())) {
 				// Nothing to show in Recent.
 				defaultTab = 1;
@@ -566,7 +565,7 @@ void MainScreen::CreateViews() {
 
 		if (backFromStore_ || showHomebrewTab) {
 			// After Games, which is first if there's no Recent tab.
-			tabHolder_->SetCurrentTab(showRecent ? 2 : 1, true);
+			tabHolder_->SetCurrentTab(showRecent ? 1 : 0, true);
 			backFromStore_ = false;
 			showHomebrewTab = false;
 		}
@@ -640,6 +639,9 @@ void MainScreen::CreateViews() {
 	dashboardClock_ = headerActions->Add(new TextView("PPSSPP  •  --:--", ALIGN_RIGHT, true,
 		new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT)));
 	dashboardClock_->SetTextColor(0xFFE0E7F0);
+	Choice *browseImport = headerActions->Add(new Choice(ImageID("I_FOLDER_OPEN"), new LinearLayoutParams(48.0f, 48.0f)));
+	browseImport->SetRoundCorners(RoundCorners::All);
+	browseImport->OnClick.Handle(this, &MainScreen::OnLoadFile);
 	Choice *profileBubble = headerActions->Add(new Choice("AC", new LinearLayoutParams(48.0f, 48.0f)));
 	profileBubble->SetRoundCorners(RoundCorners::All);
 	profileBubble->OnClick.Handle(this, &MainScreen::OnCredits);
