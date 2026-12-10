@@ -27,6 +27,7 @@ private:
 	struct ClickZone {
 		int index;
 		Bounds bounds;
+		bool cancel;  // A progress bar's cancel button.
 	};
 
 	// Argh, would really like to avoid this.

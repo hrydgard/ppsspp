@@ -82,6 +82,9 @@ public:
 	// bar that doesn't show a specific amount of progress.
 	void SetProgressBar(std::string_view id, std::string_view message, float minValue, float maxValue, float progress, float delay_s);
 	void RemoveProgressBar(std::string_view id, bool success, float delay_s);
+	// Gives the progress bar a cancel button. Then only that closes it, and it calls callback (on the UI
+	// thread, without the OSD's lock held).
+	void SetProgressBarCancelCallback(std::string_view id, std::function<void()> callback);
 
 	// Call every frame to keep the sidebar visible. Otherwise it'll fade out.
 	void NudgeIngameNotifications();
@@ -107,6 +110,7 @@ public:
 		OSDMessageFlags flags;
 
 		std::function<void()> clickCallback;
+		std::function<void()> cancelCallback;  // Progress bars only.
 
 		int instanceID;
 		double startTime;
@@ -122,6 +126,8 @@ public:
 
 	// TODO: Use something more stable than the index.
 	void ClickEntry(size_t index, double now);
+	// A progress bar's cancel button.
+	void CancelEntry(size_t index, double now);
 
 	static float FadeinTime() { return 0.1f; }
 	static float FadeoutTime() { return 0.25f; }
