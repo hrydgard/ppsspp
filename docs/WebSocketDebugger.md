@@ -309,6 +309,7 @@ file - this is just an index.
 | HLE | `hle.thread.list/wake/stop`, `hle.func.list/add/remove/removeRange/rename/scan`, `hle.func.hash` (the code hash and size of the analyzed function at an address, as `hardcodedHashes` in `MIPSAnalyst.cpp` needs them, and the name of the entry already matching it if any), `hle.module.list`, `hle.module.saveSymbols/loadSymbols` (save/load one module's symbols to/from its standard `PSP/SYSTEM/SYMBOLS/<moduleName>_<crc>.ppsym` file, shared across any game that loads the same module - see `SymbolMap::GetModuleSymbolsPath`), `hle.game.saveSymbols/loadSymbols` (the same for symbols that aren't inside any module - heap, stack, scratchpad, hardware registers - which describe one game's memory layout and so go to a per-game `PSP/SYSTEM/SYMBOLS/<gameID>_syms.ppsym` instead; see `SymbolMap::GetGameSymbolsPath`), `hle.backtrace` | `HLESubscriber.cpp` |
 | Data symbols | `hle.data.list/add/remove/rename` - label discovered data (structs, tables, buffers) with a name/type, same idea as `hle.func.*` but for `ST_DATA` symbols | `HLESubscriber.cpp` |
 | Kernel objects | `hle.object.list` (every live kernel object of every type at once, with an optional `type` filter - uid/type/name/one-line summary only); `hle.eventflag.list/info`, `hle.mutex.list/info`, `hle.semaphore.list/info`, `hle.msgpipe.list/info`, `hle.callback.list/info` (per-type full detail, including waiting-thread lists) - all read-only, never mutate kernel state | `HLEKernelObjectSubscriber.cpp` |
+| Media Engine | `me.status` (pc, halted/in reset, its interrupt controller and COP0 state). Its registers and memory go through the events above with `cpu: "me"`, see below | `CPUCoreSubscriber.cpp` |
 | GPU stats | `gpu.stats.get`, `gpu.stats.feed` | `GPUStatsSubscriber.cpp` |
 | GPU recording | `gpu.record.dump` | `GPURecordSubscriber.cpp` |
 | GPU buffers | `gpu.buffer.screenshot`, `gpu.buffer.renderColor/renderDepth/renderStencil`, `gpu.buffer.texture`, `gpu.buffer.clut` | `GPUBufferSubscriber.cpp` |
@@ -316,6 +317,24 @@ file - this is just an index.
 | Replay | `replay.begin/abort/flush/execute/status`, `replay.time.get/set` | `ReplaySubscriber.cpp` |
 | Client config | `broadcast.config.get/set`, `client.config.get/set` | `ClientConfigSubscriber.cpp` |
 | Log channels | `log.channels.list`, `log.channel.set` - query/change a log channel's level (string: `notice`/`error`/`warning`/`info`/`debug`/`verbose`) and/or enabled state, enabling one also turns logging as a whole on, which headless has off without `--log`; the `log` event itself (the passive message stream, unaffected by this) keeps its existing numeric `level`, see `LogBroadcaster.cpp` | `LogConfigSubscriber.cpp` |
+
+### The Media Engine
+
+When the Media Engine is emulated (`--me-core`, for homebrew that runs code on it), these events take an
+optional `cpu` parameter, `"main"` (the default) or `"me"`: `cpu.getAllRegs`, `cpu.getReg`, `cpu.setReg`,
+`cpu.evaluate`, `memory.read_u8/u16/u32`, `memory.read`, `memory.readString`, `memory.write_u8/u16/u32`,
+`memory.write`, `memory.search` and `memory.disasm`. With `"me"` they use the ME's registers and what it
+sees of memory: its eDRAM at 0 (and its mirrors), its own memory at 0x04000000, the boot page at
+0xBFC00000, and RAM. Expressions and disassembly read the same memory. A request for `"me"` fails when the
+ME isn't emulated, and `cpu` can't be combined with `thread`. `memory.searchDisasm` doesn't support it yet.
+
+`memory.read_u8/u16/u32` also read hardware registers whose reads have no side effects, as the chosen
+CPU sees them: the boot page from the main CPU, the ME's interrupt controller (0xBC300000) only from the ME.
+Writes to hardware registers are refused. `memory.disasm` for the ME has one instruction a line, no
+macros or data lines, and no branch guides.
+
+Breakpoints and stepping are main CPU only so far. Both CPUs stop together, since the ME runs as the
+main CPU catches it up.
 
 ## Enabling it
 

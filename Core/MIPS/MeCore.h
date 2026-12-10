@@ -112,6 +112,8 @@ bool Init();
 void Shutdown();
 // Creates or removes the ME to match the state.
 void DoState(PointerWrap &p);
+// The debugger's view of the ME's CPU. Null when the ME isn't emulated.
+MIPSDebugInterface *GetDebugInterface();
 
 // At kernel init, what the firmware sets up for the ME at boot: Sony's ME image at 0x88300000, and
 // me_wrapper's "SceMeRpc" sysevent handler.

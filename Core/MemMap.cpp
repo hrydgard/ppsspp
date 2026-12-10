@@ -837,6 +837,20 @@ bool ClearBlockShadow(u32 address, u32 value) {
 	return g_mainSpace.ClearBlockShadow(address, value);
 }
 
+u32 AddressSpace::ClampValidSizeAt(u32 address, u32 size) const {
+	if (!IsMediaEngine())
+		return Memory::ClampValidSizeAt(address, size);
+	// The Media Engine's regions all start and end on 4KB boundaries.
+	u32 valid = 0;
+	while (valid < size) {
+		const u32 next = address + valid;
+		if (next < address || !IsValidAddress(next))
+			break;
+		valid += 0x1000 - (next & 0xFFF);
+	}
+	return std::min(valid, size);
+}
+
 u32 AddressSpace::ReadBlockShadow(u32 address) const {
 	if (!blockShadow || !IsValid4AlignedAddress(address))
 		return 0;

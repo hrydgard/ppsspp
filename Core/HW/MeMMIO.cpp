@@ -46,6 +46,11 @@ class MeSysregDevice : public MMIODevice {
 public:
 	MeSysregDevice() : MMIODevice("ME sysreg", 0xBC100000, 0x100) {}
 
+	// Reads have no side effects.
+	bool Peek(MIPSState *mips, u32 offset, int size, u32 *value) override {
+		return Read(mips, offset, size, value);
+	}
+
 	bool Read(MIPSState *mips, u32 offset, int size, u32 *value) override {
 		if (offset == 0 && g_meState) {
 			// me_wrapper's bootstrap goes to the ME firmware's debug handler if this is set. Nothing
@@ -127,6 +132,11 @@ class MeInterruptDevice : public MMIODevice {
 public:
 	MeInterruptDevice() : MMIODevice("ME interrupts", 0xBC300000, 0x10) {}
 
+	// Reads have no side effects.
+	bool Peek(MIPSState *mips, u32 offset, int size, u32 *value) override {
+		return Read(mips, offset, size, value);
+	}
+
 	bool Read(MIPSState *mips, u32 offset, int size, u32 *value) override {
 		if (!g_meState || !IsME(mips)) {
 			return false;
@@ -167,6 +177,11 @@ class MeMemProtectDevice : public MMIODevice {
 public:
 	MeMemProtectDevice() : MMIODevice("ME memory protection", 0xBC000000, 0x50) {}
 
+	// Reads have no side effects.
+	bool Peek(MIPSState *mips, u32 offset, int size, u32 *value) override {
+		return Read(mips, offset, size, value);
+	}
+
 	bool Read(MIPSState *mips, u32 offset, int size, u32 *value) override {
 		if (!g_meState || (offset & 3)) {
 			return false;
@@ -194,6 +209,11 @@ public:
 class MeDmacplusDevice : public MMIODevice {
 public:
 	MeDmacplusDevice() : MMIODevice("DMACplus", 0xBC800000, 0x200) {}
+
+	// Reads have no side effects.
+	bool Peek(MIPSState *mips, u32 offset, int size, u32 *value) override {
+		return Read(mips, offset, size, value);
+	}
 
 	bool Read(MIPSState *mips, u32 offset, int size, u32 *value) override {
 		u32 *reg = Register(offset);
@@ -453,6 +473,11 @@ class MeVmeControlDevice : public MMIODevice {
 public:
 	MeVmeControlDevice() : MMIODevice("VME control", 0xBCC00000, 0x80) {}
 
+	// Reads have no side effects.
+	bool Peek(MIPSState *mips, u32 offset, int size, u32 *value) override {
+		return Read(mips, offset, size, value);
+	}
+
 	bool Read(MIPSState *mips, u32 offset, int size, u32 *value) override {
 		if (!g_meState || (offset & 3))
 			return false;
@@ -477,6 +502,11 @@ class MeClockDevice : public MMIODevice {
 public:
 	MeClockDevice() : MMIODevice("ME clocks", 0xBC200000, 0x10) {}
 
+	// Reads have no side effects.
+	bool Peek(MIPSState *mips, u32 offset, int size, u32 *value) override {
+		return Read(mips, offset, size, value);
+	}
+
 	bool Read(MIPSState *mips, u32 offset, int size, u32 *value) override {
 		if (!g_meState || (offset & 3))
 			return false;
@@ -500,6 +530,11 @@ public:
 class MeDdrDevice : public MMIODevice {
 public:
 	MeDdrDevice() : MMIODevice("DDR", 0xBD000000, 0x10) {}
+
+	// Reads have no side effects.
+	bool Peek(MIPSState *mips, u32 offset, int size, u32 *value) override {
+		return Read(mips, offset, size, value);
+	}
 
 	bool Read(MIPSState *mips, u32 offset, int size, u32 *value) override {
 		if (!g_meState || offset != 4)

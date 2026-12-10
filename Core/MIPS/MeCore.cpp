@@ -36,6 +36,7 @@
 #include "Core/MemMap.h"
 #include "Core/System.h"
 #include "Core/MIPS/MeCore.h"
+#include "Core/MIPS/MIPSDebugInterface.h"
 #include "Core/MIPS/Interpreter.h"
 #include "Core/MIPS/JitCommon/JitCommon.h"
 #include "Core/MIPS/MIPSAnalyst.h"
@@ -70,6 +71,7 @@ enum : u32 {
 
 MEState *g_meState = nullptr;
 static int meIntrEvent = -1;
+static MIPSDebugInterface *g_meDebug = nullptr;
 
 // Booting the VSH counts as homebrew: vshmain.prx loads as an ELF. A PS1 game always gets the ME:
 // the firmware's PS1 emulator plays its sound on it.
@@ -114,6 +116,10 @@ static void PowerOn(MEState *me) {
 	ResetCPU(me);
 }
 
+MIPSDebugInterface *GetDebugInterface() {
+	return g_meDebug;
+}
+
 bool Init() {
 	_dbg_assert_(!g_meState);
 	Memory::AddressSpace *space = Memory::CreateMESpace();
@@ -124,6 +130,7 @@ bool Init() {
 	g_meState = new MEState();
 	g_meState->cpu.space = space;
 	g_meState->cpu.Init();
+	g_meDebug = new MIPSDebugInterface(&g_meState->cpu);
 	g_meState->tickBase = CoreTiming::GetTicks(&mipsr4k);
 	PowerOn(g_meState);
 	// The event is registered in KernelInit, like the HLE modules' are: a LoadExec reset unregisters
@@ -294,6 +301,8 @@ void Shutdown() {
 		return;
 	}
 	g_meState->cpu.Shutdown();
+	delete g_meDebug;
+	g_meDebug = nullptr;
 	delete g_meState;
 	g_meState = nullptr;
 	Memory::DestroyMESpace();
