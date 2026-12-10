@@ -283,6 +283,8 @@ private:
 	bool absolute_ = false;
 
 	GameButtonType type_;
+	float focusScale_ = 0.0f;
+	double lastFocusAnimTime_ = 0.0;
 };
 
 // Also used for the folder buttons.

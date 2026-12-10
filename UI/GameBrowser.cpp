@@ -102,7 +102,36 @@ bool GameBrowser::Touch(const TouchInput &input) {
 		// The browser can extend past the scroll view it's in, so check that too.
 		mouseHover_ = bounds_.Contains(input.x, input.y) && (!Parent() || Parent()->GetBounds().Contains(input.x, input.y));
 	}
-	return LinearLayout::Touch(input);
+	const bool handled = LinearLayout::Touch(input);
+
+	// After a horizontal swipe, focus the cover nearest the carousel center.
+	// The highlight handler performs the eased ScrollToCenter() movement.
+	if ((input.flags & TouchInputFlags::UP) && ViewMode() == GameBrowserViewMode::GRID && gameList_) {
+		GameButton *nearest = nullptr;
+		UI::ScrollView *nearestScroll = nullptr;
+		float nearestDistance = 1.0e9f;
+		for (int i = 0; i < gameList_->GetNumSubviews(); ++i) {
+			GameButton *button = dynamic_cast<GameButton *>(gameList_->GetViewByIndex(i));
+			if (!button || !button->IsGame() || button->GetVisibility() != UI::V_VISIBLE) {
+				continue;
+			}
+			UI::ScrollView *scroll = UI::GetEnclosingScrollView(button);
+			if (!scroll) {
+				continue;
+			}
+			const float distance = std::abs(button->GetBounds().centerX() - scroll->GetBounds().centerX());
+			if (distance < nearestDistance) {
+				nearestDistance = distance;
+				nearest = button;
+				nearestScroll = scroll;
+			}
+		}
+		if (nearest && nearestScroll) {
+			nearest->SetFocus(UI::FocusFlags::CAUSE_OTHER);
+			nearestScroll->ScrollToCenter(nearest);
+		}
+	}
+	return handled;
 }
 
 float *GameBrowserIconScale(GameBrowserViewMode viewMode) {

@@ -260,10 +260,14 @@ void GameButton::Draw(UIContext &dc) {
 			overlayBounds.y += iconYOffset * 2;
 		}
 
-		// Enlarge the focused cover to approximately 1.5x without changing
-		// the grid cell, keeping navigation and touch targets stable.
-		if (viewMode_ == GameBrowserViewMode::GRID && HasFocus()) {
-			const float grow = iconBounds.w * 0.25f;
+		// Ease focus zoom in and out instead of popping instantly between cover sizes.
+		const double animationNow = time_now_d();
+		const float animationDelta = lastFocusAnimTime_ > 0.0 ? (float)std::clamp(animationNow - lastFocusAnimTime_, 0.0, 0.05) : 1.0f / 60.0f;
+		lastFocusAnimTime_ = animationNow;
+		const float focusTarget = HasFocus() ? 1.0f : 0.0f;
+		focusScale_ += (focusTarget - focusScale_) * std::min(1.0f, animationDelta * 13.0f);
+		if (viewMode_ == GameBrowserViewMode::GRID && focusScale_ > 0.001f) {
+			const float grow = iconBounds.w * 0.25f * focusScale_;
 			iconBounds.x -= grow;
 			iconBounds.y -= grow;
 			iconBounds.w += grow * 2.0f;

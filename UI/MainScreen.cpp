@@ -363,6 +363,27 @@ private:
 	const bool portrait_;
 };
 
+class DashboardWaveView : public UI::View {
+public:
+	DashboardWaveView(UI::LayoutParams *params) : UI::View(params) {}
+	void Draw(UIContext &dc) override {
+		const float phase = (float)time_now_d();
+		const float width = bounds_.w / 36.0f;
+		const float amplitude[] = { 6.0f, 9.0f, 4.0f };
+		const float speed[] = { 1.0f, 0.72f, 1.35f };
+		const uint32_t color[] = { 0x506E9BC8, 0x356DA9E8, 0x2869D7FF };
+		for (int layer = 0; layer < 3; ++layer) {
+			for (int i = 0; i < 36; ++i) {
+				const float x = bounds_.x + i * width;
+				const float y = bounds_.y + bounds_.h * (0.38f + layer * 0.24f) +
+					std::sin(x * 0.018f + phase * speed[layer] + layer * 1.7f) * amplitude[layer];
+				Bounds ribbon(x, y, width + 1.0f, 2.8f);
+				dc.FillRoundRect(UI::Drawable(color[layer]), ribbon, 2.0f);
+			}
+		}
+	}
+};
+
 void MainScreen::CreateMainButtons(UI::LinearLayout *parent, bool portrait) {
 	using namespace UI;
 	auto mm = GetI18NCategory(I18NCat::MAINMENU);
@@ -584,9 +605,15 @@ void MainScreen::CreateViews() {
 	TextView *uiCreditLink = brandIdentity->Add(new TextView("github.com/aronnachy-cyber", ALIGN_LEFT, true));
 	uiCreditLink->SetTextColor(0xFF9EADBF);
 	brandBar->Add(new Spacer(new LinearLayoutParams(1.0f)));
-	dashboardClock_ = brandBar->Add(new TextView("PPSSPP  •  --:--", ALIGN_RIGHT, true,
+	LinearLayout *headerActions = brandBar->Add(new LinearLayout(ORIENT_HORIZONTAL,
+		new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT)));
+	headerActions->SetSpacing(14.0f);
+	dashboardClock_ = headerActions->Add(new TextView("PPSSPP  •  --:--", ALIGN_RIGHT, true,
 		new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT)));
 	dashboardClock_->SetTextColor(0xFFE0E7F0);
+	Choice *profileBubble = headerActions->Add(new Choice("AC", new LinearLayoutParams(48.0f, 48.0f)));
+	profileBubble->SetRoundCorners(RoundCorners::All);
+	profileBubble->OnClick.Handle(this, &MainScreen::OnCredits);
 
 	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
 	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
@@ -629,9 +656,7 @@ void MainScreen::CreateViews() {
 	TextView *carouselDots = dashboard->Add(new TextView("●  ●  ●  ●  ●  ●  ●  ●  ●", ALIGN_HCENTER, false,
 		new AnchorLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0, NONE, 0, 72, Centering::Horizontal)));
 	carouselDots->SetTextColor(0xFF8793A4);
-	TextView *waveFooter = dashboard->Add(new TextView("﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏", ALIGN_HCENTER, false,
-		new AnchorLayoutParams(FILL_PARENT, WRAP_CONTENT, 0, NONE, 0, 8, Centering::Horizontal)));
-	waveFooter->SetTextColor(0x335F7895);
+	dashboard->Add(new DashboardWaveView(new AnchorLayoutParams(FILL_PARENT, 52.0f, 0, NONE, 0, 0, Centering::Horizontal)));
 
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);
