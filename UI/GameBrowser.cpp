@@ -771,6 +771,28 @@ std::vector<Path> GameBrowser::GetPinnedPaths() const {
 	return results;
 }
 
+bool GameBrowser::GetGamePosition(const Path &gamePath, int *index, int *count) const {
+	if (index) *index = -1;
+	if (count) *count = 0;
+	if (!gameList_) {
+		return false;
+	}
+
+	int gameIndex = 0;
+	for (int i = 0; i < gameList_->GetNumSubviews(); ++i) {
+		const GameButton *button = dynamic_cast<const GameButton *>(gameList_->GetViewByIndex(i));
+		if (!button || !button->IsGame() || button->GetVisibility() != UI::V_VISIBLE) {
+			continue;
+		}
+		if (button->GetPath() == gamePath && index) {
+			*index = gameIndex;
+		}
+		++gameIndex;
+	}
+	if (count) *count = gameIndex;
+	return index && *index >= 0;
+}
+
 bool GameBrowser::FocusRelativeGame(int direction) {
 	if (!gameList_ || direction == 0) {
 		return false;

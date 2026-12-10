@@ -73,6 +73,7 @@ protected:
 	void OnGameSelectedInstant(UI::EventParams &e);
 	void OnGameSelectedForDashboard(UI::EventParams &e);
 	void OnGameHighlight(UI::EventParams &e);
+	void UpdateDashboardPageDots(const Path &gamePath);
 	// Event handlers
 	void OnLoadFile(UI::EventParams &e);
 	void OnGameSettings(UI::EventParams &e);
@@ -85,6 +86,7 @@ protected:
 
 	UI::TabHolder *tabHolder_ = nullptr;
 	UI::TextView *selectedGameTitle_ = nullptr;
+	UI::LinearLayout *dashboardPageDots_ = nullptr;
 	UI::TextView *dashboardClock_ = nullptr;
 	double lastClockUpdate_ = 0.0;
 

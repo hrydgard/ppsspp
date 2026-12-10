@@ -379,6 +379,19 @@ public:
 	}
 };
 
+class DashboardPageDot : public UI::View {
+public:
+	DashboardPageDot(bool active, UI::LayoutParams *params) : UI::View(params), active_(active) {}
+	void Draw(UIContext &dc) override {
+		const float width = active_ ? 20.0f : 6.0f;
+		const float height = 6.0f;
+		Bounds dot = Bounds::FromCenterWH(bounds_.centerX(), bounds_.centerY(), width, height);
+		dc.FillRoundRect(UI::Drawable(active_ ? 0xFFFFFFFF : 0x668B98AA), dot, 3.0f);
+	}
+private:
+	bool active_;
+};
+
 class DashboardWaveView : public UI::View {
 public:
 	DashboardWaveView(UI::LayoutParams *params) : UI::View(params) {}
@@ -673,10 +686,12 @@ void MainScreen::CreateViews() {
 	TextView *platformTag = selectedGameInfo->Add(new TextView("PSP  •  GAME", ALIGN_HCENTER, false));
 	platformTag->SetTextColor(0xFFB7C0CD);
 
-	// Subtle carousel position motif and wave-like footer ornament.
-	TextView *carouselDots = dashboard->Add(new TextView("●  ●  ●  ●  ●  ●  ●  ●  ●", ALIGN_HCENTER, false,
-		new AnchorLayoutParams(FILL_PARENT, WRAP_CONTENT, 0, NONE, 0, 72, Centering::Horizontal)));
-	carouselDots->SetTextColor(0xFF8793A4);
+	// Dynamic page position for the currently focused game.
+	dashboardPageDots_ = dashboard->Add(new LinearLayout(ORIENT_HORIZONTAL,
+		new AnchorLayoutParams(FILL_PARENT, 12.0f, 0, NONE, 0, 72, Centering::Horizontal)));
+	dashboardPageDots_->SetSpacing(7.0f);
+	dashboardPageDots_->SetContentGravity(Gravity::G_HCENTER);
+	dashboardPageDots_->SetVisibility(V_GONE);
 	dashboard->Add(new DashboardWaveView(new AnchorLayoutParams(FILL_PARENT, 52.0f, 0, NONE, 0, 0, Centering::Horizontal)));
 
 	if (focusButton) {
@@ -929,6 +944,36 @@ void MainScreen::InstantHighlight(const Path &path) {
 	highlightedBackgrounds_.push_back({path, 0.0f, -1.0});
 }
 
+void MainScreen::UpdateDashboardPageDots(const Path &gamePath) {
+	if (!dashboardPageDots_) {
+		return;
+	}
+
+	int selectedIndex = -1;
+	int gameCount = 0;
+	for (GameBrowser *browser : gameBrowsers_) {
+		if (browser && browser->GetVisibility() == UI::V_VISIBLE &&
+			browser->GetGamePosition(gamePath, &selectedIndex, &gameCount)) {
+			break;
+		}
+	}
+
+	dashboardPageDots_->Clear();
+	if (gameCount <= 0 || selectedIndex < 0) {
+		dashboardPageDots_->SetVisibility(UI::V_GONE);
+		return;
+	}
+
+	const int dotCount = std::min(9, gameCount);
+	const int activeDot = std::min(dotCount - 1, selectedIndex * dotCount / gameCount);
+	for (int i = 0; i < dotCount; ++i) {
+		const float width = i == activeDot ? 20.0f : 6.0f;
+		dashboardPageDots_->Add(new DashboardPageDot(i == activeDot,
+			new UI::LinearLayoutParams(width, 6.0f)));
+	}
+	dashboardPageDots_->SetVisibility(UI::V_VISIBLE);
+}
+
 void MainScreen::OnGameHighlight(UI::EventParams &e) {
 	using namespace UI;
 
@@ -962,6 +1007,7 @@ void MainScreen::OnGameHighlight(UI::EventParams &e) {
 
 	highlightedGamePath_ = path;
 	selectedDashboardGamePath_ = path;
+	UpdateDashboardPageDots(path);
 	if (selectedGameTitle_) {
 		std::shared_ptr<GameInfo> selectedInfo = g_gameInfoCache->GetInfo(nullptr, path, GameInfoFlags::PARAM_SFO);
 		selectedGameTitle_->SetText(selectedInfo && !selectedInfo->GetTitle().empty() ? selectedInfo->GetTitle() : path.GetFilename());

@@ -43,6 +43,7 @@ public:
 
 	void FocusGame(const Path &gamePath);
 	bool FocusRelativeGame(int direction);
+	bool GetGamePosition(const Path &gamePath, int *index, int *count) const;
 	void SetPath(const Path &path);
 	void SetSearchBar(SearchBar *searchBar);
 	bool Key(const KeyInput &key) override;
