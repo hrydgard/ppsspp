@@ -28,6 +28,7 @@
 #include "Core/Core.h"
 #include "Core/Debugger/WebSocket.h"
 #include "Core/Debugger/WebSocket/WebSocketUtils.h"
+#include "Core/RetroAchievements.h"
 
 // This WebSocket (connected through the same port as disc sharing) allows API/debugger access to PPSSPP.
 // Currently, the only subprotocol "debugger.ppsspp.org" uses a simple JSON based interface.
@@ -273,6 +274,21 @@ static bool IsAllowedOrigin(const http::ServerRequest &request) {
 	return isIP && request.GetHeader("host", &host) && toLower(host) == hostPort;
 }
 
+// RetroAchievements hardcore mode bans debugging, as the native debuggers do. These events can't
+// read or change the emulated machine. game.speed.* and game.state.* refuse in hardcore mode themselves.
+// cpu.resume is allowed so that a breakpoint set before hardcore mode came up can't leave the game stuck.
+static bool AllowedInHardcoreMode(std::string_view event) {
+	if (event == "version" || event == "cpu.resume") {
+		return true;
+	}
+	for (std::string_view prefix : { "broadcast.", "client.", "log.", "game.", "gpu.stats." }) {
+		if (startsWith(event, prefix)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void HandleDebuggerRequest(const http::ServerRequest &request) {
 	SetCurrentThreadName("WebSocketDebugger");
 
@@ -334,7 +350,9 @@ void HandleDebuggerRequest(const http::ServerRequest &request) {
 
 		DebuggerRequest req(event, ws, root, &client_info);
 		auto eventFunc = eventHandlers.find(event);
-		if (eventFunc != eventHandlers.end()) {
+		if (eventFunc != eventHandlers.end() && Achievements::HardcoreModeActive() && !AllowedInHardcoreMode(event)) {
+			req.Fail("Not allowed in RetroAchievements hardcore mode");
+		} else if (eventFunc != eventHandlers.end()) {
 			eventFunc->second(req);
 			if (!req.Finish()) {
 				// The handler arranged something that finishes later - a step, a resume, a stats
