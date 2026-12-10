@@ -453,8 +453,9 @@ void MainScreen::CreateViews() {
 	// prototype by showing a simple rotate hint instead of squeezing the hub.
 	if (vertical) {
 		root_->Add(new Spacer(new LinearLayoutParams(1.0f)));
-		TextView *rotateHint = root_->Add(new TextView("ROTATE YOUR DEVICE", ALIGN_HCENTER, false));
+		TextView *rotateHint = new TextView("ROTATE YOUR DEVICE", ALIGN_HCENTER, false);
 		rotateHint->SetTextColor(0xFFFFFFFF);
+		root_->Add(rotateHint);
 		root_->Add(new TextView("Turn your phone sideways to open the game dashboard", ALIGN_HCENTER, false));
 		root_->Add(new Spacer(new LinearLayoutParams(1.0f)));
 		return;
