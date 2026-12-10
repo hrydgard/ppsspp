@@ -610,25 +610,25 @@ void MainScreen::CreateViews() {
 	};
 	LinearLayout *dpad = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(NONE, NONE, 12, 12));
 	dpad->SetSpacing(4.0f);
-	auto addDpadButton = [&dpad, &moveDashboardFocus](std::string_view label, FocusMove direction) {
+	auto addDpadButton = [&moveDashboardFocus](LinearLayout *row, std::string_view label, FocusMove direction) {
 		Choice *button = new Choice(label, new LayoutParams(48.0f, 44.0f));
 		button->SetRoundCorners(RoundCorners::All);
 		button->OnClick.Add([moveDashboardFocus, direction](EventParams &) {
 			moveDashboardFocus(direction);
 		});
-		dpad->Add(button);
+		row->Add(button);
 	};
 	LinearLayout *dpadTop = dpad->Add(new LinearLayout(ORIENT_HORIZONTAL));
 	dpadTop->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
-	addDpadButton("↑", FocusMove::UP);
+	addDpadButton(dpadTop, "↑", FocusMove::UP);
 	dpadTop->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
 	LinearLayout *dpadMiddle = dpad->Add(new LinearLayout(ORIENT_HORIZONTAL));
-	addDpadButton("←", FocusMove::LEFT);
+	addDpadButton(dpadMiddle, "←", FocusMove::LEFT);
 	dpadMiddle->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
-	addDpadButton("→", FocusMove::RIGHT);
+	addDpadButton(dpadMiddle, "→", FocusMove::RIGHT);
 	LinearLayout *dpadBottom = dpad->Add(new LinearLayout(ORIENT_HORIZONTAL));
 	dpadBottom->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
-	addDpadButton("↓", FocusMove::DOWN);
+	addDpadButton(dpadBottom, "↓", FocusMove::DOWN);
 	dpadBottom->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
 	dashboard->Add(dpad);
 
