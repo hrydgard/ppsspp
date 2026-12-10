@@ -359,6 +359,10 @@ public:
 	id<MTLCommandQueue> Queue() const { return queue_; }
 	bool HasUnifiedMemory() const { return unifiedMemory_; }
 	bool IsAppleGPU() const { return appleGPU_; }
+	// True for non-Apple GPUs (Macs, MTLGPUFamilyMac2 has everything the Apple families add here), and for
+	// Apple GPUs of this family or newer. The A8 and A8X (Apple2) still run iOS 15 and tvOS.
+	bool SupportsAppleFamily(MTLGPUFamily family) const { return !appleGPU_ || [device_ supportsFamily:family]; }
+	bool SupportsDepthClipMode() const { return depthClipModeSupported_; }
 
 	void SetInflightFrames(int count);
 
@@ -489,6 +493,7 @@ private:
 	id<MTLCommandQueue> queue_;
 	bool unifiedMemory_ = false;
 	bool appleGPU_ = false;
+	bool depthClipModeSupported_ = false;
 
 	struct FrameData {
 		MetalPushBuffer push;

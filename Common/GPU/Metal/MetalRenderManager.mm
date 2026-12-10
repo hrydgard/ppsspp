@@ -306,6 +306,7 @@ MetalRenderManager::MetalRenderManager(id<MTLDevice> device, CAMetalLayer *layer
 	queue_.label = @"PPSSPP";
 	unifiedMemory_ = device_.hasUnifiedMemory;
 	appleGPU_ = [device_ supportsFamily:MTLGPUFamilyApple1];
+	depthClipModeSupported_ = SupportsAppleFamily(MTLGPUFamilyApple3);
 
 	for (int i = 0; i < METAL_MAX_INFLIGHT_FRAMES; i++) {
 		frames_[i].push.Init(device_, 4 * 1024 * 1024, StringFromFormat("push%d", i).c_str());
@@ -791,6 +792,9 @@ void MetalRenderManager::SetFrontFacing(MTLWinding winding) {
 }
 
 void MetalRenderManager::SetDepthClip(MTLDepthClipMode mode) {
+	if (!depthClipModeSupported_) {
+		return;
+	}
 	if (!state_.depthClipValid || state_.depthClip != mode) {
 		Record(MetalCmd::DEPTH_CLIP).value = (uint32_t)mode;
 		state_.depthClip = mode;
