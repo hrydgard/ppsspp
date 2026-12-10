@@ -39,6 +39,8 @@
 #include <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static std::map<std::string, void*> activeAccessTokens;
+// Game info loads use these from worker threads. Recursive, since reauthorizeBookmarkByPath() calls addBookmark().
+static std::recursive_mutex activeAccessTokensLock;
 
 void *DarwinFileSystemServices::__pickerDelegate = nullptr;
 
@@ -134,6 +136,7 @@ static void addBookmark(NSURL *url) {
 		// If we started access specifically for this function, we keep the token.
 		// If we didn't have it in our map yet, store this URL.
 		std::string pathKey = url.path.UTF8String;
+		std::lock_guard<std::recursive_mutex> guard(activeAccessTokensLock);
 		if (accessStarted && activeAccessTokens.find(pathKey) == activeAccessTokens.end()) {
 			activeAccessTokens[pathKey] = (void *)CFBridgingRetain(url);
 		} else if (accessStarted) {
@@ -162,12 +165,14 @@ bool DarwinIsNotDownloaded(const Path &path) {
 	// Outside our sandbox, we only have access while a file loader has the file open, and without it
 	// iOS says a downloaded file isn't. So start access from its bookmark first, like the loader does.
 	const std::string key = path.ToString();
+	std::unique_lock<std::recursive_mutex> guard(activeAccessTokensLock);
 	if (activeAccessTokens.find(key) == activeAccessTokens.end()) {
 		NSDictionary *bookmarks = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"SecureBookmarks"];
 		if (bookmarks[@(key.c_str())]) {
 			DarwinFileSystemServices::reauthorizeBookmarkByPath(path);
 		}
 	}
+	guard.unlock();
 	NSURL *url = [NSURL fileURLWithPath:@(path.c_str())];
 	NSString *status = nil;
 	if (![url getResourceValue:&status forKey:NSURLUbiquitousItemDownloadingStatusKey error:nil] || !status) {
@@ -332,6 +337,7 @@ CloudFileState DarwinCloudDownloadState(const Path &path, std::string *error) {
 Path DarwinFileSystemServices::reauthorizeBookmarkByPath(const Path &pathStr) {
     INFO_LOG(Log::System, "Darwin: Reauthorizing [%s]", pathStr.c_str());
 
+    std::lock_guard<std::recursive_mutex> guard(activeAccessTokensLock);
     // 1. Return immediately if already active
     if (activeAccessTokens.count(pathStr.ToString())) {
         return pathStr;
@@ -389,6 +395,7 @@ Path DarwinFileSystemServices::reauthorizeBookmarkByPath(const Path &pathStr) {
 }
 
 void DarwinFileSystemServices::stopAccessingPath(const Path &pathStr) {
+    std::lock_guard<std::recursive_mutex> guard(activeAccessTokensLock);
     auto it = activeAccessTokens.find(pathStr.ToString());
     if (it != activeAccessTokens.end()) {
         INFO_LOG(Log::System, "Darwin: Stopping access for: %s", pathStr.c_str());
@@ -402,6 +409,7 @@ void DarwinFileSystemServices::stopAccessingPath(const Path &pathStr) {
 
 void DarwinFileSystemServices::terminate() {
     INFO_LOG(Log::System, "Darwin: Terminating all security-scoped access.");
+    std::lock_guard<std::recursive_mutex> guard(activeAccessTokensLock);
     for (auto const& [path, token] : activeAccessTokens) {
         NSURL *url = (__bridge_transfer NSURL *)token;
         [url stopAccessingSecurityScopedResource];
