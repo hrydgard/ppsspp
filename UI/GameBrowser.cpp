@@ -775,7 +775,9 @@ bool GameBrowser::FocusRelativeGame(int direction) {
 	}
 
 	if (games[nextIndex]->SetFocus(UI::FocusFlags::CAUSE_FOCUS_MOVE)) {
-		UI::ScrollFocusedViewIntoView();
+		if (UI::ScrollView *scroll = UI::GetEnclosingScrollView(games[nextIndex])) {
+			scroll->ScrollToCenter(games[nextIndex]);
+		}
 		return true;
 	}
 	return false;
@@ -802,6 +804,14 @@ void GameBrowser::GameButtonHoldClick(UI::EventParams &e) {
 }
 
 void GameBrowser::GameButtonHighlight(UI::EventParams &e) {
+	GameButton *button = dynamic_cast<GameButton *>(e.v);
+	if (button && ((UI::FocusFlags)e.a & UI::FocusFlags::GOT_FOCUS)) {
+		// Keep the active cover centered in the horizontal carousel, with
+		// ScrollView's built-in eased scrolling.
+		if (UI::ScrollView *scroll = UI::GetEnclosingScrollView(button)) {
+			scroll->ScrollToCenter(button);
+		}
+	}
 	OnHighlight.Trigger(e);
 }
 
