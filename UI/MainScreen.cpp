@@ -540,59 +540,26 @@ void MainScreen::CreateViews() {
 		leftColumn->Add(new Spacer(new LinearLayoutParams(0.1f)));
 	}
 
-	if (vertical) {
-		LinearLayout *header = new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(0, 24, 0, 24)));
-		header->SetSpacing(4.0f);
-		header->Add(new LogoView(true, new LinearLayoutParams(1.0f)));
+	// Console-style dashboard layout: keep the game browser as the main canvas,
+	// with a compact navigation/action bar across the top on every form factor.
+	// This keeps all existing tabs and game-browser callbacks intact.
+	LinearLayout *header = new LinearLayout(ORIENT_HORIZONTAL,
+		new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, vertical ? 16 : 20, 12, 12)));
+	header->SetSpacing(8.0f);
+	header->Add(new LogoView(vertical, new LinearLayoutParams(1.0f)));
 
-		LinearLayout *buttonGroup = new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1.0f, UI::Gravity::G_VCENTER));
+	LinearLayout *buttonGroup = new LinearLayout(ORIENT_HORIZONTAL,
+		new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1.0f, UI::Gravity::G_VCENTER));
+	CreateMainButtons(buttonGroup, true);
+	header->Add(buttonGroup);
 
-		// buttonGroup->SetPadding(Margins(0, 0, 0, 12));
-
-		CreateMainButtons(buttonGroup, vertical);
-		header->Add(buttonGroup);
-
-		LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(1.0f, Margins(12, 0, 12, 0)));
-		rootLayout->SetSpacing(0.0f);
-
-		leftColumn->ReplaceLayoutParams(new LinearLayoutParams(1.0f));
-		rootLayout->Add(header);
-		rootLayout->Add(leftColumn);
-		root_->Add(rootLayout);
-
-		// no space for a fullscreen button!
-	} else {
-		const Margins actionMenuMargins(0, 12, 12, 0);
-		ViewGroup *rightColumn = new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(320, FILL_PARENT, actionMenuMargins));
-		LinearLayout *rightColumnItems = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT));
-		rightColumnItems->SetSpacing(0.0f);
-		ViewGroup *logo = new LogoView(false, new LinearLayoutParams(FILL_PARENT, 80.0f));
-
-		if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_DESKTOP) {
-			auto gr = GetI18NCategory(I18NCat::GRAPHICS);
-			Button *fullscreenButton = logo->Add(new Button("", ImageID(), new AnchorLayoutParams(52, 52, NONE, 0, 0, NONE, Centering::None)));
-			fullscreenButton->SetIgnoreText(true);
-			fullscreenButton->OnClick.Add([](UI::EventParams &e) {
-				g_Config.bFullScreen = !g_Config.bFullScreen;
-				System_ApplyFullscreenState();
-			});
-			fullscreenButton->SetImageIDFunc([]() {
-				return g_Config.bFullScreen ? ImageID("I_RESTORE") : ImageID("I_FULLSCREEN");
-			});
-			fullscreenButton->SetRoundCorners();
-		}
-		rightColumnItems->Add(logo);
-
-		LinearLayout *rightColumnChoices = rightColumnItems;
-		CreateMainButtons(rightColumnChoices, vertical);
-
-		rightColumn->Add(rightColumnItems);
-
-		LinearLayout *columns = new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(1.0f));
-		columns->Add(leftColumn);
-		columns->Add(rightColumn);
-		root_->Add(columns);
-	}
+	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
+		new LinearLayoutParams(1.0f, Margins(0, 0, 0, 0)));
+	rootLayout->SetSpacing(0.0f);
+	leftColumn->ReplaceLayoutParams(new LinearLayoutParams(1.0f));
+	rootLayout->Add(header);
+	rootLayout->Add(leftColumn);
+	root_->Add(rootLayout);
 
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);
