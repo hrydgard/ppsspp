@@ -672,6 +672,15 @@ void GameBrowser::Refresh() {
 		}
 	}
 
+	// Directory enumeration order can vary between filesystems. Keep the dashboard's
+	// game carousel and its position indicator stable by sorting game files by filename.
+	// Recent keeps its intentional most-recent-first ordering.
+	if (!isRecent) {
+		std::stable_sort(gameButtons.begin(), gameButtons.end(), [](const GameButton *a, const GameButton *b) {
+			return a->GetPath().GetFilename() < b->GetPath().GetFilename();
+		});
+	}
+
 	for (size_t i = 0; i < gameButtons.size(); i++) {
 		GameButton *b = gameList_->Add(gameButtons[i]);
 		b->OnClick.Handle(this, &GameBrowser::GameButtonClick);
