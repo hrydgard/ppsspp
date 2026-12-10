@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <sstream>
 
 #include "ppsspp_config.h"
@@ -583,9 +584,9 @@ void MainScreen::CreateViews() {
 	TextView *uiCreditLink = brandIdentity->Add(new TextView("github.com/aronnachy-cyber", ALIGN_LEFT, true));
 	uiCreditLink->SetTextColor(0xFF9EADBF);
 	brandBar->Add(new Spacer(new LinearLayoutParams(1.0f)));
-	TextView *profileStatus = brandBar->Add(new TextView("PPSSPP  •  UNOFFICIAL UI", ALIGN_RIGHT, true,
+	dashboardClock_ = brandBar->Add(new TextView("PPSSPP  •  --:--", ALIGN_RIGHT, true,
 		new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT)));
-	profileStatus->SetTextColor(0xFFE0E7F0);
+	dashboardClock_->SetTextColor(0xFFE0E7F0);
 
 	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
 	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
@@ -771,6 +772,22 @@ void MainScreen::sendMessage(UIMessage message, const char *value) {
 void MainScreen::update() {
 	UIScreen::update();
 	UpdateUIState(UISTATE_MENU);
+
+	// Keep the compact top-right clock current without formatting it every frame.
+	const double clockNow = time_now_d();
+	if (dashboardClock_ && clockNow - lastClockUpdate_ >= 1.0) {
+		lastClockUpdate_ = clockNow;
+		const std::time_t wallClock = std::time(nullptr);
+		std::tm localClock{};
+#if defined(_WIN32)
+		localtime_s(&localClock, &wallClock);
+#else
+		localtime_r(&wallClock, &localClock);
+#endif
+		char timeText[32]{};
+		std::strftime(timeText, sizeof(timeText), "%I:%M %p", &localClock);
+		dashboardClock_->SetText(std::string("PPSSPP  •  ") + timeText);
+	}
 
 	if (packGeneration_ != GamePacker::Generation()) {
 		// A pack finished: a new file, and maybe the original gone.
