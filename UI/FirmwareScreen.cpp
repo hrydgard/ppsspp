@@ -174,9 +174,10 @@ void FirmwareScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 	const bool scanning = scan_ != nullptr;
 
 	ChoiceGroupList *groups = parent->Add(new ChoiceGroupList());
+	// Every firmware version can boot it, so this is a firmware whose version.txt is missing or garbled.
 	if (info_.hasVsh && !FirmwareVersionSupportsVSH(info_.version)) {
 		groups->Add(new NoticeView(NoticeLevel::WARN, sy->T("XMB unsupported"),
-			sy->T("XMBUnsupportedVersion", "Only firmware 6.61 can boot the XMB so far")));
+			sy->T("XMBUnknownVersion", "Couldn't detect firmware version. Try reinstalling it.")));
 	}
 
 	ChoiceGroup *launchGroup = groups->Add(new ChoiceGroup());
