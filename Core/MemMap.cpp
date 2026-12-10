@@ -307,7 +307,9 @@ bail:
 			continue;
 		if (views[j].out_ptr && *views[j].out_ptr) {
 			if (!CanIgnoreView(views[j])) {
-				g_arena.ReleaseView(0, *views[j].out_ptr, views[j].size);
+				// The Switch unmaps through the code memory the view was created from, so it
+				// needs the offset rather than 0.
+				g_arena.ReleaseView(viewPositions[j], *views[j].out_ptr, views[j].size);
 			}
 			*views[j].out_ptr = nullptr;
 		}
