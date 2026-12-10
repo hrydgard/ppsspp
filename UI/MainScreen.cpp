@@ -592,6 +592,22 @@ void MainScreen::CreateViews() {
 	rootLayout->SetSpacing(0.0f);
 	leftColumn->ReplaceLayoutParams(new LinearLayoutParams(1.0f));
 	rootLayout->Add(header);
+
+	// Native console-style game showcase. The title is populated from the real
+	// selected GameInfo entry; no demo metadata or WebView is involved.
+	LinearLayout *showcase = new LinearLayout(ORIENT_HORIZONTAL,
+		new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(24, 12, 24, 16)));
+	showcase->SetSpacing(16.0f);
+	selectedGameTitle_ = showcase->Add(new TextView("Select a game", ALIGN_LEFT, false,
+		new LinearLayoutParams(1.0f, UI::Gravity::G_VCENTER)));
+	Choice *playSelected = showcase->Add(new Choice("Play", new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT)));
+	playSelected->SetRoundCorners(RoundCorners::All);
+	playSelected->OnClick.Add([this](UI::EventParams &) {
+		if (!highlightedGamePath_.empty() && g_GameManager.GetState() != GameManagerState::INSTALLING) {
+			LaunchFile(screenManager(), nullptr, highlightedGamePath_);
+		}
+	});
+	rootLayout->Add(showcase);
 	rootLayout->Add(leftColumn);
 	dashboard->Add(rootLayout);
 
@@ -894,6 +910,10 @@ void MainScreen::OnGameHighlight(UI::EventParams &e) {
 	}
 
 	highlightedGamePath_ = path;
+	if (selectedGameTitle_) {
+		std::shared_ptr<GameInfo> selectedInfo = g_gameInfoCache->GetInfo(nullptr, path, GameInfoFlags::PARAM_SFO);
+		selectedGameTitle_->SetText(selectedInfo && !selectedInfo->GetTitle().empty() ? selectedInfo->GetTitle() : path.GetFilename());
+	}
 
 	_dbg_assert_(!path.empty());
 
