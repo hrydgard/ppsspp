@@ -90,6 +90,7 @@ using namespace std::placeholders;
 #include "UI/GameBootAnimation.h"
 #include "UI/DevScreens.h"
 #include "UI/GameInfoCache.h"
+#include "Core/Util/DarwinFileSystemServices.h"
 #include "UI/BaseScreens.h"
 #include "UI/ControlMappingScreen.h"
 #include "UI/DisplayLayoutScreen.h"
@@ -296,6 +297,36 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 		readyToFinishBoot_ = true;
 		return;
 	case BootState::Off:
+#ifdef DARWIN_CLOUD_DOWNLOADS
+	{
+		// The loader would block until it's downloaded, without a word.
+		std::string error;
+		const CloudFileState cloudState = waitedForCloudDownload_ ? DarwinCloudDownloadState(gamePath_, &error) : DarwinStartCloudDownload(gamePath_, &error);
+		switch (cloudState) {
+		case CloudFileState::Downloading:
+			waitedForCloudDownload_ = true;
+			return;
+		case CloudFileState::Busy:
+		case CloudFileState::Failed:
+			waitedForCloudDownload_ = false;
+			bootPending_ = false;
+			errorMessage_ = error;
+			return;
+		case CloudFileState::Cancelled:
+			waitedForCloudDownload_ = false;
+			bootPending_ = false;
+			screenManager()->switchScreen(new MainScreen());
+			return;
+		case CloudFileState::Local:
+			if (waitedForCloudDownload_) {
+				waitedForCloudDownload_ = false;
+				g_gameInfoCache->Forget(gamePath_);
+			}
+			DropCloudLaunch();
+			break;
+		}
+	}
+#endif
 		// Gotta start the boot process! Continue below.
 		break;
 	}
@@ -641,7 +672,8 @@ void EmuScreen::sendMessage(UIMessage message, const char *value) {
 	} else if (message == UIMessage::REQUEST_GAME_BOOT) {
 		INFO_LOG(Log::Loader, "EmuScreen received REQUEST_GAME_BOOT: %s", value);
 
-		if (bootPending_) {
+		// Waiting for iCloud to download a game hasn't started anything, so another game can replace it.
+		if (bootPending_ && !waitedForCloudDownload_) {
 			ERROR_LOG(Log::Loader, "Can't boot a new game during a pending boot");
 			return;
 		}
@@ -663,7 +695,10 @@ void EmuScreen::sendMessage(UIMessage message, const char *value) {
 			});
 		} else {
 			Achievements::UnloadGame();
-			PSP_Shutdown(true);
+			if (PSP_GetBootState() != BootState::Off) {
+				PSP_Shutdown(true);
+			}
+			waitedForCloudDownload_ = false;
 
 			// OK, now pop any open settings screens and stuff that are running above us.
 			// Otherwise, we can get strange results with game-specific settings.

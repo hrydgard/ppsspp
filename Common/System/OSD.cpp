@@ -64,6 +64,20 @@ void OnScreenDisplay::ClickEntry(size_t index, double now) {
 	}
 }
 
+void OnScreenDisplay::CancelEntry(size_t index, double now) {
+	std::function<void()> callback;
+	{
+		std::lock_guard<std::mutex> guard(mutex_);
+		if (index >= entries_.size() || !entries_[index].cancelCallback) {
+			return;
+		}
+		callback = std::move(entries_[index].cancelCallback);
+		entries_[index].cancelCallback = nullptr;
+		entries_[index].endTime = std::min(now + FadeoutTime(), entries_[index].endTime);
+	}
+	callback();
+}
+
 void OnScreenDisplay::Show(OSDType type, std::string_view text, std::string_view text2, std::string_view icon, float duration_s, const char *id) {
 	if (text.empty() && type != OSDType::STATUS_ICON) {
 		// The user hacked the translation files to get rid of the message. Let's reward the dedication
@@ -319,6 +333,7 @@ void OnScreenDisplay::RemoveProgressBar(std::string_view id, bool success, float
 				}
 			}
 			ent.endTime = time_now_d() + delay_s + FadeoutTime();
+			ent.cancelCallback = nullptr;
 			break;
 		}
 	}
@@ -340,6 +355,15 @@ void OnScreenDisplay::ClearAchievementStuff() {
 			break;
 		default:
 			break;
+		}
+	}
+}
+
+void OnScreenDisplay::SetProgressBarCancelCallback(std::string_view id, std::function<void()> callback) {
+	std::lock_guard<std::mutex> guard(mutex_);
+	for (auto &ent : entries_) {
+		if (ent.type == OSDType::PROGRESS_BAR && ent.id == id) {
+			ent.cancelCallback = callback;
 		}
 	}
 }

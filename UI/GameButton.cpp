@@ -63,6 +63,9 @@ void GameButton::UpdateVideo(const std::shared_ptr<GameInfo> &ginfo, bool wantVi
 
 // These are the built-in icons used for file types that don't have one (or simply files missing one).
 static ImageID ChooseGameIcon(const std::shared_ptr<GameInfo> &ginfo) {
+	if (ginfo->notDownloaded) {
+		return ImageID("I_CLOUD_DOWNLOAD");
+	}
 	if (ginfo->GetFilePath().Type() == PathType::HTTP) {
 		return ginfo->fileType == IdentifiedFileType::UNKNOWN ? ImageID("I_LINK_OUT_QUESTION") : ImageID("I_LINK_OUT");
 	}
