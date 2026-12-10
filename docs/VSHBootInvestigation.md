@@ -139,7 +139,8 @@ changing repeats byte-identically, and a live menu does not.
 **All 40 of them.** Every version that ships on a UMD - 1.50, 1.52, 2.00, 2.50, 2.60, 2.71, 2.80,
 2.81, 2.82, 3.03, 3.11, 3.30, 3.40, 3.50, 3.51, 3.52, 3.71, 3.72, 3.73, 3.80, 3.90, 3.95, 3.96,
 4.01, 4.05, 5.01, 5.02, 5.03, 5.50, 5.55, 6.00, 6.10, 6.20, 6.30, 6.31, 6.35, 6.37, 6.39, 6.60 -
-plus the download-only 6.61, reaches an interactive XMB with no error on screen.
+plus the download-only 6.61, reaches an interactive XMB with no error on screen. 1.00 boots to
+the XMB menu as well (checked with a screenshot only, not by navigating it).
 
 An earlier pass through this also concluded "all of them", but what it measured was that the shell
 *renders*, and several versions did that while showing nothing but the wallpaper or a full-screen
