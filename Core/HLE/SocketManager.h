@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 #include "Common/CommonTypes.h"
 #include "Common/Net/SocketCompat.h"
 
@@ -44,6 +46,10 @@ struct InetSocket {
 	bool listening;
 	// IP_TTL, kept here since the host's default differs (Windows' is 128, the PSP's 64).
 	int ipTtl;
+	// Type 10 only, where each send is a record sent with its length in front (see TrySend): how much
+	// of the record being received is left, and the end of a sent one the host hasn't taken yet.
+	u32 recordLeft;
+	std::vector<u8> recordSendPending;
 	// Metadata for debug use only.
 	std::string addr;
 	int port;

@@ -791,6 +791,7 @@ tests_next = [
   "net/inet/stats",
   "net/inet/tcp",
   "net/inet/udp",
+  "net/inet/socktypes",  # Type 10 passes; the non-blocking connect errno and mixed TCP/type 10 connects don't.
   "net/primary/ether",
   # Two-console tests: run on two instances, through the built-in relay and in P2P (see run_pair_tests).
   "net/adhoc/discover",  # A console alone sleeps until another comes near; PPSSPP wakes at once

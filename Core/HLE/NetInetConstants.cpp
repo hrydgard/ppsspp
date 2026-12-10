@@ -279,7 +279,7 @@ std::string inetSocketType2str(int type) {
 	case PSP_NET_INET_SOCK_DCCP:
 		return "SOCK_DCCP/SOCK_CONN_DGRAM?";
 	case PSP_NET_INET_SOCK_PACKET:
-		return "SOCK_PACKET?";
+		return "type 10 (TCP records)";
 	}
 	return StringFromFormat("SOCK_%08x", type);
 }
