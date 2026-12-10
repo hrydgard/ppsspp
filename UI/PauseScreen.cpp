@@ -40,6 +40,7 @@
 #include "Core/Reporting.h"
 #include "Core/Dialog/PSPSaveDialog.h"
 #include "Core/SaveState.h"
+#include "Core/Screenshot.h"
 #include "Core/System.h"
 #include "Core/Core.h"
 #include "Core/Config.h"
@@ -896,6 +897,11 @@ void GamePauseScreen::ShowContextMenu(UI::View *menuButton, bool portrait) {
 			ConfirmAndResetGame(screenManager(), [this]() {
 				FinishNextFrame(DR_BACK);  // resume
 			});
+		});
+		auto pa = GetI18NCategory(I18NCat::PAUSE);
+		parent->Add(new Choice(pa->T("Take Screenshot", "Take screenshot"), ImageID("I_DISPLAY")))->OnClick.Add([](UI::EventParams &e) {
+			// The game's image, not the menu covering it.
+			TakeUserScreenshot(true);
 		});
 		auto dev = GetI18NCategory(I18NCat::DEVELOPER);
 		parent->Add(new Choice(dev->T("DevMenu"), ImageID("I_DEBUGGER")))->OnClick.Add([this](UI::EventParams &e) {
