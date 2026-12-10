@@ -63,10 +63,10 @@ void InstallUpdateScreen::CreateContentViews(UI::ViewGroup *parent) {
 	auto iz = GetI18NCategory(I18NCat::INSTALLZIP);
 	auto st = GetI18NCategory(I18NCat::STORE);  // Borrow "Size" from here, like GameScreen does.
 
-	LinearLayout *container = parent->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(600, WRAP_CONTENT, 0.0f, UI::Gravity::G_HCENTER, Margins(10))));
+	ChoiceGroupList *container = parent->Add(new ChoiceGroupList());
+	container->SetSpacing(12.0f);
 
 	container->Add(new TextView(iz->T("Install PSP firmware update?"), ALIGN_LEFT, false))->SetBig(true);
-	container->Add(new Spacer(8.0f));
 
 	if (!title_.empty()) {
 		// The updater's own title, which spells out the firmware version.
@@ -84,7 +84,6 @@ void InstallUpdateScreen::CreateContentViews(UI::ViewGroup *parent) {
 
 	// Where it would go only matters if it isn't there already.
 	if (!SameVersionInstalled()) {
-		container->Add(new Spacer(12.0f));
 		container->Add(new TextView(iz->T("Install into folder")));
 		container->Add(new TextView(GetFriendlyPath(destination_)))->SetAlign(FLAG_WRAP_TEXT);
 	}
@@ -131,16 +130,16 @@ void InstallUpdateScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopu
 
 	auto iz = GetI18NCategory(I18NCat::INSTALLZIP);
 
-	LinearLayout *container = parent->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 0.0f, UI::Gravity::G_HCENTER, Margins(10))));
+	ChoiceGroupList *container = parent->Add(new ChoiceGroupList());
 	// What someone who opened an updater to run it wants, once its firmware is in. First, since then
 	// installing it again is the unusual thing to do.
 	auto sy = GetI18NCategory(I18NCat::SYSTEM);
-	launchChoice_ = container->Add(new Choice(sy->T("Launch XMB"), ImageID("I_PLAY")));
+	launchChoice_ = container->Add(new ChoiceGroup())->Add(new Choice(sy->T("Launch XMB"), ImageID("I_PLAY")));
 	launchChoice_->OnClick.Add([this](UI::EventParams &e) {
 		System_PostUIMessage(UIMessage::REQUEST_GAME_BOOT, (destination_ / "flash0/vsh/module/vshmain.prx").ToString());
 	});
 
-	installChoice_ = container->Add(new Choice(iz->T("Install"), ImageID("I_FOLDER_UPLOAD")));
+	installChoice_ = container->Add(new ChoiceGroup())->Add(new Choice(iz->T("Install"), ImageID("I_MOVE_TO_FOLDER")));
 	installChoice_->OnClick.Add([this](UI::EventParams &e) {
 		StartInstall();
 	});

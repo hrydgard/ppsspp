@@ -400,12 +400,16 @@ void X64IRRegCache::AdjustNativeRegAsPtr(IRNativeReg nreg, bool state) {
 		// This destroys the value...
 		_dbg_assert_(!nr[nreg].isDirty);
 		emit_->AND(PTRBITS, ::R(r), Imm32(Memory::MEMVIEW32_MASK));
+#if PPSSPP_ARCH(AMD64)
+		emit_->ADD(PTRBITS, ::R(r), ::R(MEMBASEREG));
+#else
 		emit_->ADD(PTRBITS, ::R(r), ImmPtr(membase_));
+#endif
 #else
 		emit_->ADD(PTRBITS, ::R(r), ::R(MEMBASEREG));
 #endif
 	} else {
-#if defined(MASKED_PSP_MEMORY)
+#if defined(MASKED_PSP_MEMORY) && !PPSSPP_ARCH(AMD64)
 		_dbg_assert_(!nr[nreg].isDirty);
 		emit_->SUB(PTRBITS, ::R(r), ImmPtr(membase_));
 #else

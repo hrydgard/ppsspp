@@ -217,6 +217,7 @@ static int sceUsbWaitStateCB(int state, u32 waitMode, u32 timeoutPtr) {
 }
 
 static int sceUsbstorBootSetCapacity(u32 capacity) {
+	// This is called by XMB 1.50, no other calls have been reported.
 	return hleReportError(Log::HLE, 0, "unimplemented");
 }
 
