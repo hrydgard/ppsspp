@@ -899,10 +899,13 @@ void GamePauseScreen::ShowContextMenu(UI::View *menuButton, bool portrait) {
 			});
 		});
 		auto pa = GetI18NCategory(I18NCat::PAUSE);
-		parent->Add(new Choice(pa->T("Take screenshot"), ImageID("I_DISPLAY")))->OnClick.Add([](UI::EventParams &e) {
+		Choice *screenshot = parent->Add(new Choice(pa->T("Take screenshot"), ImageID("I_DISPLAY")));
+		screenshot->OnClick.Add([](UI::EventParams &e) {
 			// The game's image, not the menu covering it.
 			TakeUserScreenshot(true);
 		});
+		// The game image can't be read back while paused with skip buffer effects on.
+		screenshot->SetEnabled(!g_Config.bSkipBufferEffects);
 		auto dev = GetI18NCategory(I18NCat::DEVELOPER);
 		parent->Add(new Choice(dev->T("DevMenu"), ImageID("I_DEBUGGER")))->OnClick.Add([this](UI::EventParams &e) {
 			screenManager()->push(new DevMenuScreen(gamePath_, I18NCat::DEVELOPER));
