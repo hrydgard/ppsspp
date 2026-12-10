@@ -104,8 +104,10 @@ static ImageID ChooseGameIcon(const std::shared_ptr<GameInfo> &ginfo) {
 void GameButton::GetContentDimensions(const UIContext &dc, float &w, float &h) const {
 	switch (viewMode_) {
 	case GameBrowserViewMode::GRID:
-		w = 180 * g_Config.fGameGridScale;
-		h = 100 * g_Config.fGameGridScale;
+		// Landscape console carousel: give PSP cover art a near-square tile
+		// with enough height for its real title underneath.
+		w = 164 * g_Config.fGameGridScale;
+		h = 176 * g_Config.fGameGridScale;
 		break;
 	case GameBrowserViewMode::LIST:
 		w = 500;
@@ -262,7 +264,7 @@ void GameButton::Draw(UIContext &dc) {
 		// Give the focused game a subtle console-dashboard zoom treatment.
 		// Keep the surrounding grid cell unchanged so navigation remains stable.
 		if (viewMode_ == GameBrowserViewMode::GRID && HasFocus()) {
-			const float grow = 4.0f * g_Config.fGameGridScale;
+			const float grow = 8.0f * g_Config.fGameGridScale;
 			iconBounds.x -= grow;
 			iconBounds.y -= grow;
 			iconBounds.w += grow * 2.0f;
