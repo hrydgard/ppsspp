@@ -252,7 +252,7 @@ void MainScreen::CreateRecentTab() {
 	scrollView->Add(tabRecentGames);
 	gameBrowsers_.push_back(tabRecentGames);
 
-	tabHolder_->AddTab(mm->T("Recent"), ImageID::invalid(), tabContainer);
+	tabHolder_->AddTab(mm->T("Recent"), ImageID("I_START"), tabContainer);
 	tabRecentGames->OnChoice.Handle(this, &MainScreen::OnGameSelected);
 	tabRecentGames->OnHoldChoice.Handle(this, &MainScreen::OnGameSelected);
 	tabRecentGames->OnHighlight.Handle(this, &MainScreen::OnGameHighlight);
@@ -280,7 +280,8 @@ GameBrowser *MainScreen::CreateBrowserTab(const Path &path, std::string_view tit
 	scrollView->Add(gameBrowser);
 	gameBrowsers_.push_back(gameBrowser);
 
-	tabHolder_->AddTab(mm->T(title), ImageID::invalid(), tabContainer);
+	ImageID tabIcon = title == "Games" ? ImageID("I_FOLDER") : (title == "Homebrew & Demos" ? ImageID("I_APP") : ImageID("I_UMD"));
+	tabHolder_->AddTab(mm->T(title), tabIcon, tabContainer);
 	if (scrollPos) {
 		scrollView->RememberPosition(scrollPos);
 	}
@@ -461,7 +462,7 @@ void MainScreen::CreateViews() {
 		return;
 	}
 
-	tabHolder_ = new TabHolder(ORIENT_HORIZONTAL, 64, TabHolderFlags::Default, nullptr, nullptr, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f, Margins(12, vertical ? 0 : 12, 0, 0)));
+	tabHolder_ = new TabHolder(ORIENT_HORIZONTAL, 64, TabHolderFlags::HorizontalOnlyIcons, nullptr, nullptr, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f, Margins(12, vertical ? 0 : 12, 0, 0)));
 	ViewGroup *leftColumn = tabHolder_;
 	tabHolder_->SetTag("MainScreenGames");
 	gameBrowsers_.clear();
@@ -559,49 +560,22 @@ void MainScreen::CreateViews() {
 		leftColumn->Add(new Spacer(new LinearLayoutParams(0.1f)));
 	}
 
-	// Console-style dashboard layout: keep the game browser as the main canvas,
-	// with a compact navigation/action bar across the top on every form factor.
-	// This keeps all existing tabs and game-browser callbacks intact.
-	LinearLayout *header = new LinearLayout(ORIENT_HORIZONTAL,
-		new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, vertical ? 16 : 20, 12, 12)));
-	header->SetSpacing(8.0f);
-	LogoView *logo = header->Add(new LogoView(vertical, new LinearLayoutParams(1.0f)));
+	// The top navigation is the icon-only tab strip. Settings lives in the same strip.
+	LinearLayout *settingsTab = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, FILL_PARENT));
+	settingsTab->Add(new Spacer(new LinearLayoutParams(1.0f)));
+	Choice *openSettings = settingsTab->Add(new Choice(mm->T("Game Settings", "Settings"), ImageID("I_GEAR"), new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0.0f, Margins(24, 8, 24, 8))));
+	openSettings->SetRoundCorners(RoundCorners::All);
+	openSettings->OnClick.Handle(this, &MainScreen::OnGameSettings);
+	settingsTab->Add(new Spacer(new LinearLayoutParams(1.0f)));
+	tabHolder_->AddTab(mm->T("Game Settings", "Settings"), ImageID("I_GEAR"), settingsTab);
 
-	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_DESKTOP) {
-		Button *fullscreenButton = logo->Add(new Button("", ImageID(), new AnchorLayoutParams(52, 52, NONE, 0, 0, NONE, Centering::None)));
-		fullscreenButton->SetIgnoreText(true);
-		fullscreenButton->OnClick.Add([](UI::EventParams &e) {
-			g_Config.bFullScreen = !g_Config.bFullScreen;
-			System_ApplyFullscreenState();
-		});
-		fullscreenButton->SetImageIDFunc([]() {
-			return g_Config.bFullScreen ? ImageID("I_RESTORE") : ImageID("I_FULLSCREEN");
-		});
-		fullscreenButton->SetRoundCorners();
-	}
-
-	LinearLayout *buttonGroup = new LinearLayout(ORIENT_HORIZONTAL,
-		new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1.0f, UI::Gravity::G_VCENTER));
-	CreateMainButtons(buttonGroup, true);
-
-#if !PPSSPP_PLATFORM(IOS_APP_STORE)
-	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_DESKTOP) {
-		auto di = GetI18NCategory(I18NCat::DIALOG);
-		Choice *exitButton = buttonGroup->Add(new Choice(di->T("Exit")));
-		exitButton->OnClick.Add([](UI::EventParams &e) {
-			if (!g_Config.Save("MainScreen::OnExit")) {
-				System_Toast("Failed to save settings!\nCheck permissions, or try to restart the device.");
-			}
-			UpdateUIState(UISTATE_EXIT);
-			System_ExitApp();
-		});
-		exitButton->SetRoundCorners(RoundCorners::All);
-		if (g_Config.bHideExitButton) {
-			exitButton->SetVisibility(V_GONE);
-		}
-	}
-#endif
-	header->Add(buttonGroup);
+	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
+	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
+		new AnchorLayoutParams(0, 0, 0, 0));
+	rootLayout->SetSpacing(0.0f);
+	leftColumn->ReplaceLayoutParams(new LinearLayoutParams(1.0f));
+	rootLayout->Add(leftColumn);
+	dashboard->Add(rootLayout);
 
 	// Main-screen-only directional pad. It moves UI focus and is destroyed with
 	// MainScreen, so it never appears over an emulated game.
