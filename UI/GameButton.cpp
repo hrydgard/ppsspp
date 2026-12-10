@@ -273,14 +273,15 @@ void GameButton::Draw(UIContext &dc) {
 		if (HasFocus()) {
 			dc.Draw()->Flush();
 			dc.RebindTexture();
-			float pulse = sin(time_now_d() * 7.0) * 0.25 + 0.8;
+			float pulse = sin(time_now_d() * 7.0) * 0.10f + 0.90f;
 
-			dc.DrawRectDropShadow(iconBounds, 10.0f, pulse, style.fgColor);
+			// A restrained white halo keeps the selected cover clear on mobile.
+			dc.DrawRectDropShadow(iconBounds, 5.0f, pulse, 0xFFFFFFFF);
 			dc.Draw()->Flush();
 		} else {
 			dc.Draw()->Flush();
 			dc.RebindTexture();
-			dc.DrawRectDropShadow(iconBounds, 8.0f, 0.7f, 0);
+			dc.DrawRectDropShadow(iconBounds, 8.0f, 0.55f, 0);
 			dc.Draw()->Flush();
 		}
 
@@ -288,6 +289,10 @@ void GameButton::Draw(UIContext &dc) {
 		dc.GetDrawContext()->BindTexture(0, texture);
 		dc.Draw()->DrawTexRect(iconBounds, 0, 0, 1, 1, 0xFFFFFFFF);
 		dc.Draw()->Flush();
+		if (viewMode_ == GameBrowserViewMode::GRID && !HasFocus()) {
+			// Slightly dim inactive covers so the selected game reads as the focal point.
+			dc.FillRoundRect(Drawable(0x42000000), iconBounds, dc.GetTheme().choiceRoundRadius);
+		}
 	}
 
 	if (viewMode_ == GameBrowserViewMode::GRID) {

@@ -507,24 +507,28 @@ void GameBrowser::Refresh() {
 		uploadChoice->SetRoundCorners(RoundCorners::All);
 	}
 
-	ChoiceStrip *layoutChoice = topBar->Add(new ChoiceStrip(ORIENT_HORIZONTAL));
-	layoutChoice->AddChoice(ImageID("I_GRID"));
-	layoutChoice->AddChoice(ImageID("I_LARGE_LIST"));
-	layoutChoice->SetSelection((int)lastViewMode_, false);
-	layoutChoice->SetRoundCorners();
-	layoutChoice->OnChoice.Handle(this, &GameBrowser::LayoutChange);
-	if (!isRecent) {
-		Choice *rotateChoice = topBar->Add(new Choice(ImageID("I_ROTATE_LEFT"), new LayoutParams(64.0f, 64.0f)));
-		rotateChoice->SetRoundCorners(RoundCorners::All);
-		rotateChoice->OnClick.Add([=](UI::EventParams &e) {
-			path_.Refresh();
-			refreshPending_ = true;
-		});
-	}
+	// The mobile dashboard always uses the cover carousel. Its settings are
+	// available from the main navigation tab, so don't duplicate desktop controls here.
+	if (!gridStyle) {
+		ChoiceStrip *layoutChoice = topBar->Add(new ChoiceStrip(ORIENT_HORIZONTAL));
+		layoutChoice->AddChoice(ImageID("I_GRID"));
+		layoutChoice->AddChoice(ImageID("I_LARGE_LIST"));
+		layoutChoice->SetSelection((int)lastViewMode_, false);
+		layoutChoice->SetRoundCorners();
+		layoutChoice->OnChoice.Handle(this, &GameBrowser::LayoutChange);
+		if (!isRecent) {
+			Choice *rotateChoice = topBar->Add(new Choice(ImageID("I_ROTATE_LEFT"), new LayoutParams(64.0f, 64.0f)));
+			rotateChoice->SetRoundCorners(RoundCorners::All);
+			rotateChoice->OnClick.Add([=](UI::EventParams &e) {
+				path_.Refresh();
+				refreshPending_ = true;
+			});
+		}
 
-	Choice *gridSettingsChoice = topBar->Add(new Choice(ImageID("I_GEAR"), new LayoutParams(64.0f, 64.0f)));
-	gridSettingsChoice->SetRoundCorners(RoundCorners::All);
-	gridSettingsChoice->OnClick.Handle(this, &GameBrowser::GridSettingsClick);
+		Choice *gridSettingsChoice = topBar->Add(new Choice(ImageID("I_GEAR"), new LayoutParams(64.0f, 64.0f)));
+		gridSettingsChoice->SetRoundCorners(RoundCorners::All);
+		gridSettingsChoice->OnClick.Handle(this, &GameBrowser::GridSettingsClick);
+	}
 
 	if (gridStyle) {
 		// Console-style horizontal game carousel. Keep the list inside a horizontal

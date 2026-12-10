@@ -818,6 +818,8 @@ void MainScreen::DrawBackground(UIContext &dc) {
 
 		DrawBackgroundTexture(dc, ginfo->pic1.texture, Lin::Vec3(0.0f, 0.0f, 0.0f), alpha);
 	}
+	// Darken the selected artwork for readable cover labels and navigation.
+	dc.FillRect(UI::Drawable(0x68000000), dc.GetBounds());
 }
 
 void MainScreen::DrawBackgroundFor(UIContext &dc, const Path &gamePath, float alpha) {
