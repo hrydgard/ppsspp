@@ -447,6 +447,18 @@ void MainScreen::CreateViews() {
 
 	// Thie is the true root, leaves room for persistent notifications.
 	root_ = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, FILL_PARENT));
+	selectedGameTitle_ = nullptr;
+
+	// The console dashboard is designed for landscape. Match the reference
+	// prototype by showing a simple rotate hint instead of squeezing the hub.
+	if (vertical) {
+		root_->Add(new Spacer(new LinearLayoutParams(1.0f)));
+		TextView *rotateHint = root_->Add(new TextView("ROTATE YOUR DEVICE", ALIGN_HCENTER, false));
+		rotateHint->SetTextColor(0xFFFFFFFF);
+		root_->Add(new TextView("Turn your phone sideways to open the game dashboard", ALIGN_HCENTER, false));
+		root_->Add(new Spacer(new LinearLayoutParams(1.0f)));
+		return;
+	}
 
 	tabHolder_ = new TabHolder(ORIENT_HORIZONTAL, 64, TabHolderFlags::Default, nullptr, nullptr, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f, Margins(12, vertical ? 0 : 12, 0, 0)));
 	ViewGroup *leftColumn = tabHolder_;
@@ -592,9 +604,11 @@ void MainScreen::CreateViews() {
 	rootLayout->SetSpacing(0.0f);
 	leftColumn->ReplaceLayoutParams(new LinearLayoutParams(1.0f));
 	rootLayout->Add(header);
+	rootLayout->Add(leftColumn);
 
-	// Native console-style game showcase. The title is populated from the real
-	// selected GameInfo entry; no demo metadata or WebView is involved.
+	// Native console-style game showcase below the game carousel. The title is
+	// populated from the real selected GameInfo entry; no demo metadata or WebView.
+
 	LinearLayout *showcase = new LinearLayout(ORIENT_HORIZONTAL,
 		new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(24, 12, 24, 16)));
 	showcase->SetSpacing(16.0f);
@@ -608,7 +622,6 @@ void MainScreen::CreateViews() {
 		}
 	});
 	rootLayout->Add(showcase);
-	rootLayout->Add(leftColumn);
 	dashboard->Add(rootLayout);
 
 	auto moveDashboardFocus = [this](FocusMove direction) {
