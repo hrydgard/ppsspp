@@ -157,14 +157,102 @@ void DarwinAddBookmark(NSURL *url) {
 }
 #endif
 
-#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+Path DarwinFileSystemServices::reauthorizeBookmarkByPath(const Path &pathStr) {
+    INFO_LOG(Log::System, "Darwin: Reauthorizing [%s]", pathStr.c_str());
+
+    std::lock_guard<std::recursive_mutex> guard(activeAccessTokensLock);
+    // 1. Return immediately if already active
+    if (activeAccessTokens.count(pathStr.ToString())) {
+        return pathStr;
+    }
+
+    // 2. Retrieve bookmark from disk
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSDictionary *dict = [defaults dictionaryForKey:@"SecureBookmarks"];
+    NSData *bookmarkData = dict[@(pathStr.c_str())];
+
+    if (!bookmarkData) {
+        WARN_LOG(Log::System, "Darwin: No bookmark data found for path (%s)", pathStr.c_str());
+        return Path();
+    }
+
+    // 3. Resolve
+    BOOL isStale = NO;
+    NSError *error = nil;
+#if PPSSPP_PLATFORM(IOS)
+    NSURLBookmarkResolutionOptions resOptions = 0;
+#else
+    NSURLBookmarkResolutionOptions resOptions = NSURLBookmarkResolutionWithSecurityScope;
+#endif
+
+    NSURL *url = [NSURL URLByResolvingBookmarkData:bookmarkData
+                                           options:resOptions
+                                     relativeToURL:nil
+                               bookmarkDataIsStale:&isStale
+                                             error:&error];
+
+    if (url && [url startAccessingSecurityScopedResource]) {
+        Path resolvedPath(url.path.UTF8String);
+
+        // 4. Handle stale/moved files
+        if (isStale || resolvedPath != pathStr) {
+            INFO_LOG(Log::System, "Darwin: File moved! Updating [%s] -> [%s]", pathStr.c_str(), resolvedPath.c_str());
+
+            // Clean up the old key from defaults
+            NSMutableDictionary *mutableDict = [dict mutableCopy];
+            [mutableDict removeObjectForKey:@(pathStr.c_str())];
+            [defaults setObject:mutableDict forKey:@"SecureBookmarks"];
+
+            // Re-save under the new path
+            addBookmark(url);
+        } else {
+            // Path is the same, just cache the token
+            activeAccessTokens[resolvedPath.ToString()] = (void *)CFBridgingRetain(url);
+        }
+
+        return resolvedPath;
+    }
+
+    ERROR_LOG(Log::System, "Darwin: Resolution failed for %s", pathStr.c_str());
+    return Path();
+}
+
+void DarwinFileSystemServices::stopAccessingPath(const Path &pathStr) {
+    std::lock_guard<std::recursive_mutex> guard(activeAccessTokensLock);
+    auto it = activeAccessTokens.find(pathStr.ToString());
+    if (it != activeAccessTokens.end()) {
+        INFO_LOG(Log::System, "Darwin: Stopping access for: %s", pathStr.c_str());
+
+        NSURL *url = (__bridge_transfer NSURL *)it->second;
+        [url stopAccessingSecurityScopedResource];
+
+        activeAccessTokens.erase(it);
+	}
+}
+
+void DarwinFileSystemServices::terminate() {
+    INFO_LOG(Log::System, "Darwin: Terminating all security-scoped access.");
+    std::lock_guard<std::recursive_mutex> guard(activeAccessTokensLock);
+    for (auto const& [path, token] : activeAccessTokens) {
+        NSURL *url = (__bridge_transfer NSURL *)token;
+        [url stopAccessingSecurityScopedResource];
+    }
+    activeAccessTokens.clear();
+}
+
+#else
+#include <AppKit/AppKit.h>
+#endif // __has_include(<UIKit/UIKit.h>)
+
+#ifdef DARWIN_CLOUD_DOWNLOADS
 bool DarwinIsNotDownloaded(const Path &path) {
 	if (path.Type() != PathType::NATIVE) {
 		return false;
 	}
+	const std::string key = path.ToString();
+#if PPSSPP_PLATFORM(IOS)
 	// Outside our sandbox, we only have access while a file loader has the file open, and without it
 	// iOS says a downloaded file isn't. So start access from its bookmark first, like the loader does.
-	const std::string key = path.ToString();
 	std::unique_lock<std::recursive_mutex> guard(activeAccessTokensLock);
 	if (activeAccessTokens.find(key) == activeAccessTokens.end()) {
 		NSDictionary *bookmarks = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"SecureBookmarks"];
@@ -173,6 +261,7 @@ bool DarwinIsNotDownloaded(const Path &path) {
 		}
 	}
 	guard.unlock();
+#endif
 	NSURL *url = [NSURL fileURLWithPath:@(path.c_str())];
 	NSString *status = nil;
 	if (![url getResourceValue:&status forKey:NSURLUbiquitousItemDownloadingStatusKey error:nil] || !status) {
@@ -335,94 +424,7 @@ CloudFileState DarwinCloudDownloadState(const Path &path, std::string *error) {
 	// No download of it, so it's on the device, or the download is gone.
 	return DarwinIsNotDownloaded(path) ? CloudFileState::Cancelled : CloudFileState::Local;
 }
-#endif  // PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
-
-Path DarwinFileSystemServices::reauthorizeBookmarkByPath(const Path &pathStr) {
-    INFO_LOG(Log::System, "Darwin: Reauthorizing [%s]", pathStr.c_str());
-
-    std::lock_guard<std::recursive_mutex> guard(activeAccessTokensLock);
-    // 1. Return immediately if already active
-    if (activeAccessTokens.count(pathStr.ToString())) {
-        return pathStr;
-    }
-
-    // 2. Retrieve bookmark from disk
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSDictionary *dict = [defaults dictionaryForKey:@"SecureBookmarks"];
-    NSData *bookmarkData = dict[@(pathStr.c_str())];
-
-    if (!bookmarkData) {
-        WARN_LOG(Log::System, "Darwin: No bookmark data found for path (%s)", pathStr.c_str());
-        return Path();
-    }
-
-    // 3. Resolve
-    BOOL isStale = NO;
-    NSError *error = nil;
-#if PPSSPP_PLATFORM(IOS)
-    NSURLBookmarkResolutionOptions resOptions = 0;
-#else
-    NSURLBookmarkResolutionOptions resOptions = NSURLBookmarkResolutionWithSecurityScope;
-#endif
-
-    NSURL *url = [NSURL URLByResolvingBookmarkData:bookmarkData
-                                           options:resOptions
-                                     relativeToURL:nil
-                               bookmarkDataIsStale:&isStale
-                                             error:&error];
-
-    if (url && [url startAccessingSecurityScopedResource]) {
-        Path resolvedPath(url.path.UTF8String);
-
-        // 4. Handle stale/moved files
-        if (isStale || resolvedPath != pathStr) {
-            INFO_LOG(Log::System, "Darwin: File moved! Updating [%s] -> [%s]", pathStr.c_str(), resolvedPath.c_str());
-
-            // Clean up the old key from defaults
-            NSMutableDictionary *mutableDict = [dict mutableCopy];
-            [mutableDict removeObjectForKey:@(pathStr.c_str())];
-            [defaults setObject:mutableDict forKey:@"SecureBookmarks"];
-
-            // Re-save under the new path
-            addBookmark(url);
-        } else {
-            // Path is the same, just cache the token
-            activeAccessTokens[resolvedPath.ToString()] = (void *)CFBridgingRetain(url);
-        }
-
-        return resolvedPath;
-    }
-
-    ERROR_LOG(Log::System, "Darwin: Resolution failed for %s", pathStr.c_str());
-    return Path();
-}
-
-void DarwinFileSystemServices::stopAccessingPath(const Path &pathStr) {
-    std::lock_guard<std::recursive_mutex> guard(activeAccessTokensLock);
-    auto it = activeAccessTokens.find(pathStr.ToString());
-    if (it != activeAccessTokens.end()) {
-        INFO_LOG(Log::System, "Darwin: Stopping access for: %s", pathStr.c_str());
-
-        NSURL *url = (__bridge_transfer NSURL *)it->second;
-        [url stopAccessingSecurityScopedResource];
-
-        activeAccessTokens.erase(it);
-	}
-}
-
-void DarwinFileSystemServices::terminate() {
-    INFO_LOG(Log::System, "Darwin: Terminating all security-scoped access.");
-    std::lock_guard<std::recursive_mutex> guard(activeAccessTokensLock);
-    for (auto const& [path, token] : activeAccessTokens) {
-        NSURL *url = (__bridge_transfer NSURL *)token;
-        [url stopAccessingSecurityScopedResource];
-    }
-    activeAccessTokens.clear();
-}
-
-#else
-#include <AppKit/AppKit.h>
-#endif // __has_include(<UIKit/UIKit.h>)
+#endif  // DARWIN_CLOUD_DOWNLOADS
 
 #if PPSSPP_PLATFORM(MAC)
 static int g_openPanels = 0;  // Only touched on the main thread.

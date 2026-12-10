@@ -63,13 +63,13 @@
 
 bool MainScreen::showHomebrewTab = false;
 
-#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+#ifdef DARWIN_CLOUD_DOWNLOADS
 // A file LaunchFile() is waiting for iCloud to download. MainScreen::update() launches it when it's done.
 static Path g_cloudLaunchPath;
 #endif
 
 void DropCloudLaunch() {
-#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+#ifdef DARWIN_CLOUD_DOWNLOADS
 	g_cloudLaunchPath.clear();
 #endif
 }
@@ -88,7 +88,7 @@ static void LaunchFile(ScreenManager *screenManager, Screen *currentScreen, cons
 		return;
 	}
 
-#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+#ifdef DARWIN_CLOUD_DOWNLOADS
 	{
 		// Reading it below would block until it's downloaded.
 		std::string error;
@@ -763,7 +763,7 @@ void MainScreen::update() {
 	UIScreen::update();
 	UpdateUIState(UISTATE_MENU);
 
-#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+#ifdef DARWIN_CLOUD_DOWNLOADS
 	if (!g_cloudLaunchPath.empty()) {
 		std::string error;
 		switch (DarwinCloudDownloadState(g_cloudLaunchPath, &error)) {

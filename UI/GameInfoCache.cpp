@@ -623,7 +623,7 @@ public:
 	void Run() override {
 		// Every exit from here has to MarkReadyNoLock(flags_) - otherwise those bits stay in
 		// pendingFlags forever and GetInfo() will never ask for them again.
-#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+#ifdef DARWIN_CLOUD_DOWNLOADS
 		if (DarwinIsNotDownloaded(gamePath_)) {
 			// Reading it would download all of it, just for an icon. Go by the name until it's on the device
 			// (booting it downloads it, and makes the cache forget this).

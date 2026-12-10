@@ -51,7 +51,12 @@ void RestartMacApp();
 bool DarwinIsPanelOpen();
 #endif
 
-#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+// iCloud Drive files can be on the server only. tvOS has no iCloud Drive.
+#if (PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)) || PPSSPP_PLATFORM(MAC)
+#define DARWIN_CLOUD_DOWNLOADS 1
+#endif
+
+#ifdef DARWIN_CLOUD_DOWNLOADS
 // Whether path is an iCloud file with none of it on the device yet. Reading it would block until iOS
 // had downloaded all of it.
 bool DarwinIsNotDownloaded(const Path &path);

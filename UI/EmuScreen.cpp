@@ -297,7 +297,7 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 		readyToFinishBoot_ = true;
 		return;
 	case BootState::Off:
-#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+#ifdef DARWIN_CLOUD_DOWNLOADS
 	{
 		// The loader would block until it's downloaded, without a word.
 		std::string error;
