@@ -23,6 +23,7 @@
 #include "Common/StringUtils.h"
 #include "Common/Data/Text/I18n.h"
 #include "Common/System/OSD.h"
+#include "Common/System/System.h"
 
 #include "Core/Config.h"
 
@@ -297,6 +298,8 @@ CloudFileState DarwinStartCloudDownload(const Path &path, std::string *error) {
 		} else if (downloaded) {
 			INFO_LOG(Log::System, "Downloaded %s from iCloud", key.c_str());
 			g_OSD.RemoveProgressBar(osdId, true, 0.5f);
+			// The game list has it as not downloaded, with no icon.
+			System_PostUIMessage(UIMessage::GAME_FILE_CHANGED, key);
 		} else {
 			ERROR_LOG(Log::System, "Downloading %s from iCloud failed: %s", key.c_str(), errorText.c_str());
 			g_OSD.RemoveProgressBar(osdId, false, 0.0f);

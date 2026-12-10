@@ -1700,6 +1700,11 @@ bool HandleGlobalMessage(UIMessage message, const std::string &value) {
 			imDebugger_->OnSoftKeyboardHidden();
 		}
 		return true;
+	} else if (message == UIMessage::GAME_FILE_CHANGED) {
+		if (g_gameInfoCache) {
+			g_gameInfoCache->Forget(Path(value));
+		}
+		return true;
 	} else {
 		return false;
 	}

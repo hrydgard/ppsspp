@@ -336,6 +336,7 @@ enum class UIMessage {
 	ADHOC_SERVER_LIST_CHANGED,
 	SAVESTATE_SLOT_SAVED,  // A save state save finished: written, failed or refused.
 	SOFT_KEYBOARD_HIDDEN,  // The platform closed a soft keyboard forced by System_SetSoftKeyboardForced.
+	GAME_FILE_CHANGED,  // A game file changed, like an iCloud download finishing, so what was read from it is stale. The value is its path.
 };
 
 std::string System_GetProperty(SystemProperty prop);
