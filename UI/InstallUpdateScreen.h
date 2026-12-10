@@ -69,6 +69,9 @@ private:
 
 	void StartInstall();
 	void RefreshStatus();
+	// This updater's firmware is the one installed, so there's nothing to install, but its XMB can be started.
+	bool SameVersionInstalled() const;
+	bool CanLaunchXMB() const;
 
 	Path path_;
 	Path destination_;
@@ -82,6 +85,7 @@ private:
 	bool reportedDone_ = false;
 
 	UI::Choice *installChoice_ = nullptr;
+	UI::Choice *launchChoice_ = nullptr;
 	UI::ProgressBar *progressBar_ = nullptr;
 	NoticeView *resultView_ = nullptr;
 };
