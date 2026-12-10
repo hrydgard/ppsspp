@@ -58,6 +58,9 @@ static void RenderOSDEntry(UIContext &dc, const OnScreenDisplay::Entry &entry, B
 	}
 }
 
+// Around a progress bar's text.
+static const float PROGRESS_BAR_TEXT_PADDING = 12.0f;
+
 static void RenderOSDProgressBar(UIContext &dc, const OnScreenDisplay::Entry &entry, Bounds bounds, int align, float alpha) {
 	dc.DrawRectDropShadow(bounds, 12.0f, 0.7f * alpha);
 
@@ -91,7 +94,7 @@ static void RenderOSDProgressBar(UIContext &dc, const OnScreenDisplay::Entry &en
 
 	dc.SetFontScale(1.0f, 1.0f);
 
-	dc.DrawTextShadowRect(dc.GetTheme().uiFont, entry.text, bounds, colorAlpha(0xFFFFFFFF, alpha), (align & FLAG_DYNAMIC_ASCII) | ALIGN_CENTER);
+	dc.DrawTextShadowRect(dc.GetTheme().uiFont, entry.text, bounds.Inset(PROGRESS_BAR_TEXT_PADDING, PROGRESS_BAR_TEXT_PADDING), colorAlpha(0xFFFFFFFF, alpha), (align & FLAG_DYNAMIC_ASCII) | ALIGN_CENTER);
 }
 
 static void MeasureLeaderboardTracker(UIContext &dc, const std::string &text, float *width, float *height) {
@@ -236,6 +239,13 @@ void OnScreenMessagesView::Draw(UIContext &dc) {
 		{
 			measuredEntry.h = 36;
 			measuredEntry.w = std::min(450.0f, bounds_.w - 50.0f);
+			if (!entry.text.empty()) {
+				float textW = 0.0f;
+				float textH = 0.0f;
+				dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, entry.text, &textW, &textH);
+				measuredEntry.w = std::min(std::max(measuredEntry.w, textW + 2.0f * PROGRESS_BAR_TEXT_PADDING), bounds_.w - 50.0f);
+				measuredEntry.h = std::max(measuredEntry.h, textH + 2.0f * PROGRESS_BAR_TEXT_PADDING);
+			}
 			break;
 		}
 		default:
