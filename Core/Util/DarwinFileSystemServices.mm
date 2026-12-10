@@ -15,11 +15,14 @@
 #include <dispatch/dispatch.h>
 #include <CoreServices/CoreServices.h>
 #include <map>
+#include <mutex>
 
 #include "ppsspp_config.h"
 
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
+#include "Common/Data/Text/I18n.h"
+#include "Common/System/OSD.h"
 
 #include "Core/Config.h"
 
@@ -149,6 +152,138 @@ void DarwinAddBookmark(NSURL *url) {
 	addBookmark(url);
 }
 #endif
+
+#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+bool DarwinIsNotDownloaded(const Path &path) {
+	if (path.Type() != PathType::NATIVE) {
+		return false;
+	}
+	NSURL *url = [NSURL fileURLWithPath:@(path.c_str())];
+	NSString *status = nil;
+	if (![url getResourceValue:&status forKey:NSURLUbiquitousItemDownloadingStatusKey error:nil] || !status) {
+		return false;
+	}
+	return [status isEqualToString:NSURLUbiquitousItemDownloadingStatusNotDownloaded];
+}
+
+// Watches a download's progress for its progress bar. Main thread only.
+@interface CloudDownloadProgress : NSObject
+- (instancetype)initWithURL:(NSURL *)url osdId:(const std::string &)osdId message:(const std::string &)message;
+- (void)stop;
+@end
+
+@implementation CloudDownloadProgress {
+	NSMetadataQuery *_query;
+	id _observers[2];
+}
+
+- (instancetype)initWithURL:(NSURL *)url osdId:(const std::string &)osdId message:(const std::string &)message {
+	self = [super init];
+	NSMetadataQuery *query = [[NSMetadataQuery alloc] init];
+	query.searchScopes = @[NSMetadataQueryAccessibleUbiquitousExternalDocumentsScope];
+	query.predicate = [NSPredicate predicateWithFormat:@"%K == %@", NSMetadataItemFSNameKey, url.lastPathComponent];
+	std::string osdIdCopy = osdId;
+	std::string messageCopy = message;
+	void (^update)(NSNotification *) = ^(NSNotification *note) {
+		[query disableUpdates];
+		NSNumber *percent = [query.results.firstObject valueForAttribute:NSMetadataUbiquitousItemPercentDownloadedKey];
+		if (percent) {
+			g_OSD.SetProgressBar(osdIdCopy, messageCopy, 0.0f, 100.0f, percent.floatValue, 0.0f);
+		}
+		[query enableUpdates];
+	};
+	NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+	NSOperationQueue *mainQueue = [NSOperationQueue mainQueue];
+	_observers[0] = [center addObserverForName:NSMetadataQueryDidFinishGatheringNotification object:query queue:mainQueue usingBlock:update];
+	_observers[1] = [center addObserverForName:NSMetadataQueryDidUpdateNotification object:query queue:mainQueue usingBlock:update];
+	_query = query;
+	[query startQuery];
+	return self;
+}
+
+- (void)stop {
+	[_query stopQuery];
+	for (int i = 0; i < 2; i++) {
+		[[NSNotificationCenter defaultCenter] removeObserver:_observers[i]];
+		_observers[i] = nil;
+	}
+}
+@end
+
+struct CloudDownload {
+	CloudFileState state;
+	std::string error;
+};
+
+static std::mutex g_cloudDownloadsLock;
+static std::map<std::string, CloudDownload> g_cloudDownloads;
+
+CloudFileState DarwinEnsureDownloaded(const Path &path, std::string *error) {
+	const std::string key = path.ToString();
+	{
+		std::lock_guard<std::mutex> guard(g_cloudDownloadsLock);
+		auto iter = g_cloudDownloads.find(key);
+		if (iter != g_cloudDownloads.end()) {
+			const CloudDownload download = iter->second;
+			if (download.state != CloudFileState::Downloading) {
+				// Reported once. Asking again after a failure tries again.
+				g_cloudDownloads.erase(iter);
+			}
+			if (error) {
+				*error = download.error;
+			}
+			return download.state;
+		}
+	}
+
+	if (!DarwinIsNotDownloaded(path)) {
+		return CloudFileState::Local;
+	}
+
+	{
+		std::lock_guard<std::mutex> guard(g_cloudDownloadsLock);
+		g_cloudDownloads[key] = CloudDownload{ CloudFileState::Downloading };
+	}
+
+	NSURL *url = [NSURL fileURLWithPath:@(path.c_str())];
+	const std::string osdId = "icloud_download:" + key;
+	auto di = GetI18NCategory(I18NCat::DIALOG);
+	const std::string message = ApplySafeSubstitutions(di->T("Downloading %1 from iCloud..."), path.GetFilename());
+	INFO_LOG(Log::System, "Downloading %s from iCloud", path.c_str());
+	g_OSD.SetProgressBar(osdId, message, 0.0f, 0.0f, 0.0f, 0.0f);
+
+	__block CloudDownloadProgress *progress = nil;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		progress = [[CloudDownloadProgress alloc] initWithURL:url osdId:osdId message:message];
+	});
+
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		// A coordinated read of an iCloud file waits for the download.
+		NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+		NSError *nsError = nil;
+		__block bool downloaded = false;
+		[coordinator coordinateReadingItemAtURL:url options:0 error:&nsError byAccessor:^(NSURL *newURL) {
+			downloaded = true;
+		}];
+		std::string errorText = nsError ? nsError.localizedDescription.UTF8String : "";
+		if (downloaded) {
+			INFO_LOG(Log::System, "Downloaded %s from iCloud", key.c_str());
+		} else {
+			ERROR_LOG(Log::System, "Downloading %s from iCloud failed: %s", key.c_str(), errorText.c_str());
+		}
+		g_OSD.RemoveProgressBar(osdId, downloaded, 0.5f);
+		{
+			std::lock_guard<std::mutex> guard(g_cloudDownloadsLock);
+			g_cloudDownloads[key] = CloudDownload{ downloaded ? CloudFileState::Local : CloudFileState::Failed, errorText };
+		}
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[progress stop];
+			progress = nil;
+		});
+	});
+	return CloudFileState::Downloading;
+}
+#endif  // PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
 
 Path DarwinFileSystemServices::reauthorizeBookmarkByPath(const Path &pathStr) {
     INFO_LOG(Log::System, "Darwin: Reauthorizing [%s]", pathStr.c_str());

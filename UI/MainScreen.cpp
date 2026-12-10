@@ -42,6 +42,7 @@
 #include "UI/GamePacker.h"
 #include "UI/GameScreen.h"
 #include "UI/GameInfoCache.h"
+#include "Common/System/OSD.h"
 #include "UI/GameSettingsScreen.h"
 #include "UI/IAPScreen.h"
 #include "UI/RemoteISOScreen.h"
@@ -62,6 +63,11 @@
 
 bool MainScreen::showHomebrewTab = false;
 
+#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+// A file LaunchFile() is waiting for iCloud to download. MainScreen::update() launches it when it's done.
+static Path g_cloudLaunchPath;
+#endif
+
 static void LaunchInEmuScreen(ScreenManager *screenManager, Screen *currentScreen, EmuScreen *emuScreen) {
 	if (currentScreen) {
 		screenManager->cancelScreensAbove(currentScreen);
@@ -75,6 +81,14 @@ static void LaunchFile(ScreenManager *screenManager, Screen *currentScreen, cons
 		screenManager->push(new GameScreen(path, false));
 		return;
 	}
+
+#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+	// Reading it below would block until it's downloaded.
+	if (DarwinEnsureDownloaded(path, nullptr) == CloudFileState::Downloading) {
+		g_cloudLaunchPath = path;
+		return;
+	}
+#endif
 
 	std::string extension = path.GetFileExtension();
 	if (extension == ".zip" || extension == ".7z") {
@@ -732,6 +746,28 @@ void MainScreen::sendMessage(UIMessage message, const char *value) {
 void MainScreen::update() {
 	UIScreen::update();
 	UpdateUIState(UISTATE_MENU);
+
+#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+	if (!g_cloudLaunchPath.empty()) {
+		std::string error;
+		switch (DarwinEnsureDownloaded(g_cloudLaunchPath, &error)) {
+		case CloudFileState::Downloading:
+			break;
+		case CloudFileState::Local:
+		{
+			const Path path = g_cloudLaunchPath;
+			g_cloudLaunchPath.clear();
+			g_gameInfoCache->Forget(path);
+			LaunchFile(screenManager(), this, path);
+			break;
+		}
+		case CloudFileState::Failed:
+			g_OSD.Show(OSDType::MESSAGE_ERROR, g_cloudLaunchPath.GetFilename(), error);
+			g_cloudLaunchPath.clear();
+			break;
+		}
+	}
+#endif
 
 	if (packGeneration_ != GamePacker::Generation()) {
 		// A pack finished: a new file, and maybe the original gone.

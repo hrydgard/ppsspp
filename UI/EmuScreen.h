@@ -117,6 +117,8 @@ private:
 	UI::Event OnDevMenu;
 	bool bootPending_ = true;
 	bool bootIsReset_ = false;
+	// The boot waited for iCloud to download the game (iOS).
+	bool waitedForCloudDownload_ = false;
 	Path gamePath_;
 	Path mountIso_;
 	std::optional<bool> umdAutoboot_;

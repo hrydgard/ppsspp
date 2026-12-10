@@ -90,6 +90,7 @@ using namespace std::placeholders;
 #include "UI/GameBootAnimation.h"
 #include "UI/DevScreens.h"
 #include "UI/GameInfoCache.h"
+#include "Core/Util/DarwinFileSystemServices.h"
 #include "UI/BaseScreens.h"
 #include "UI/ControlMappingScreen.h"
 #include "UI/DisplayLayoutScreen.h"
@@ -296,6 +297,27 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 		readyToFinishBoot_ = true;
 		return;
 	case BootState::Off:
+#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+	{
+		// The loader would block until it's downloaded, without a word.
+		std::string error;
+		switch (DarwinEnsureDownloaded(gamePath_, &error)) {
+		case CloudFileState::Downloading:
+			waitedForCloudDownload_ = true;
+			return;
+		case CloudFileState::Failed:
+			bootPending_ = false;
+			errorMessage_ = error;
+			return;
+		case CloudFileState::Local:
+			if (waitedForCloudDownload_) {
+				waitedForCloudDownload_ = false;
+				g_gameInfoCache->Forget(gamePath_);
+			}
+			break;
+		}
+	}
+#endif
 		// Gotta start the boot process! Continue below.
 		break;
 	}

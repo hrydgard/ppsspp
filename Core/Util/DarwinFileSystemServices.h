@@ -51,6 +51,22 @@ void RestartMacApp();
 bool DarwinIsPanelOpen();
 #endif
 
+#if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
+// Whether path is an iCloud file with none of it on the device yet. Reading it would block until iOS
+// had downloaded all of it.
+bool DarwinIsNotDownloaded(const Path &path);
+
+enum class CloudFileState {
+	Local,
+	Downloading,
+	Failed,
+};
+
+// Starts downloading path in the background, with a progress bar, if it's an iCloud file that isn't on
+// the device. Poll until it says Local. Any thread.
+CloudFileState DarwinEnsureDownloaded(const Path &path, std::string *error);
+#endif
+
 #if PPSSPP_PLATFORM(IOS) && defined(__OBJC__)
 #import <Foundation/Foundation.h>
 // For a file another app handed us, like the Files app's "Open in PPSSPP". Starts access to it if it's
