@@ -645,6 +645,7 @@ void MainScreen::CreateViews() {
 	Choice *profileBubble = headerActions->Add(new Choice("AC", new LinearLayoutParams(48.0f, 48.0f)));
 	profileBubble->SetRoundCorners(RoundCorners::All);
 	profileBubble->OnClick.Handle(this, &MainScreen::OnCredits);
+	tabHolder_->MoveDashboardTabsTo(headerActions);
 
 	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
 	dashboard->Add(new DashboardAmbientView(new AnchorLayoutParams(FILL_PARENT, FILL_PARENT, 0, 0, 0, 0)));

@@ -34,6 +34,8 @@ public:
 	void EnableTab(int tab, bool enabled);
 
 	void AddBack(UIScreen *parent);
+	// Moves the dashboard tab strip into the persistent top header row.
+	void MoveDashboardTabsTo(LinearLayout *target);
 
 	// Returns true if the tab wasn't created before (but is now).
 	bool SetCurrentTab(int tab, bool skipTween = false);

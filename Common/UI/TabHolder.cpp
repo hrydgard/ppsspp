@@ -77,6 +77,15 @@ TabHolder::TabHolder(Orientation orientation, float stripSize, TabHolderFlags fl
 	Add(contentHolder_);
 }
 
+void TabHolder::MoveDashboardTabsTo(LinearLayout *target) {
+	if (!(flags_ & TabHolderFlags::Dashboard) || !target || !tabScroll_) {
+		return;
+	}
+	RemoveSubview(tabScroll_);
+	tabScroll_->ReplaceLayoutParams(new LinearLayoutParams(WRAP_CONTENT, 68.0f));
+	target->Add(tabScroll_);
+}
+
 void TabHolder::AddBack(UIScreen *parent) {
 	if (tabContainer_) {
 		auto di = GetI18NCategory(I18NCat::DIALOG);
