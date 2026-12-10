@@ -253,7 +253,7 @@ void MainScreen::CreateRecentTab() {
 	gameBrowsers_.push_back(tabRecentGames);
 
 	tabHolder_->AddTab(mm->T("Recent"), ImageID::invalid(), tabContainer);
-	tabRecentGames->OnChoice.Handle(this, &MainScreen::OnGameSelectedForDashboard);
+	tabRecentGames->OnChoice.Handle(this, &MainScreen::OnGameSelected);
 	tabRecentGames->OnHoldChoice.Handle(this, &MainScreen::OnGameSelected);
 	tabRecentGames->OnHighlight.Handle(this, &MainScreen::OnGameHighlight);
 }
@@ -285,7 +285,7 @@ GameBrowser *MainScreen::CreateBrowserTab(const Path &path, std::string_view tit
 		scrollView->RememberPosition(scrollPos);
 	}
 
-	gameBrowser->OnChoice.Handle(this, &MainScreen::OnGameSelectedForDashboard);
+	gameBrowser->OnChoice.Handle(this, &MainScreen::OnGameSelected);
 	gameBrowser->OnHoldChoice.Handle(this, &MainScreen::OnGameSelected);
 	gameBrowser->OnHighlight.Handle(this, &MainScreen::OnGameHighlight);
 
@@ -613,22 +613,8 @@ void MainScreen::CreateViews() {
 	rootLayout->Add(header);
 	rootLayout->Add(leftColumn);
 
-	// Native console-style game showcase below the game carousel. The title is
-	// populated from the real selected GameInfo entry; no demo metadata or WebView.
+	// Games launch directly when their cover is tapped; no separate Play panel.
 
-	LinearLayout *showcase = new LinearLayout(ORIENT_HORIZONTAL,
-		new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(24, 12, 24, 16)));
-	showcase->SetSpacing(16.0f);
-	selectedGameTitle_ = showcase->Add(new TextView("Select a game", ALIGN_LEFT, false,
-		new LinearLayoutParams(1.0f, UI::Gravity::G_VCENTER)));
-	Choice *playSelected = showcase->Add(new Choice("Play", new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT)));
-	playSelected->SetRoundCorners(RoundCorners::All);
-	playSelected->OnClick.Add([this](UI::EventParams &) {
-		if (!selectedDashboardGamePath_.empty() && g_GameManager.GetState() != GameManagerState::INSTALLING) {
-			LaunchFile(screenManager(), nullptr, selectedDashboardGamePath_);
-		}
-	});
-	rootLayout->Add(showcase);
 	dashboard->Add(rootLayout);
 
 	if (focusButton) {
