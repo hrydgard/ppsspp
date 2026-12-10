@@ -546,11 +546,44 @@ void MainScreen::CreateViews() {
 	LinearLayout *header = new LinearLayout(ORIENT_HORIZONTAL,
 		new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, vertical ? 16 : 20, 12, 12)));
 	header->SetSpacing(8.0f);
-	header->Add(new LogoView(vertical, new LinearLayoutParams(1.0f)));
+	LogoView *logo = header->Add(new LogoView(vertical, new LinearLayoutParams(1.0f)));
+
+#if PPSSPP_PLATFORM(WINDOWS) || PPSSPP_PLATFORM(LINUX) || PPSSPP_PLATFORM(MAC)
+	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_DESKTOP) {
+		Button *fullscreenButton = logo->Add(new Button("", ImageID(), new AnchorLayoutParams(52, 52, NONE, 0, 0, NONE, Centering::None)));
+		fullscreenButton->SetIgnoreText(true);
+		fullscreenButton->OnClick.Add([](UI::EventParams &e) {
+			g_Config.bFullScreen = !g_Config.bFullScreen;
+			System_ApplyFullscreenState();
+		});
+		fullscreenButton->SetImageIDFunc([]() {
+			return g_Config.bFullScreen ? ImageID("I_RESTORE") : ImageID("I_FULLSCREEN");
+		});
+		fullscreenButton->SetRoundCorners();
+	}
+#endif
 
 	LinearLayout *buttonGroup = new LinearLayout(ORIENT_HORIZONTAL,
 		new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1.0f, UI::Gravity::G_VCENTER));
 	CreateMainButtons(buttonGroup, true);
+
+#if !PPSSPP_PLATFORM(IOS_APP_STORE)
+	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_DESKTOP) {
+		auto di = GetI18NCategory(I18NCat::DIALOG);
+		Choice *exitButton = buttonGroup->Add(new Choice(di->T("Exit")));
+		exitButton->OnClick.Add([](UI::EventParams &e) {
+			if (!g_Config.Save("MainScreen::OnExit")) {
+				System_Toast("Failed to save settings!\\nCheck permissions, or try to restart the device.");
+			}
+			UpdateUIState(UISTATE_EXIT);
+			System_ExitApp();
+		});
+		exitButton->SetRoundCorners(RoundCorners::All);
+		if (g_Config.bHideExitButton) {
+			exitButton->SetVisibility(V_GONE);
+		}
+	}
+#endif
 	header->Add(buttonGroup);
 
 	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
