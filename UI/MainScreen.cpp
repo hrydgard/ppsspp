@@ -253,7 +253,7 @@ void MainScreen::CreateRecentTab() {
 	gameBrowsers_.push_back(tabRecentGames);
 
 	tabHolder_->AddTab(mm->T("Recent"), ImageID::invalid(), tabContainer);
-	tabRecentGames->OnChoice.Handle(this, &MainScreen::OnGameSelectedInstant);
+	tabRecentGames->OnChoice.Handle(this, &MainScreen::OnGameSelectedForDashboard);
 	tabRecentGames->OnHoldChoice.Handle(this, &MainScreen::OnGameSelected);
 	tabRecentGames->OnHighlight.Handle(this, &MainScreen::OnGameHighlight);
 }
@@ -285,7 +285,7 @@ GameBrowser *MainScreen::CreateBrowserTab(const Path &path, std::string_view tit
 		scrollView->RememberPosition(scrollPos);
 	}
 
-	gameBrowser->OnChoice.Handle(this, &MainScreen::OnGameSelectedInstant);
+	gameBrowser->OnChoice.Handle(this, &MainScreen::OnGameSelectedForDashboard);
 	gameBrowser->OnHoldChoice.Handle(this, &MainScreen::OnGameSelected);
 	gameBrowser->OnHighlight.Handle(this, &MainScreen::OnGameHighlight);
 
@@ -631,43 +631,6 @@ void MainScreen::CreateViews() {
 	rootLayout->Add(showcase);
 	dashboard->Add(rootLayout);
 
-	auto moveDashboardFocus = [this](FocusMove direction) {
-		View *focused = GetFocusedView();
-		if (!focused) {
-			root_->SetFocus(FocusFlags::CAUSE_FOCUS_MOVE);
-			return;
-		}
-		View *next = root_->FindNeighbor(focused, direction, NeighborResult()).view;
-		if (next) {
-			next->SetFocus(FocusFlags::CAUSE_FOCUS_MOVE);
-			root_->SubviewFocused(next);
-			PlayUISound(UISound::SELECT);
-		}
-	};
-	LinearLayout *dpad = new LinearLayout(ORIENT_VERTICAL, new AnchorLayoutParams(NONE, NONE, 12, 12));
-	dpad->SetSpacing(4.0f);
-	auto addDpadButton = [&moveDashboardFocus](LinearLayout *row, std::string_view label, FocusMove direction) {
-		Choice *button = new Choice(label, new LayoutParams(48.0f, 44.0f));
-		button->SetRoundCorners(RoundCorners::All);
-		button->OnClick.Add([moveDashboardFocus, direction](EventParams &) {
-			moveDashboardFocus(direction);
-		});
-		row->Add(button);
-	};
-	LinearLayout *dpadTop = dpad->Add(new LinearLayout(ORIENT_HORIZONTAL));
-	dpadTop->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
-	addDpadButton(dpadTop, "↑", FocusMove::UP);
-	dpadTop->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
-	LinearLayout *dpadMiddle = dpad->Add(new LinearLayout(ORIENT_HORIZONTAL));
-	addDpadButton(dpadMiddle, "←", FocusMove::LEFT);
-	dpadMiddle->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
-	addDpadButton(dpadMiddle, "→", FocusMove::RIGHT);
-	LinearLayout *dpadBottom = dpad->Add(new LinearLayout(ORIENT_HORIZONTAL));
-	dpadBottom->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
-	addDpadButton(dpadBottom, "↓", FocusMove::DOWN);
-	dpadBottom->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
-	dashboard->Add(dpad);
-
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);
 	} else if (tabHolder_->GetVisibility() != V_GONE) {
@@ -954,6 +917,22 @@ void MainScreen::OnGameHighlight(UI::EventParams &e) {
 void MainScreen::OnGameSelectedInstant(UI::EventParams &e) {
 	ScreenManager *screen = screenManager();
 	LaunchFile(screen, nullptr, Path(e.s));
+}
+
+void MainScreen::OnGameSelectedForDashboard(UI::EventParams &e) {
+	Path path(e.s);
+	if (path.empty() || g_GameManager.GetState() == GameManagerState::INSTALLING) {
+		return;
+	}
+
+	highlightedGamePath_ = path;
+	InstantHighlight(path);
+	std::shared_ptr<GameInfo> selectedInfo = g_gameInfoCache->GetInfo(nullptr, path, GameInfoFlags::PARAM_SFO);
+	if (selectedGameTitle_) {
+		selectedGameTitle_->SetText(selectedInfo && !selectedInfo->GetTitle().empty() ? selectedInfo->GetTitle() : path.GetFilename());
+	}
+	g_BackgroundAudio.SetGame(path);
+	lockBackgroundAudio_ = true;
 }
 
 void MainScreen::OnGameSettings(UI::EventParams &e) {
