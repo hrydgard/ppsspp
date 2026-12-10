@@ -607,9 +607,13 @@ void MainScreen::CreateViews() {
 	});
 	dashboard->Add(dpad);
 
-	// Keep the focused game's title visible on the mobile dashboard.
-	selectedGameTitle_ = dashboard->Add(new TextView("SELECT A GAME", ALIGN_HCENTER, false,
-		new AnchorLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0, NONE, 0, 18, Centering::Horizontal)));
+	// Keep the focused game's platform and title visible on the mobile dashboard.
+	LinearLayout *selectedGameInfo = dashboard->Add(new LinearLayout(ORIENT_VERTICAL,
+		new AnchorLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0, NONE, 0, 14, Centering::Horizontal)));
+	selectedGameInfo->SetSpacing(2.0f);
+	TextView *platformTag = selectedGameInfo->Add(new TextView("PSP", ALIGN_HCENTER, false));
+	platformTag->SetTextColor(0xFFAAAAAA);
+	selectedGameTitle_ = selectedGameInfo->Add(new TextView("SELECT A GAME", ALIGN_HCENTER, false));
 	selectedGameTitle_->SetTextColor(0xFFFFFFFF);
 
 	if (focusButton) {
