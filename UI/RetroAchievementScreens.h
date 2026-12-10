@@ -81,6 +81,7 @@ private:
 	rc_client_leaderboard_entry_list_t *pendingEntryList_ = nullptr;
 
 	rc_client_async_handle_t *pendingAsyncCall_ = nullptr;
+	uint32_t pendingAsyncClientID_ = 0;  // The client pendingAsyncCall_ was made on.
 };
 
 class UIContext;

@@ -482,6 +482,10 @@ jobs:
           cp build*/$BUILD_CONFIGURATION/PPSSPPSDL ppsspp/
         elif [ -e build*/PPSSPPSDL.app ]; then
           cp -a build*/PPSSPPSDL.app ppsspp/
+          # The linker only signs the executable, which leaves the bundle's signature invalid, and
+          # a quarantined download then says "damaged". Sign the whole bundle ad-hoc (no identity).
+          codesign --force --deep -s - ppsspp/PPSSPPSDL.app
+          codesign --verify --deep --strict ppsspp/PPSSPPSDL.app
           # GitHub Actions zipping kills symlinks and permissions.
           pushd ppsspp
           zip -qry PPSSPPSDL.zip PPSSPPSDL.app

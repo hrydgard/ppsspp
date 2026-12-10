@@ -120,6 +120,8 @@ private:
 	bool coldBootAllowed_ = true;  // Only explicit frontend launches, not guest reboots.
 	bool coldBootSession_ = false;  // Suppress transient XMB entries in Recents.
 	Path coldBootTarget_;  // Original UMD, retained until the firmware hands off.
+	// The boot waited for iCloud to download the game (iOS).
+	bool waitedForCloudDownload_ = false;
 	Path gamePath_;
 	Path mountIso_;
 	std::optional<bool> umdAutoboot_;

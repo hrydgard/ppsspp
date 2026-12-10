@@ -3115,8 +3115,8 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 	plan.w = gstate.getTextureWidth(0);
 	plan.h = gstate.getTextureHeight(0);
 
-	// TODO: We should move the PPGE texture entirely out from the PSP's memory space, so we don't save it in every save state.
-	const bool isPPGETexture = entry->addr >= PSP_GetKernelMemoryBase() && entry->addr < PSP_GetKernelMemoryEnd();
+	// The PPGe atlas is our own data and may change, so it must not be scaled, dumped or replaced.
+	const bool isPPGETexture = IsPPGEAtlasFakeAddress(entry->addr, nullptr);
 
 	// Don't scale the PPGe texture.
 	if (isPPGETexture) {

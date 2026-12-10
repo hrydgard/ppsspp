@@ -237,6 +237,18 @@
 			"icon": "/favicon.ico"
 		},
 		{
+			"name": "driftys aemu",
+			"host": "aemu.drifty.win",
+			"discord": "https://discord.gg/J28mSz6bQv",
+			"web": "https://adhoc.003274.xyz",
+			"location": "India",
+			"location-emoji": "🇮🇳",
+			"description": "driftys aemu for SEA",
+			"data_mode": "AemuPostoffice",
+			"status_data_json": "https://adhoc.003274.xyz/data.json",
+			"icon": "/favicon.ico"
+		},
+		{
 			"name": "Andexplaystream",
 			"host": "psp.andexplaystream.online",
 			"discord": "",
