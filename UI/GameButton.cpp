@@ -336,10 +336,19 @@ void GameButton::Draw(UIContext &dc) {
 			}
 			dc.PopScissor();
 		} else if (!texture) {
-			// Just draw the text, centered.
+			// A deliberate console-style placeholder for games without ICON0 artwork.
+			// Keep it visually consistent with real covers instead of leaving an empty cell.
+			Bounds placeholder = bounds_.Inset(3.0f, 3.0f, 3.0f, 3.0f);
 			dc.Draw()->Flush();
-			dc.PushScissor(bounds_);
-			dc.DrawText(dc.GetTheme().uiFont, text, bounds_.x + 4, bounds_.centerY(), style.fgColor, ALIGN_VCENTER);
+			dc.RebindTexture();
+			dc.FillRoundRect(Drawable(HasFocus() ? 0xFF343B4B : 0xFF202633), placeholder, dc.GetTheme().choiceRoundRadius);
+			dc.Draw()->Flush();
+			dc.PushScissor(placeholder);
+			dc.SetFontScale(0.72f, 0.72f);
+			dc.DrawText(dc.GetTheme().uiFont, "PSP", placeholder.x + 10.0f, placeholder.y + 10.0f, 0xFFB9C5D8, ALIGN_TOPLEFT);
+			dc.SetFontScale(1.0f, 1.0f);
+			Bounds label = placeholder.Inset(8.0f, 24.0f, 8.0f, 8.0f);
+			dc.DrawTextRect(dc.GetTheme().uiFont, text, label, 0xFFFFFFFF, ALIGN_CENTER | FLAG_WRAP_TEXT | FLAG_DROP_SHADOW);
 			dc.Draw()->Flush();
 			dc.PopScissor();
 		}
