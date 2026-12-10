@@ -206,6 +206,7 @@ public:
 	bool NavigateAsAbsolute() const { return absolute_; }
 
 	const Path &GetPath() const { return gamePath_; }
+	bool IsGame() const { return type_ == GameButtonType::Game; }
 
 	UI::Event OnHoldClick;
 	UI::Event OnHighlight;

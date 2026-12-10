@@ -577,19 +577,14 @@ void MainScreen::CreateViews() {
 	rootLayout->Add(leftColumn);
 	dashboard->Add(rootLayout);
 
-	// Main-screen-only left/right D-pad. It moves focus between game covers.
-	// The controls are owned by this dashboard and never appear during gameplay.
-	auto moveDashboardFocus = [this](FocusMove direction) {
-		View *focused = GetFocusedView();
-		if (!focused) {
-			root_->SetFocus(FocusFlags::CAUSE_FOCUS_MOVE);
-			return;
-		}
-		View *next = root_->FindNeighbor(focused, direction, NeighborResult()).view;
-		if (next) {
-			next->SetFocus(FocusFlags::CAUSE_FOCUS_MOVE);
-			root_->SubviewFocused(next);
-			PlayUISound(UISound::SELECT);
+	// Main-screen-only touchscreen D-pad. Move strictly between game covers,
+	// never onto the D-pad itself, settings tab, or browser toolbar.
+	auto moveDashboardFocus = [this](int direction) {
+		for (GameBrowser *browser : gameBrowsers_) {
+			if (browser && browser->GetVisibility() == V_VISIBLE && browser->FocusRelativeGame(direction)) {
+				PlayUISound(UISound::SELECT);
+				return;
+			}
 		}
 	};
 	LinearLayout *dpad = new LinearLayout(ORIENT_HORIZONTAL,
@@ -598,12 +593,12 @@ void MainScreen::CreateViews() {
 	Choice *leftButton = dpad->Add(new Choice("‹", new LayoutParams(56.0f, 52.0f)));
 	leftButton->SetRoundCorners(RoundCorners::All);
 	leftButton->OnClick.Add([moveDashboardFocus](EventParams &) {
-		moveDashboardFocus(FocusMove::LEFT);
+		moveDashboardFocus(-1);
 	});
 	Choice *rightButton = dpad->Add(new Choice("›", new LayoutParams(56.0f, 52.0f)));
 	rightButton->SetRoundCorners(RoundCorners::All);
 	rightButton->OnClick.Add([moveDashboardFocus](EventParams &) {
-		moveDashboardFocus(FocusMove::RIGHT);
+		moveDashboardFocus(1);
 	});
 	dashboard->Add(dpad);
 

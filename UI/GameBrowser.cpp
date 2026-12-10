@@ -485,7 +485,7 @@ void GameBrowser::Refresh() {
 #endif
 	}
 
-	if (!isRecent) {
+	if (!isRecent && !gridStyle) {
 		Add(new TextView(pathStr, ALIGN_VCENTER | FLAG_WRAP_TEXT, true, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(8, 0, 8, 0))));
 	}
 
@@ -740,6 +740,45 @@ std::vector<Path> GameBrowser::GetPinnedPaths() const {
 		results.push_back(Path(paths[i]));
 	}
 	return results;
+}
+
+bool GameBrowser::FocusRelativeGame(int direction) {
+	if (!gameList_ || direction == 0) {
+		return false;
+	}
+
+	std::vector<GameButton *> games;
+	int focusedIndex = -1;
+	for (int i = 0; i < gameList_->GetNumSubviews(); ++i) {
+		GameButton *button = dynamic_cast<GameButton *>(gameList_->GetViewByIndex(i));
+		if (!button || !button->IsGame() || button->GetVisibility() != UI::V_VISIBLE) {
+			continue;
+		}
+		if (button->HasFocus()) {
+			focusedIndex = (int)games.size();
+		}
+		games.push_back(button);
+	}
+
+	if (games.empty()) {
+		return false;
+	}
+
+	int nextIndex;
+	if (focusedIndex < 0) {
+		nextIndex = direction > 0 ? 0 : (int)games.size() - 1;
+	} else {
+		nextIndex = std::clamp(focusedIndex + (direction > 0 ? 1 : -1), 0, (int)games.size() - 1);
+	}
+	if (nextIndex == focusedIndex) {
+		return true;
+	}
+
+	if (games[nextIndex]->SetFocus(UI::FocusFlags::CAUSE_FOCUS_MOVE)) {
+		UI::ScrollFocusedViewIntoView();
+		return true;
+	}
+	return false;
 }
 
 void GameBrowser::GameButtonClick(UI::EventParams &e) {
