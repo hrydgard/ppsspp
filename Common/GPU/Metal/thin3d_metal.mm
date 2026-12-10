@@ -610,7 +610,8 @@ MetalDrawContext::MetalDrawContext(MetalRenderManager *renderManager) : rm_(rend
 	}
 	caps_.deviceName = [name UTF8String];
 
-	caps_.maxTextureSize = 16384;
+	// 8192 on Apple1 and Apple2 (A7, A8).
+	caps_.maxTextureSize = rm_->SupportsAppleFamily(MTLGPUFamilyApple3) ? 16384 : 8192;
 	caps_.maxClipDistances = 8;
 	caps_.maxCullDistances = 0;
 	caps_.preferredDepthBufferFormat = DataFormat::D32F_S8;
@@ -1146,6 +1147,11 @@ bool MetalDrawContext::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspect
 	if (swapchain) {
 		if (aspect != Aspect::COLOR_BIT || !swapchain->drawn) {
 			// Like headless Vulkan, which has no backbuffer. The GE debugger shows the PSP's framebuffer instead.
+			return false;
+		}
+		if (!rm_->InFrame()) {
+			// Between frames there's no drawable with this frame's contents, only a fresh one.
+			_dbg_assert_msg_(false, "Backbuffer readback outside a frame (%s)", tag);
 			return false;
 		}
 		texW = swapchain->width;
