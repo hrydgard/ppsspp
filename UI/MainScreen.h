@@ -92,6 +92,7 @@ protected:
 	std::vector<HighlightedBackground> highlightedBackgrounds_;
 	Path highlightedGamePath_;
 	Path selectedDashboardGamePath_;
+	Path lastTappedDashboardGamePath_;
 
 	bool backFromStore_ = false;
 	bool lockBackgroundAudio_ = false;
