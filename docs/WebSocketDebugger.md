@@ -49,6 +49,11 @@ This doc is a local reference, the user-facing documentation is on the website.
 - The debugger only actually does anything while `WebServerFlags::DEBUGGER`
   is enabled (see "Enabling it" below) - the HTTP server itself may also be
   running for other reasons (Remote ISO, upload).
+- In RetroAchievements hardcore mode, every request fails except `version`,
+  `cpu.resume`, `broadcast.*`, `client.*`, `log.*`, `game.*` and `gpu.stats.*`
+  (`AllowedInHardcoreMode()` in `WebSocket.cpp`), as the native debuggers are
+  disabled there too. `game.speed.set` and the `game.state.*` loads still refuse
+  on their own.
 
 ## Message protocol
 

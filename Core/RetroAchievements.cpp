@@ -78,14 +78,16 @@ static bool HashISOFile(ISOFileSystem *fs, const std::string filename, md5_conte
 	uint32_t sz = (uint32_t)fs->SeekFile(handle, 0, FILEMOVE_END);
 	fs->SeekFile(handle, 0, FILEMOVE_BEGIN);
 	if (!sz) {
+		fs->CloseFile(handle);
 		return false;
 	}
 
 	auto buffer = std::make_unique<uint8_t[]>(sz);
-	if (fs->ReadFile(handle, buffer.get(), sz) != sz) {
+	const bool readOK = fs->ReadFile(handle, buffer.get(), sz) == sz;
+	fs->CloseFile(handle);
+	if (!readOK) {
 		return false;
 	}
-	fs->CloseFile(handle);
 
 	ppsspp_md5_update(md5, buffer.get(), sz);
 	return true;
@@ -124,20 +126,34 @@ static std::string ComputePSPISOHash(std::shared_ptr<BlockDevice> blockDevice) {
 	return FormatRCheevosMD5(digest);
 }
 
-static std::string ComputePSPHomebrewHash(FileLoader *fileLoader) {
+// Hashes the whole file, as rcheevos does for any .pbp (rc_hash_psp in rc_hash_disc.c).
+// If failed, returns an empty string.
+static std::string ComputePBPHash(FileLoader *fileLoader) {
 	md5_context md5;
 	ppsspp_md5_starts(&md5);
 
 	// Cap the data we read to 64MB (MAX_BUFFER_SIZE in rcheevos' hash.c), and hash that.
+	const s64 fileSize = fileLoader->FileSize();
+	if (fileSize <= 0) {
+		return std::string();
+	}
 	std::vector<uint8_t> buffer;
-	size_t fileSize = std::min((s64)(1024 * 1024 * 64), fileLoader->FileSize());
-	buffer.resize(fileSize);
-	fileLoader->ReadAt(0, fileSize, buffer.data(), FileLoader::Flags::NONE);
+	size_t hashSize = (size_t)std::min((s64)(1024 * 1024 * 64), fileSize);
+	buffer.resize(hashSize);
+	if (fileLoader->ReadAt(0, hashSize, buffer.data(), FileLoader::Flags::NONE) != hashSize) {
+		ERROR_LOG(Log::Achievements, "Short read hashing '%s'", fileLoader->GetPath().c_str());
+		return std::string();
+	}
 	ppsspp_md5_update(&md5, buffer.data(), (int)buffer.size());
 
 	uint8_t digest[16];
 	ppsspp_md5_finish(&md5, digest);
 	return FormatRCheevosMD5(digest);
+}
+
+static bool IsPBPFile(FileLoader *fileLoader) {
+	char magic[4]{};
+	return fileLoader->ReadAt(0, sizeof(magic), magic) == sizeof(magic) && !memcmp(magic, "\0PBP", 4);
 }
 
 static inline const char *DeNull(const char *ptr) {
@@ -160,6 +176,8 @@ const std::string g_iconCachePrefix = "badge:";
 
 Path g_gamePath;
 std::string s_game_hash;
+// A second hash to try if the server doesn't know s_game_hash. See SetGame().
+static std::string s_fallbackHash;
 static std::string s_lastRichPresence;
 static double s_lastRichPresenceCheck = 0.0;
 constexpr double RICH_PRESENCE_CHECK_INTERVAL = 1.0;  // seconds
@@ -214,6 +232,22 @@ static void TryLoginByToken(bool isInitialAttempt);
 
 rc_client_t *GetClient() {
 	return g_rcClient;
+}
+
+uint32_t GetClientID() {
+	for (const auto &iter : g_trackedClients) {
+		if (iter.second.client == g_rcClient && g_rcClient) {
+			return iter.first;
+		}
+	}
+	return 0;
+}
+
+void AbortAsync(uint32_t clientID, rc_client_async_handle_t *handle) {
+	auto iter = g_trackedClients.find(clientID);
+	if (iter != g_trackedClients.end()) {
+		rc_client_abort_async(iter->second.client, handle);
+	}
 }
 
 bool IsLoggedIn() {
@@ -445,7 +479,11 @@ static void event_handler_callback(const rc_client_event_t *event, rc_client_t *
 		std::string title = ApplySafeSubstitutions(ac->T(completedMessage), setTitle);
 
 		rc_client_user_game_summary_t summary;
-		rc_client_get_user_game_summary(g_rcClient, &summary);
+		if (event->type == RC_CLIENT_EVENT_SUBSET_COMPLETED) {
+			rc_client_get_user_subset_summary(g_rcClient, event->subset->id, &summary);
+		} else {
+			rc_client_get_user_game_summary(g_rcClient, &summary);
+		}
 
 		std::string message = ApplySafeSubstitutions(ac->T("%1 achievements, %2 points"), summary.num_unlocked_achievements, summary.points_unlocked);
 
@@ -466,11 +504,11 @@ static void event_handler_callback(const rc_client_event_t *event, rc_client_t *
 		const char *title = "";
 		const char *description = "";
 		// Hack around some problematic events in Burnout Legends. Hopefully this can be fixed in the backend.
-		if (strlen(event->leaderboard->title) > 0) {
+		if (event->leaderboard->title && event->leaderboard->title[0]) {
 			title = event->leaderboard->title;
-			description = event->leaderboard->description;
+			description = DeNull(event->leaderboard->description);
 		} else {
-			title = event->leaderboard->description;
+			title = DeNull(event->leaderboard->description);
 		}
 		INFO_LOG(Log::Achievements, "Attempt %s: %s", started ? "started" : "failed", title);
 		g_OSD.ShowLeaderboardStartEnd(ApplySafeSubstitutions(ac->T(started ? "%1: Attempt started" : "%1: Attempt failed"), title), description, started);
@@ -484,8 +522,11 @@ static void event_handler_callback(const rc_client_event_t *event, rc_client_t *
 	}
 	case RC_CLIENT_EVENT_LEADERBOARD_SCOREBOARD:
 	{
-		const char *title = event->leaderboard->title;
-		// Hack around some problematic events in Burnout Legends. Hopefully this can be fixed in the backend.
+		// Hack around some problematic events in Burnout Legends (see LEADERBOARD_STARTED above).
+		const char *title = DeNull(event->leaderboard->title);
+		if (!title[0]) {
+			title = DeNull(event->leaderboard->description);
+		}
 		std::string msg;
 		const rc_client_leaderboard_scoreboard_t *scoreboard = event->leaderboard_scoreboard;
 		if (event->leaderboard_scoreboard) {
@@ -570,7 +611,16 @@ static void event_handler_callback(const rc_client_event_t *event, rc_client_t *
 	}
 }
 
+// A client that Shutdown() retired can still finish a login or a game load. Its results must not
+// touch the state of the current client.
+static bool IsRetiredClient(const rc_client_t *client) {
+	return client && client != g_rcClient;
+}
+
 static void login_token_callback(int result, const char *error_message, rc_client_t *client, void *userdata) {
+	if (IsRetiredClient(client)) {
+		return;
+	}
 	bool isInitialAttempt = userdata != nullptr;
 	switch (result) {
 	case RC_OK:
@@ -714,7 +764,7 @@ static void load_integration_callback(int result, const char *error_message, rc_
 		g_OSD.Show(OSDType::MESSAGE_WARNING, ApplySafeSubstitutions("Wrong version of %1?", RAINTEGRATION_FILENAME));
 		break;
 	default:
-		g_OSD.Show(OSDType::MESSAGE_ERROR, StringFromFormat("RAIntegration init failed: %s", error_message));
+		g_OSD.Show(OSDType::MESSAGE_ERROR, StringFromFormat("RAIntegration init failed: %s", DeNull(error_message)));
 		// Bailing.
 		return;
 	}
@@ -839,6 +889,10 @@ static void TryLoginByToken(bool isInitialAttempt) {
 }
 
 static void login_password_callback(int result, const char *error_message, rc_client_t *client, void *userdata) {
+	if (IsRetiredClient(client)) {
+		g_OSD.RemoveProgressBar("cheevos_async_login", false, 0.1f);
+		return;
+	}
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 	switch (result) {
 	case RC_OK:
@@ -866,7 +920,7 @@ static void login_password_callback(int result, const char *error_message, rc_cl
 	case RC_EXPIRED_TOKEN:
 	default:
 	{
-		ERROR_LOG(Log::Achievements, "Failure logging in via password: %d, %s", result, error_message);
+		ERROR_LOG(Log::Achievements, "Failure logging in via password: %d, %s", result, DeNull(error_message));
 		g_OSD.Show(OSDType::MESSAGE_WARNING, di->T("Failed to log in, check your username and password."), "", g_RAImageID);
 		OnAchievementsLoginStateChange();
 		break;
@@ -1164,7 +1218,21 @@ void ShowNotLoggedInMessage() {
 void identify_and_load_callback(int result, const char *error_message, rc_client_t *client, void *userdata) {
 	auto ac = GetI18NCategory(I18NCat::ACHIEVEMENTS);
 
-	NOTICE_LOG(Log::Achievements, "Load callback: %d (%s)", result, error_message ? error_message : "");
+	NOTICE_LOG(Log::Achievements, "Load callback: %d (%s)", result, DeNull(error_message));
+	if (IsRetiredClient(client)) {
+		return;
+	}
+
+	if (result == RC_NO_GAME_LOADED && !s_fallbackHash.empty()) {
+		INFO_LOG(Log::Achievements, "Hash %s not recognized, trying %s", s_game_hash.c_str(), s_fallbackHash.c_str());
+		s_game_hash = std::move(s_fallbackHash);
+		s_fallbackHash.clear();
+		// rc_client loaded a placeholder for the unknown game, which has to go before the next load.
+		rc_client_unload_game(g_rcClient);
+		GameDataChanged();
+		rc_client_begin_load_game(g_rcClient, s_game_hash.c_str(), &identify_and_load_callback, nullptr);
+		return;
+	}
 	// So lists opened while the game was loading pick up its data.
 	GameDataChanged();
 
@@ -1211,7 +1279,7 @@ void identify_and_load_callback(int result, const char *error_message, rc_client
 		break;
 	default:
 		// Other various errors.
-		ERROR_LOG(Log::Achievements, "Failed to identify/load game: %d (%s)", result, error_message);
+		ERROR_LOG(Log::Achievements, "Failed to identify/load game: %d (%s)", result, DeNull(error_message));
 		g_OSD.Show(OSDType::MESSAGE_ERROR, ac->T("Failed to identify game. Achievements will not unlock."), "", g_RAImageID,  6.0f);
 		break;
 	}
@@ -1227,6 +1295,7 @@ void SetGame(const Path &path, IdentifiedFileType fileType, FileLoader *fileLoad
 		// These file types are OK.
 		break;
 	case IdentifiedFileType::PSP_PBP_DIRECTORY:
+	case IdentifiedFileType::PSP_PBP:
 		// This should be a homebrew, which we now support as well.
 		// We select the homebrew hashing method.
 		homebrew = true;
@@ -1260,10 +1329,12 @@ void SetGame(const Path &path, IdentifiedFileType fileType, FileLoader *fileLoad
 	// The caller should hold off on executing game code until this turns false, checking with IsBlockingExecution()
 	g_gamePath = path;
 	g_isIdentifying = true;
+	s_fallbackHash.clear();
+	g_stats = {};
 
 	if (homebrew) {
 		// Homebrew hashing method - just hash the eboot.
-		s_game_hash = ComputePSPHomebrewHash(fileLoader);
+		s_game_hash = ComputePBPHash(fileLoader);
 	} else {
 		// ISO hashing method.
 		//
@@ -1282,6 +1353,16 @@ void SetGame(const Path &path, IdentifiedFileType fileType, FileLoader *fileLoad
 		if (!s_game_hash.empty()) {
 			INFO_LOG(Log::Achievements, "Hash: %s", s_game_hash.c_str());
 		}
+
+		if (fileType == IdentifiedFileType::PSP_ISO_NP && IsPBPFile(fileLoader)) {
+			// A PSN EBOOT.PBP. rcheevos (and so RAHasher and RetroArch) hashes any .pbp as a whole file,
+			// while we've always hashed the disc image inside it. Try ours first, so games the server
+			// knows by it load as before, then the whole-file hash.
+			s_fallbackHash = ComputePBPHash(fileLoader);
+			if (s_game_hash.empty()) {
+				std::swap(s_game_hash, s_fallbackHash);
+			}
+		}
 	}
 
 	// Apply pre-load settings.
@@ -1298,6 +1379,7 @@ void UnloadGame() {
 		GameDataChanged();
 		g_gamePath.clear();
 		s_game_hash.clear();
+		s_fallbackHash.clear();
 		s_lastRichPresence.clear();
 		s_lastRichPresenceCheck = 0.0;
 	}
@@ -1307,7 +1389,10 @@ void UnloadGame() {
 
 void change_media_callback(int result, const char *error_message, rc_client_t *client, void *userdata) {
 	auto ac = GetI18NCategory(I18NCat::ACHIEVEMENTS);
-	NOTICE_LOG(Log::Achievements, "Change media callback: %d (%s)", result, error_message ? error_message : "");
+	NOTICE_LOG(Log::Achievements, "Change media callback: %d (%s)", result, DeNull(error_message));
+	if (IsRetiredClient(client)) {
+		return;
+	}
 	g_isIdentifying = false;
 	// A disc of another game replaces the game data.
 	GameDataChanged();
@@ -1328,7 +1413,7 @@ void change_media_callback(int result, const char *error_message, rc_client_t *c
 		break;
 	default:
 		// Other various errors.
-		ERROR_LOG(Log::Achievements, "Failed to identify/load game: %d (%s)", result, error_message);
+		ERROR_LOG(Log::Achievements, "Failed to identify/load game: %d (%s)", result, DeNull(error_message));
 		g_OSD.Show(OSDType::MESSAGE_ERROR, ac->T("Failed to identify game. Achievements will not unlock."), "", g_RAImageID, 6.0f);
 		break;
 	}
