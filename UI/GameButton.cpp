@@ -107,8 +107,9 @@ static ImageID ChooseGameIcon(const std::shared_ptr<GameInfo> &ginfo) {
 void GameButton::GetContentDimensions(const UIContext &dc, float &w, float &h) const {
 	switch (viewMode_) {
 	case GameBrowserViewMode::GRID:
-		w = 144 * g_Config.fGameGridScale;
-		h = 80 * g_Config.fGameGridScale;
+		// Larger cover tiles give the horizontal console carousel more presence.
+		w = 190 * g_Config.fGameGridScale;
+		h = 190 * g_Config.fGameGridScale;
 		break;
 	case GameBrowserViewMode::LIST:
 		w = 500;
@@ -262,17 +263,28 @@ void GameButton::Draw(UIContext &dc) {
 			overlayBounds.y += iconYOffset * 2;
 		}
 
+		// Enlarge the focused cover to approximately 1.5x without changing
+		// the grid cell, keeping navigation and touch targets stable.
+		if (viewMode_ == GameBrowserViewMode::GRID && HasFocus()) {
+			const float grow = iconBounds.w * 0.25f;
+			iconBounds.x -= grow;
+			iconBounds.y -= grow;
+			iconBounds.w += grow * 2.0f;
+			iconBounds.h += grow * 2.0f;
+		}
+
 		if (HasFocus()) {
 			dc.Draw()->Flush();
 			dc.RebindTexture();
-			float pulse = sin(time_now_d() * 7.0) * 0.25 + 0.8;
+			float pulse = sin(time_now_d() * 7.0) * 0.10f + 0.90f;
 
-			dc.DrawRectDropShadow(iconBounds, 10.0f, pulse, style.fgColor);
+			// A restrained white halo keeps the selected cover clear on mobile.
+			dc.DrawRectDropShadow(iconBounds, 5.0f, pulse, 0xFFFFFFFF);
 			dc.Draw()->Flush();
 		} else {
 			dc.Draw()->Flush();
 			dc.RebindTexture();
-			dc.DrawRectDropShadow(iconBounds, 8.0f, 0.7f, 0);
+			dc.DrawRectDropShadow(iconBounds, 8.0f, 0.55f, 0);
 			dc.Draw()->Flush();
 		}
 
@@ -280,6 +292,10 @@ void GameButton::Draw(UIContext &dc) {
 		dc.GetDrawContext()->BindTexture(0, texture);
 		dc.Draw()->DrawTexRect(iconBounds, 0, 0, 1, 1, 0xFFFFFFFF);
 		dc.Draw()->Flush();
+		if (viewMode_ == GameBrowserViewMode::GRID && !HasFocus()) {
+			// Slightly dim inactive covers so the selected game reads as the focal point.
+			dc.FillRoundRect(Drawable(0x42000000), iconBounds, dc.GetTheme().choiceRoundRadius);
+		}
 	}
 
 	if (viewMode_ == GameBrowserViewMode::GRID) {
@@ -323,10 +339,19 @@ void GameButton::Draw(UIContext &dc) {
 			}
 			dc.PopScissor();
 		} else if (!texture) {
-			// Just draw the text, centered.
+			// A deliberate console-style placeholder for games without ICON0 artwork.
+			// Keep it visually consistent with real covers instead of leaving an empty cell.
+			Bounds placeholder = bounds_.Inset(3.0f, 3.0f, 3.0f, 3.0f);
 			dc.Draw()->Flush();
-			dc.PushScissor(bounds_);
-			dc.DrawText(dc.GetTheme().uiFont, text, bounds_.x + 4, bounds_.centerY(), style.fgColor, ALIGN_VCENTER);
+			dc.RebindTexture();
+			dc.FillRoundRect(Drawable(HasFocus() ? 0xFF343B4B : 0xFF202633), placeholder, dc.GetTheme().choiceRoundRadius);
+			dc.Draw()->Flush();
+			dc.PushScissor(placeholder);
+			dc.SetFontScale(0.72f, 0.72f);
+			dc.DrawText(dc.GetTheme().uiFont, "PSP", placeholder.x + 10.0f, placeholder.y + 10.0f, 0xFFB9C5D8, ALIGN_TOPLEFT);
+			dc.SetFontScale(1.0f, 1.0f);
+			Bounds label = placeholder.Inset(8.0f, 24.0f, 8.0f, 8.0f);
+			dc.DrawTextRect(dc.GetTheme().uiFont, text, label, 0xFFFFFFFF, ALIGN_CENTER | FLAG_WRAP_TEXT | FLAG_DROP_SHADOW);
 			dc.Draw()->Flush();
 			dc.PopScissor();
 		}

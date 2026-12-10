@@ -281,8 +281,8 @@ void MainScreen::CreateRecentTab() {
 	scrollView->Add(tabRecentGames);
 	gameBrowsers_.push_back(tabRecentGames);
 
-	tabHolder_->AddTab(mm->T("Recent"), ImageID::invalid(), tabContainer);
-	tabRecentGames->OnChoice.Handle(this, &MainScreen::OnGameSelectedInstant);
+	tabHolder_->AddTab(mm->T("Recent"), ImageID("I_START"), tabContainer);
+	tabRecentGames->OnChoice.Handle(this, &MainScreen::OnGameSelectedForDashboard);
 	tabRecentGames->OnHoldChoice.Handle(this, &MainScreen::OnGameSelected);
 	tabRecentGames->OnHighlight.Handle(this, &MainScreen::OnGameHighlight);
 }
@@ -309,12 +309,13 @@ GameBrowser *MainScreen::CreateBrowserTab(const Path &path, std::string_view tit
 	scrollView->Add(gameBrowser);
 	gameBrowsers_.push_back(gameBrowser);
 
-	tabHolder_->AddTab(mm->T(title), ImageID::invalid(), tabContainer);
+	ImageID tabIcon = title == "Games" ? ImageID("I_FOLDER") : (title == "Homebrew & Demos" ? ImageID("I_APP") : ImageID("I_UMD"));
+	tabHolder_->AddTab(mm->T(title), tabIcon, tabContainer);
 	if (scrollPos) {
 		scrollView->RememberPosition(scrollPos);
 	}
 
-	gameBrowser->OnChoice.Handle(this, &MainScreen::OnGameSelectedInstant);
+	gameBrowser->OnChoice.Handle(this, &MainScreen::OnGameSelectedForDashboard);
 	gameBrowser->OnHoldChoice.Handle(this, &MainScreen::OnGameSelected);
 	gameBrowser->OnHighlight.Handle(this, &MainScreen::OnGameHighlight);
 
@@ -476,13 +477,32 @@ void MainScreen::CreateViews() {
 
 	// Thie is the true root, leaves room for persistent notifications.
 	root_ = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, FILL_PARENT));
+	selectedGameTitle_ = nullptr;
 
-	tabHolder_ = new TabHolder(ORIENT_HORIZONTAL, 64, TabHolderFlags::Default, nullptr, nullptr, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f, Margins(12, vertical ? 0 : 12, 0, 0)));
+	// The console dashboard is designed for landscape. Match the reference
+	// prototype by showing a simple rotate hint instead of squeezing the hub.
+	if (vertical) {
+		root_->Add(new Spacer(new LinearLayoutParams(1.0f)));
+		TextView *rotateHint = new TextView("ROTATE YOUR DEVICE", ALIGN_HCENTER, false);
+		rotateHint->SetTextColor(0xFFFFFFFF);
+		root_->Add(rotateHint);
+		root_->Add(new TextView("Turn your phone sideways to open the game dashboard", ALIGN_HCENTER, false));
+		root_->Add(new Spacer(new LinearLayoutParams(1.0f)));
+		return;
+	}
+
+	tabHolder_ = new TabHolder(ORIENT_HORIZONTAL, 66, TabHolderFlags::Default, nullptr, nullptr, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f, Margins(8, 4, 8, 0)));
 	ViewGroup *leftColumn = tabHolder_;
 	tabHolder_->SetTag("MainScreenGames");
 	gameBrowsers_.clear();
 
 	tabHolder_->SetClip(true);
+
+	// Use the cover-art carousel as the default presentation for the console hub.
+	// This also upgrades existing PPSSPP configs that previously defaulted to list mode.
+	g_Config.iGameBrowserView1 = (int)GameBrowserViewMode::GRID;
+	g_Config.iGameBrowserView2 = (int)GameBrowserViewMode::GRID;
+	g_Config.iGameBrowserView3 = (int)GameBrowserViewMode::GRID;
 
 	bool showRecent = g_Config.iMaxRecent > 0;
 	bool hasStorageAccess = !System_GetPropertyBool(SYSPROP_SUPPORTS_PERMISSIONS) ||
@@ -569,59 +589,77 @@ void MainScreen::CreateViews() {
 		leftColumn->Add(new Spacer(new LinearLayoutParams(0.1f)));
 	}
 
-	if (vertical) {
-		LinearLayout *header = new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(0, 24, 0, 24)));
-		header->SetSpacing(4.0f);
-		header->Add(new LogoView(true, new LinearLayoutParams(1.0f)));
+	// The top navigation is the icon-only tab strip. Settings lives in the same strip.
+	LinearLayout *settingsTab = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, FILL_PARENT));
+	settingsTab->Add(new Spacer(new LinearLayoutParams(1.0f)));
+	Choice *openSettings = settingsTab->Add(new Choice(mm->T("Game Settings", "Settings"), ImageID("I_GEAR"), new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0.0f, Margins(24, 8, 24, 8))));
+	openSettings->SetRoundCorners(RoundCorners::All);
+	openSettings->OnClick.Handle(this, &MainScreen::OnGameSettings);
+	settingsTab->Add(new Spacer(new LinearLayoutParams(1.0f)));
+	tabHolder_->AddTab(mm->T("Game Settings", "Settings"), ImageID("I_GEAR"), settingsTab);
 
-		LinearLayout *buttonGroup = new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1.0f, UI::Gravity::G_VCENTER));
+	// Reference-inspired console shell: compact brand row, labeled navigation,
+	// large centered game area, and touch controls kept away from the covers.
+	LinearLayout *brandBar = root_->Add(new LinearLayout(ORIENT_HORIZONTAL,
+		new LinearLayoutParams(FILL_PARENT, 76.0f, Margins(18, 6, 18, 0))));
+	brandBar->SetSpacing(12.0f);
+	LinearLayout *brandIdentity = brandBar->Add(new LinearLayout(ORIENT_VERTICAL,
+		new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT)));
+	brandIdentity->SetSpacing(0.0f);
+	brandIdentity->Add(new LogoView(false, new LinearLayoutParams(112.0f, 44.0f)));
+	TextView *uiCredit = brandIdentity->Add(new TextView("Re-designed (unofficial) by Aronna Chowdhury", ALIGN_LEFT, true));
+	uiCredit->SetTextColor(0xFFE0E7F0);
+	TextView *uiCreditLink = brandIdentity->Add(new TextView("github.com/aronnachy-cyber", ALIGN_LEFT, true));
+	uiCreditLink->SetTextColor(0xFF9EADBF);
+	brandBar->Add(new Spacer(new LinearLayoutParams(1.0f)));
+	TextView *profileStatus = brandBar->Add(new TextView("PPSSPP  •  UNOFFICIAL UI", ALIGN_RIGHT, true,
+		new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT)));
+	profileStatus->SetTextColor(0xFFE0E7F0);
 
-		// buttonGroup->SetPadding(Margins(0, 0, 0, 12));
+	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
+	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
+		new AnchorLayoutParams(0, 0, 0, 0));
+	rootLayout->SetSpacing(0.0f);
+	leftColumn->ReplaceLayoutParams(new LinearLayoutParams(1.0f));
+	rootLayout->Add(leftColumn);
+	dashboard->Add(rootLayout);
 
-		CreateMainButtons(buttonGroup, vertical);
-		header->Add(buttonGroup);
-
-		LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(1.0f, Margins(12, 0, 12, 0)));
-		rootLayout->SetSpacing(0.0f);
-
-		leftColumn->ReplaceLayoutParams(new LinearLayoutParams(1.0f));
-		rootLayout->Add(header);
-		rootLayout->Add(leftColumn);
-		root_->Add(rootLayout);
-
-		// no space for a fullscreen button!
-	} else {
-		const Margins actionMenuMargins(0, 12, 12, 0);
-		ViewGroup *rightColumn = new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(320, FILL_PARENT, actionMenuMargins));
-		LinearLayout *rightColumnItems = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT));
-		rightColumnItems->SetSpacing(0.0f);
-		ViewGroup *logo = new LogoView(false, new LinearLayoutParams(FILL_PARENT, 80.0f));
-
-		if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_DESKTOP) {
-			auto gr = GetI18NCategory(I18NCat::GRAPHICS);
-			Button *fullscreenButton = logo->Add(new Button("", ImageID(), new AnchorLayoutParams(52, 52, NONE, 0, 0, NONE, Centering::None)));
-			fullscreenButton->SetIgnoreText(true);
-			fullscreenButton->OnClick.Add([](UI::EventParams &e) {
-				g_Config.bFullScreen = !g_Config.bFullScreen;
-				System_ApplyFullscreenState();
-			});
-			fullscreenButton->SetImageIDFunc([]() {
-				return g_Config.bFullScreen ? ImageID("I_RESTORE") : ImageID("I_FULLSCREEN");
-			});
-			fullscreenButton->SetRoundCorners();
+	// Main-screen-only touchscreen arrows. The carousel itself also accepts swipes.
+	auto moveDashboardFocus = [this](int direction) {
+		for (GameBrowser *browser : gameBrowsers_) {
+			if (browser && browser->GetVisibility() == V_VISIBLE && browser->FocusRelativeGame(direction)) {
+				PlayUISound(UISound::SELECT);
+				return;
+			}
 		}
-		rightColumnItems->Add(logo);
+	};
+	LinearLayout *dpad = new LinearLayout(ORIENT_HORIZONTAL,
+		new AnchorLayoutParams(NONE, NONE, 18, 18));
+	dpad->SetSpacing(10.0f);
+	Choice *leftButton = dpad->Add(new Choice("‹", new LayoutParams(52.0f, 48.0f)));
+	leftButton->SetRoundCorners(RoundCorners::All);
+	leftButton->OnClick.Add([moveDashboardFocus](EventParams &) { moveDashboardFocus(-1); });
+	Choice *rightButton = dpad->Add(new Choice("›", new LayoutParams(52.0f, 48.0f)));
+	rightButton->SetRoundCorners(RoundCorners::All);
+	rightButton->OnClick.Add([moveDashboardFocus](EventParams &) { moveDashboardFocus(1); });
+	dashboard->Add(dpad);
 
-		LinearLayout *rightColumnChoices = rightColumnItems;
-		CreateMainButtons(rightColumnChoices, vertical);
+	// The selected title sits below the cover rail, with a small platform capsule.
+	LinearLayout *selectedGameInfo = dashboard->Add(new LinearLayout(ORIENT_VERTICAL,
+		new AnchorLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0, NONE, 0, 18, Centering::Horizontal)));
+	selectedGameInfo->SetSpacing(5.0f);
+	selectedGameTitle_ = selectedGameInfo->Add(new TextView("SELECT A GAME", ALIGN_HCENTER, false));
+	selectedGameTitle_->SetTextColor(0xFFFFFFFF);
+	TextView *platformTag = selectedGameInfo->Add(new TextView("PSP  •  GAME", ALIGN_HCENTER, false));
+	platformTag->SetTextColor(0xFFB7C0CD);
 
-		rightColumn->Add(rightColumnItems);
-
-		LinearLayout *columns = new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(1.0f));
-		columns->Add(leftColumn);
-		columns->Add(rightColumn);
-		root_->Add(columns);
-	}
+	// Subtle carousel position motif and wave-like footer ornament.
+	TextView *carouselDots = dashboard->Add(new TextView("●  ●  ●  ●  ●  ●  ●  ●  ●", ALIGN_HCENTER, false,
+		new AnchorLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0, NONE, 0, 72, Centering::Horizontal)));
+	carouselDots->SetTextColor(0xFF8793A4);
+	TextView *waveFooter = dashboard->Add(new TextView("﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏", ALIGN_HCENTER, false,
+		new AnchorLayoutParams(FILL_PARENT, WRAP_CONTENT, 0, NONE, 0, 8, Centering::Horizontal)));
+	waveFooter->SetTextColor(0x335F7895);
 
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);
@@ -851,6 +889,8 @@ void MainScreen::DrawBackground(UIContext &dc) {
 
 		DrawBackgroundTexture(dc, ginfo->pic1.texture, Lin::Vec3(0.0f, 0.0f, 0.0f), alpha);
 	}
+	// Darken the selected artwork for readable cover labels and navigation.
+	dc.FillRect(UI::Drawable(0x68000000), dc.GetBounds());
 }
 
 void MainScreen::DrawBackgroundFor(UIContext &dc, const Path &gamePath, float alpha) {
@@ -911,6 +951,11 @@ void MainScreen::OnGameHighlight(UI::EventParams &e) {
 	}
 
 	highlightedGamePath_ = path;
+	selectedDashboardGamePath_ = path;
+	if (selectedGameTitle_) {
+		std::shared_ptr<GameInfo> selectedInfo = g_gameInfoCache->GetInfo(nullptr, path, GameInfoFlags::PARAM_SFO);
+		selectedGameTitle_->SetText(selectedInfo && !selectedInfo->GetTitle().empty() ? selectedInfo->GetTitle() : path.GetFilename());
+	}
 
 	_dbg_assert_(!path.empty());
 
@@ -931,6 +976,30 @@ void MainScreen::OnGameHighlight(UI::EventParams &e) {
 void MainScreen::OnGameSelectedInstant(UI::EventParams &e) {
 	ScreenManager *screen = screenManager();
 	LaunchFile(screen, nullptr, Path(e.s));
+}
+
+void MainScreen::OnGameSelectedForDashboard(UI::EventParams &e) {
+	Path path(e.s);
+	if (path.empty() || g_GameManager.GetState() == GameManagerState::INSTALLING) {
+		return;
+	}
+
+	// Mobile-friendly confirm: first tap focuses the cover; tapping that same
+	// cover again launches it. Track taps separately from keyboard/focus changes.
+	if (path == lastTappedDashboardGamePath_) {
+		lastTappedDashboardGamePath_.clear();
+		OnGameSelected(e);
+		return;
+	}
+	lastTappedDashboardGamePath_ = path;
+
+	highlightedGamePath_ = path;
+	selectedDashboardGamePath_ = path;
+	InstantHighlight(path);
+	std::shared_ptr<GameInfo> selectedInfo = g_gameInfoCache->GetInfo(nullptr, path, GameInfoFlags::PARAM_SFO);
+	if (selectedGameTitle_) {
+		selectedGameTitle_->SetText(selectedInfo && !selectedInfo->GetTitle().empty() ? selectedInfo->GetTitle() : path.GetFilename());
+	}
 }
 
 void MainScreen::OnGameSettings(UI::EventParams &e) {

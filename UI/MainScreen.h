@@ -75,6 +75,7 @@ protected:
 
 	void OnGameSelected(UI::EventParams &e);
 	void OnGameSelectedInstant(UI::EventParams &e);
+	void OnGameSelectedForDashboard(UI::EventParams &e);
 	void OnGameHighlight(UI::EventParams &e);
 	// Event handlers
 	void OnLoadFile(UI::EventParams &e);
@@ -87,12 +88,15 @@ protected:
 	void RefreshGamesTab();
 
 	UI::TabHolder *tabHolder_ = nullptr;
+	UI::TextView *selectedGameTitle_ = nullptr;
 
 	Path restoreFocusGamePath_;
 	std::vector<GameBrowser *> gameBrowsers_;
 
 	std::vector<HighlightedBackground> highlightedBackgrounds_;
 	Path highlightedGamePath_;
+	Path selectedDashboardGamePath_;
+	Path lastTappedDashboardGamePath_;
 
 	bool backFromStore_ = false;
 	bool lockBackgroundAudio_ = false;

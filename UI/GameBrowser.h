@@ -42,6 +42,7 @@ public:
 	UI::Event OnHighlight;
 
 	void FocusGame(const Path &gamePath);
+	bool FocusRelativeGame(int direction);
 	void SetPath(const Path &path);
 	void SetSearchBar(SearchBar *searchBar);
 	bool Key(const KeyInput &key) override;
