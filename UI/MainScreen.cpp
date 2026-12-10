@@ -902,12 +902,14 @@ void MainScreen::OnGameSelectedForDashboard(UI::EventParams &e) {
 		return;
 	}
 
-	// Mobile-friendly confirm: first tap focuses the cover; tapping the already
-	// focused cover again launches it. No controller or separate Play button needed.
-	if (path == selectedDashboardGamePath_) {
+	// Mobile-friendly confirm: first tap focuses the cover; tapping that same
+	// cover again launches it. Track taps separately from keyboard/focus changes.
+	if (path == lastTappedDashboardGamePath_) {
+		lastTappedDashboardGamePath_.clear();
 		OnGameSelected(e);
 		return;
 	}
+	lastTappedDashboardGamePath_ = path;
 
 	highlightedGamePath_ = path;
 	selectedDashboardGamePath_ = path;
