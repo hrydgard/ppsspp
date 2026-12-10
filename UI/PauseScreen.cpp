@@ -899,7 +899,7 @@ void GamePauseScreen::ShowContextMenu(UI::View *menuButton, bool portrait) {
 			});
 		});
 		auto pa = GetI18NCategory(I18NCat::PAUSE);
-		parent->Add(new Choice(pa->T("Take Screenshot", "Take screenshot"), ImageID("I_DISPLAY")))->OnClick.Add([](UI::EventParams &e) {
+		parent->Add(new Choice(pa->T("Take screenshot"), ImageID("I_DISPLAY")))->OnClick.Add([](UI::EventParams &e) {
 			// The game's image, not the menu covering it.
 			TakeUserScreenshot(true);
 		});

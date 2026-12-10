@@ -561,7 +561,7 @@ BEGIN
         MENUITEM "Save .sym File...",                       ID_DEBUG_SAVESYMFILE
         MENUITEM "Reset Symbol Table",                      ID_DEBUG_RESETSYMBOLTABLE
         MENUITEM "", 0, MFT_SEPARATOR
-        MENUITEM "Take Screenshot",                         ID_DEBUG_TAKESCREENSHOT
+        MENUITEM "Take screenshot",                         ID_DEBUG_TAKESCREENSHOT
         MENUITEM "Save frame dump",                         ID_DEBUG_SAVEFRAMEDUMP
         MENUITEM "Show Debug Statistics",                   ID_DEBUG_SHOWDEBUGSTATISTICS
         MENUITEM "Restart Graphics",                        ID_DEBUG_RESTARTGRAPHICS
