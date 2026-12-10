@@ -462,7 +462,7 @@ void MainScreen::CreateViews() {
 		return;
 	}
 
-	tabHolder_ = new TabHolder(ORIENT_HORIZONTAL, 64, TabHolderFlags::HorizontalOnlyIcons, nullptr, nullptr, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f, Margins(12, vertical ? 0 : 12, 0, 0)));
+	tabHolder_ = new TabHolder(ORIENT_HORIZONTAL, 66, TabHolderFlags::Default, nullptr, nullptr, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f, Margins(8, 4, 8, 0)));
 	ViewGroup *leftColumn = tabHolder_;
 	tabHolder_->SetTag("MainScreenGames");
 	gameBrowsers_.clear();
@@ -569,6 +569,17 @@ void MainScreen::CreateViews() {
 	settingsTab->Add(new Spacer(new LinearLayoutParams(1.0f)));
 	tabHolder_->AddTab(mm->T("Game Settings", "Settings"), ImageID("I_GEAR"), settingsTab);
 
+	// Reference-inspired console shell: compact brand row, labeled navigation,
+	// large centered game area, and touch controls kept away from the covers.
+	LinearLayout *brandBar = root_->Add(new LinearLayout(ORIENT_HORIZONTAL,
+		new LinearLayoutParams(FILL_PARENT, 58.0f, Margins(18, 8, 18, 0))));
+	brandBar->SetSpacing(12.0f);
+	brandBar->Add(new LogoView(false, new LinearLayoutParams(112.0f, 48.0f)));
+	brandBar->Add(new Spacer(new LinearLayoutParams(1.0f)));
+	TextView *profileStatus = brandBar->Add(new TextView("●  PPSSPP", ALIGN_RIGHT, false,
+		new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT)));
+	profileStatus->SetTextColor(0xFFE0E7F0);
+
 	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
 	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
 		new AnchorLayoutParams(0, 0, 0, 0));
@@ -577,8 +588,7 @@ void MainScreen::CreateViews() {
 	rootLayout->Add(leftColumn);
 	dashboard->Add(rootLayout);
 
-	// Main-screen-only touchscreen D-pad. Move strictly between game covers,
-	// never onto the D-pad itself, settings tab, or browser toolbar.
+	// Main-screen-only touchscreen arrows. The carousel itself also accepts swipes.
 	auto moveDashboardFocus = [this](int direction) {
 		for (GameBrowser *browser : gameBrowsers_) {
 			if (browser && browser->GetVisibility() == V_VISIBLE && browser->FocusRelativeGame(direction)) {
@@ -588,28 +598,32 @@ void MainScreen::CreateViews() {
 		}
 	};
 	LinearLayout *dpad = new LinearLayout(ORIENT_HORIZONTAL,
-		new AnchorLayoutParams(NONE, NONE, 16, 16));
+		new AnchorLayoutParams(NONE, NONE, 18, 18));
 	dpad->SetSpacing(10.0f);
-	Choice *leftButton = dpad->Add(new Choice("‹", new LayoutParams(56.0f, 52.0f)));
+	Choice *leftButton = dpad->Add(new Choice("‹", new LayoutParams(52.0f, 48.0f)));
 	leftButton->SetRoundCorners(RoundCorners::All);
-	leftButton->OnClick.Add([moveDashboardFocus](EventParams &) {
-		moveDashboardFocus(-1);
-	});
-	Choice *rightButton = dpad->Add(new Choice("›", new LayoutParams(56.0f, 52.0f)));
+	leftButton->OnClick.Add([moveDashboardFocus](EventParams &) { moveDashboardFocus(-1); });
+	Choice *rightButton = dpad->Add(new Choice("›", new LayoutParams(52.0f, 48.0f)));
 	rightButton->SetRoundCorners(RoundCorners::All);
-	rightButton->OnClick.Add([moveDashboardFocus](EventParams &) {
-		moveDashboardFocus(1);
-	});
+	rightButton->OnClick.Add([moveDashboardFocus](EventParams &) { moveDashboardFocus(1); });
 	dashboard->Add(dpad);
 
-	// Keep the focused game's platform and title visible on the mobile dashboard.
+	// The selected title sits below the cover rail, with a small platform capsule.
 	LinearLayout *selectedGameInfo = dashboard->Add(new LinearLayout(ORIENT_VERTICAL,
-		new AnchorLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0, NONE, 0, 14, Centering::Horizontal)));
-	selectedGameInfo->SetSpacing(2.0f);
-	TextView *platformTag = selectedGameInfo->Add(new TextView("PSP", ALIGN_HCENTER, false));
-	platformTag->SetTextColor(0xFFAAAAAA);
+		new AnchorLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0, NONE, 0, 18, Centering::Horizontal)));
+	selectedGameInfo->SetSpacing(5.0f);
 	selectedGameTitle_ = selectedGameInfo->Add(new TextView("SELECT A GAME", ALIGN_HCENTER, false));
 	selectedGameTitle_->SetTextColor(0xFFFFFFFF);
+	TextView *platformTag = selectedGameInfo->Add(new TextView("PSP  •  GAME", ALIGN_HCENTER, false));
+	platformTag->SetTextColor(0xFFB7C0CD);
+
+	// Subtle carousel position motif and wave-like footer ornament.
+	TextView *carouselDots = dashboard->Add(new TextView("●  ●  ●  ●  ●  ●  ●  ●  ●", ALIGN_HCENTER, false,
+		new AnchorLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0, NONE, 0, 72, Centering::Horizontal)));
+	carouselDots->SetTextColor(0xFF8793A4);
+	TextView *waveFooter = dashboard->Add(new TextView("﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏﹏", ALIGN_HCENTER, false,
+		new AnchorLayoutParams(FILL_PARENT, WRAP_CONTENT, 0, NONE, 0, 8, Centering::Horizontal)));
+	waveFooter->SetTextColor(0x335F7895);
 
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);

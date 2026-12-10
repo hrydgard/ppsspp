@@ -104,9 +104,9 @@ static ImageID ChooseGameIcon(const std::shared_ptr<GameInfo> &ginfo) {
 void GameButton::GetContentDimensions(const UIContext &dc, float &w, float &h) const {
 	switch (viewMode_) {
 	case GameBrowserViewMode::GRID:
-		// Square console-style cover tile.
-		w = 176 * g_Config.fGameGridScale;
-		h = 176 * g_Config.fGameGridScale;
+		// Larger cover tiles give the horizontal console carousel more presence.
+		w = 190 * g_Config.fGameGridScale;
+		h = 190 * g_Config.fGameGridScale;
 		break;
 	case GameBrowserViewMode::LIST:
 		w = 500;
