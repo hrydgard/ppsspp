@@ -584,13 +584,53 @@ void MainScreen::CreateViews() {
 #endif
 	header->Add(buttonGroup);
 
+	// Main-screen-only directional pad. It moves UI focus and is destroyed with
+	// MainScreen, so it never appears over an emulated game.
+	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
 	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
-		new LinearLayoutParams(1.0f, Margins(0, 0, 0, 0)));
+		new AnchorLayoutParams(0, 0, 0, 0));
 	rootLayout->SetSpacing(0.0f);
 	leftColumn->ReplaceLayoutParams(new LinearLayoutParams(1.0f));
 	rootLayout->Add(header);
 	rootLayout->Add(leftColumn);
-	root_->Add(rootLayout);
+	dashboard->Add(rootLayout);
+
+	auto moveDashboardFocus = [this](FocusMove direction) {
+		View *focused = GetFocusedView();
+		if (!focused) {
+			root_->SetFocus(FocusFlags::CAUSE_FOCUS_MOVE);
+			return;
+		}
+		View *next = root_->FindNeighbor(focused, direction, NeighborResult()).view;
+		if (next) {
+			next->SetFocus(FocusFlags::CAUSE_FOCUS_MOVE);
+			root_->SubviewFocused(next);
+			PlayUISound(UISound::SELECT);
+		}
+	};
+	LinearLayout *dpad = new LinearLayout(ORIENT_VERTICAL);
+	dpad->SetSpacing(4.0f);
+	auto addDpadButton = [&dpad, &moveDashboardFocus](std::string_view label, FocusMove direction) {
+		Choice *button = new Choice(label, new LayoutParams(48.0f, 44.0f));
+		button->SetRoundCorners(RoundCorners::All);
+		button->OnClick.Add([moveDashboardFocus, direction](EventParams &) {
+			moveDashboardFocus(direction);
+		});
+		dpad->Add(button);
+	};
+	LinearLayout *dpadTop = dpad->Add(new LinearLayout(ORIENT_HORIZONTAL));
+	dpadTop->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
+	addDpadButton("↑", FocusMove::UP);
+	dpadTop->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
+	LinearLayout *dpadMiddle = dpad->Add(new LinearLayout(ORIENT_HORIZONTAL));
+	addDpadButton("←", FocusMove::LEFT);
+	dpadMiddle->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
+	addDpadButton("→", FocusMove::RIGHT);
+	LinearLayout *dpadBottom = dpad->Add(new LinearLayout(ORIENT_HORIZONTAL));
+	dpadBottom->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
+	addDpadButton("↓", FocusMove::DOWN);
+	dpadBottom->Add(new Spacer(new LinearLayoutParams(48.0f, 44.0f)));
+	dashboard->Add(dpad, new AnchorLayoutParams(NONE, NONE, 12, 12));
 
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);
