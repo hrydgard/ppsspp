@@ -756,6 +756,7 @@ tests_next = [
   "gpu/signals/jumps",
   "gpu/signals/simple",
   "gpu/simple/simple",
+  "gpu/textures/mipunset",  # DXT1 with stride 0 at a constant level 1 filters in black at (1,1)
   "intr/waits",
   "me/audiofifo",  # needs the Media Engine on, and Sony's ME firmware installed
   "me/vram",  # needs the Media Engine on, and Sony's ME firmware installed
