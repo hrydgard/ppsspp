@@ -647,7 +647,7 @@ void MainScreen::CreateViews() {
 	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
 	dashboard->Add(new DashboardAmbientView(new AnchorLayoutParams(FILL_PARENT, FILL_PARENT, 0, 0, 0, 0)));
 	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
-		new AnchorLayoutParams(0, 0, 0, 0));
+		new AnchorLayoutParams(FILL_PARENT, FILL_PARENT, 0, 0, 0, 0));
 	rootLayout->SetSpacing(0.0f);
 	leftColumn->ReplaceLayoutParams(new LinearLayoutParams(1.0f));
 	rootLayout->Add(leftColumn);

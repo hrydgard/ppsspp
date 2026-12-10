@@ -1,4 +1,5 @@
 #include "Common/Math/curves.h"
+#include "Common/Render/DrawBuffer.h"
 #include "Common/Data/Text/I18n.h"
 #include "Common/UI/TabHolder.h"
 #include "Common/UI/Root.h"
