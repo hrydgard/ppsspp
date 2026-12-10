@@ -1263,7 +1263,7 @@ static void matchingHandleInput(SceNetAdhocMatchingContext *context) {
 		{
 			std::lock_guard<std::recursive_mutex> peerGuard(peerlock);
 			std::lock_guard<std::recursive_mutex> socketGuard(*context->socketlock);
-			recvresult = sceNetAdhocPdpRecv(currentMIPS, context->socket, &sendermac, &senderport, context->rxbuf, &rxbuflen, 0, ADHOC_F_NONBLOCK);
+			recvresult = hleCall(sceNetAdhoc, int, sceNetAdhocPdpRecv, currentMIPS, context->socket, &sendermac, &senderport, context->rxbuf, &rxbuflen, 0, ADHOC_F_NONBLOCK);
 		}
 		if (recvresult != 0 || rxbuflen <= 0) {
 			break;
