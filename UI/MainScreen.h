@@ -71,6 +71,7 @@ protected:
 
 	void OnGameSelected(UI::EventParams &e);
 	void OnGameSelectedInstant(UI::EventParams &e);
+	void OnGameSelectedForDashboard(UI::EventParams &e);
 	void OnGameHighlight(UI::EventParams &e);
 	// Event handlers
 	void OnLoadFile(UI::EventParams &e);
