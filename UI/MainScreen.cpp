@@ -281,7 +281,7 @@ GameBrowser *MainScreen::CreateBrowserTab(const Path &path, std::string_view tit
 	scrollView->Add(gameBrowser);
 	gameBrowsers_.push_back(gameBrowser);
 
-	ImageID tabIcon = title == "Games" ? ImageID("I_FOLDER") : (title == "Homebrew & Demos" ? ImageID("I_APP") : ImageID("I_UMD"));
+	ImageID tabIcon = title == "Games" ? ImageID("I_CONTROLLER") : (title == "Homebrew & Demos" ? ImageID("I_APP") : ImageID("I_UMD"));
 	tabHolder_->AddTab(mm->T(title), tabIcon, tabContainer);
 	if (scrollPos) {
 		scrollView->RememberPosition(scrollPos);
@@ -500,7 +500,7 @@ void MainScreen::CreateViews() {
 		return;
 	}
 
-	tabHolder_ = new TabHolder(ORIENT_HORIZONTAL, 66, TabHolderFlags::Default, nullptr, nullptr, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f, Margins(8, 4, 8, 0)));
+	tabHolder_ = new TabHolder(ORIENT_HORIZONTAL, 66, TabHolderFlags::Dashboard, nullptr, nullptr, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f, Margins(8, 4, 8, 0)));
 	ViewGroup *leftColumn = tabHolder_;
 	tabHolder_->SetTag("MainScreenGames");
 	gameBrowsers_.clear();
@@ -665,11 +665,9 @@ void MainScreen::CreateViews() {
 
 	// The selected title sits below the cover rail, with a small platform capsule.
 	LinearLayout *selectedGameInfo = dashboard->Add(new LinearLayout(ORIENT_VERTICAL,
-		new AnchorLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0, NONE, 0, 18, Centering::Horizontal)));
+		new AnchorLayoutParams(FILL_PARENT, WRAP_CONTENT, 0, NONE, 0, 18, Centering::Horizontal)));
 	selectedGameInfo->SetSpacing(5.0f);
-	selectedGameInfo->SetPadding(Margins(22, 10, 22, 10));
-	selectedGameInfo->SetBG(Drawable(0x38202D44));
-	selectedGameInfo->SetRoundCorners(RoundCorners::All);
+	selectedGameInfo->SetPadding(Margins(0));
 	selectedGameTitle_ = selectedGameInfo->Add(new TextView("SELECT A GAME", ALIGN_HCENTER, false));
 	selectedGameTitle_->SetTextColor(0xFFFFFFFF);
 	TextView *platformTag = selectedGameInfo->Add(new TextView("PSP  •  GAME", ALIGN_HCENTER, false));
@@ -677,7 +675,7 @@ void MainScreen::CreateViews() {
 
 	// Subtle carousel position motif and wave-like footer ornament.
 	TextView *carouselDots = dashboard->Add(new TextView("●  ●  ●  ●  ●  ●  ●  ●  ●", ALIGN_HCENTER, false,
-		new AnchorLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 0, NONE, 0, 72, Centering::Horizontal)));
+		new AnchorLayoutParams(FILL_PARENT, WRAP_CONTENT, 0, NONE, 0, 72, Centering::Horizontal)));
 	carouselDots->SetTextColor(0xFF8793A4);
 	dashboard->Add(new DashboardWaveView(new AnchorLayoutParams(FILL_PARENT, 52.0f, 0, NONE, 0, 0, Centering::Horizontal)));
 

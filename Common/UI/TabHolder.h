@@ -17,6 +17,7 @@ enum class TabHolderFlags {
 	BackButton = 1,
 	HorizontalOnlyIcons = 2,
 	VerticalShowIcons = 4,
+	Dashboard = 8,
 };
 ENUM_CLASS_BITOPS(TabHolderFlags);
 
@@ -89,6 +90,7 @@ public:
 	bool Key(const KeyInput &input) override;
 
 	void SetTopTabs(bool tabs) { topTabs_ = tabs; }
+	void SetDashboardTabs(bool tabs) { dashboardTabs_ = tabs; }
 
 	std::string DescribeLog() const override { return "ChoiceStrip: " + View::DescribeLog(); }
 	std::string DescribeText() const override;
@@ -101,6 +103,7 @@ private:
 	std::vector<UI::StickyChoice *> choices_;
 	int selected_ = 0;   // Can be controlled with L/R.
 	bool topTabs_ = false;
+	bool dashboardTabs_ = false;
 };
 
 }  // namespace

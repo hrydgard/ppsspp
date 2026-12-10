@@ -13,9 +13,15 @@ TabHolder::TabHolder(Orientation orientation, float stripSize, TabHolderFlags fl
 	SetSpacing(0.0f);
 	if (orientation == ORIENT_HORIZONTAL) {
 		// This orientation supports adding a back button.
-		tabStrip_ = new ChoiceStrip(orientation, new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+		tabStrip_ = new ChoiceStrip(orientation, new LinearLayoutParams((flags & TabHolderFlags::Dashboard) ? FILL_PARENT : WRAP_CONTENT, (flags & TabHolderFlags::Dashboard) ? 68.0f : WRAP_CONTENT));
 		tabStrip_->SetTopTabs(true);
-		SetPadding(Margins(0, 12, 0, 0));
+		if (flags & TabHolderFlags::Dashboard) {
+			tabStrip_->SetDashboardTabs(true);
+			tabStrip_->SetContentGravity(Gravity::G_HCENTER);
+			SetPadding(Margins(0, 2, 0, 0));
+		} else {
+			SetPadding(Margins(0, 12, 0, 0));
+		}
 
 		if (flags & TabHolderFlags::BackButton) {
 			LinearLayout *container = new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 0, 0, 0)));
@@ -56,7 +62,9 @@ TabHolder::TabHolder(Orientation orientation, float stripSize, TabHolderFlags fl
 	}
 	tabStrip_->OnChoice.Handle(this, &TabHolder::OnTabClick);
 
-	Add(new Spacer(4.0f))->SetSeparator();
+	if (!(flags & TabHolderFlags::Dashboard)) {
+		Add(new Spacer(4.0f))->SetSeparator();
+	}
 
 	ViewGroup *contentHolder_ = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f));
 	if (bannerView) {
@@ -287,13 +295,33 @@ void TabHolder::EnableTab(int tab, bool enabled) {
 	tabStrip_->EnableChoice(tab, enabled);
 }
 
+class DashboardTabChoice final : public StickyChoice {
+public:
+	DashboardTabChoice(std::string_view title, ImageID image, LayoutParams *params)
+		: StickyChoice(title, image, params) {}
+
+	void Draw(UIContext &dc) override {
+		const bool active = IsDown();
+		const uint32_t color = active ? 0xFFFFFFFF : 0x99FFFFFF;
+		if (image_.isValid()) {
+			dc.Draw()->DrawImage(image_, bounds_.centerX(), bounds_.y + 18.0f, 0.78f, color, ALIGN_CENTER);
+		}
+		Bounds labelBounds(bounds_.x + 2.0f, bounds_.y + 37.0f, bounds_.w - 4.0f, 22.0f);
+		dc.DrawTextRect(dc.GetTheme().uiFont, text_, labelBounds, color, ALIGN_CENTER | FLAG_WRAP_TEXT);
+		if (active) {
+			Bounds indicator = Bounds::FromCenterWH(bounds_.centerX(), bounds_.y2() - 3.0f, 18.0f, 3.0f);
+			dc.FillRoundRect(Drawable(0xFFFFFFFF), indicator, 3.0f);
+		}
+	}
+};
+
 ChoiceStrip::ChoiceStrip(Orientation orientation, LayoutParams *layoutParams)
 	: LinearLayout(orientation, layoutParams) {
 	SetSpacing(0.0f);
 }
 
 void ChoiceStrip::AddChoice(std::string_view title, ImageID imageId) {
-	StickyChoice *c = new StickyChoice(title, imageId,
+	StickyChoice *c = dashboardTabs_ ? (StickyChoice *)new DashboardTabChoice(title, imageId, new LinearLayoutParams(104.0f, 68.0f)) : new StickyChoice(title, imageId,
 		orientation_ == ORIENT_HORIZONTAL ?
 		nullptr :
 		new LinearLayoutParams(FILL_PARENT, ITEM_HEIGHT));
