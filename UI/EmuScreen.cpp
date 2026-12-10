@@ -306,6 +306,7 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 			waitedForCloudDownload_ = true;
 			return;
 		case CloudFileState::Failed:
+			waitedForCloudDownload_ = false;
 			bootPending_ = false;
 			errorMessage_ = error;
 			return;
@@ -663,7 +664,8 @@ void EmuScreen::sendMessage(UIMessage message, const char *value) {
 	} else if (message == UIMessage::REQUEST_GAME_BOOT) {
 		INFO_LOG(Log::Loader, "EmuScreen received REQUEST_GAME_BOOT: %s", value);
 
-		if (bootPending_) {
+		// Waiting for iCloud to download a game hasn't started anything, so another game can replace it.
+		if (bootPending_ && !waitedForCloudDownload_) {
 			ERROR_LOG(Log::Loader, "Can't boot a new game during a pending boot");
 			return;
 		}
@@ -685,7 +687,10 @@ void EmuScreen::sendMessage(UIMessage message, const char *value) {
 			});
 		} else {
 			Achievements::UnloadGame();
-			PSP_Shutdown(true);
+			if (PSP_GetBootState() != BootState::Off) {
+				PSP_Shutdown(true);
+			}
+			waitedForCloudDownload_ = false;
 
 			// OK, now pop any open settings screens and stuff that are running above us.
 			// Otherwise, we can get strange results with game-specific settings.

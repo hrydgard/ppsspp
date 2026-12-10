@@ -166,29 +166,73 @@ bool DarwinIsNotDownloaded(const Path &path) {
 	return [status isEqualToString:NSURLUbiquitousItemDownloadingStatusNotDownloaded];
 }
 
-// Watches a download's progress for its progress bar. Main thread only.
+struct CloudDownload {
+	CloudFileState state;
+	std::string error;
+	std::string osdId;
+	std::string message;
+	float percent = -1.0f;  // Negative while unknown.
+};
+
+static std::mutex g_cloudDownloadsLock;
+static std::map<std::string, CloudDownload> g_cloudDownloads;
+
+// Shows (or keeps showing) a download's progress bar. A progress bar fades out a minute after its last
+// update, so this is also called on a timer.
+static void ShowCloudDownloadProgress(const std::string &key) {
+	std::string osdId;
+	std::string message;
+	float percent;
+	{
+		std::lock_guard<std::mutex> guard(g_cloudDownloadsLock);
+		auto iter = g_cloudDownloads.find(key);
+		if (iter == g_cloudDownloads.end() || iter->second.state != CloudFileState::Downloading) {
+			return;
+		}
+		osdId = iter->second.osdId;
+		message = iter->second.message;
+		percent = iter->second.percent;
+	}
+	if (percent >= 0.0f) {
+		g_OSD.SetProgressBar(osdId, message, 0.0f, 100.0f, percent, 0.0f);
+	} else {
+		g_OSD.SetProgressBar(osdId, message, 0.0f, 0.0f, 0.0f, 0.0f);
+	}
+}
+
+// Watches a download for its progress bar: the percentage, when there's one, and a timer that keeps
+// the bar from fading out. Main thread only.
 @interface CloudDownloadProgress : NSObject
-- (instancetype)initWithURL:(NSURL *)url osdId:(const std::string &)osdId message:(const std::string &)message;
+- (instancetype)initWithURL:(NSURL *)url key:(const std::string &)key;
 - (void)stop;
 @end
 
 @implementation CloudDownloadProgress {
 	NSMetadataQuery *_query;
 	id _observers[2];
+	dispatch_source_t _timer;
 }
 
-- (instancetype)initWithURL:(NSURL *)url osdId:(const std::string &)osdId message:(const std::string &)message {
+- (instancetype)initWithURL:(NSURL *)url key:(const std::string &)key {
 	self = [super init];
+	std::string keyCopy = key;
+
 	NSMetadataQuery *query = [[NSMetadataQuery alloc] init];
 	query.searchScopes = @[NSMetadataQueryAccessibleUbiquitousExternalDocumentsScope];
 	query.predicate = [NSPredicate predicateWithFormat:@"%K == %@", NSMetadataItemFSNameKey, url.lastPathComponent];
-	std::string osdIdCopy = osdId;
-	std::string messageCopy = message;
 	void (^update)(NSNotification *) = ^(NSNotification *note) {
 		[query disableUpdates];
 		NSNumber *percent = [query.results.firstObject valueForAttribute:NSMetadataUbiquitousItemPercentDownloadedKey];
+		DEBUG_LOG(Log::System, "iCloud download query for %s: %d results, percent %s", keyCopy.c_str(), (int)query.resultCount, percent ? percent.stringValue.UTF8String : "(none)");
 		if (percent) {
-			g_OSD.SetProgressBar(osdIdCopy, messageCopy, 0.0f, 100.0f, percent.floatValue, 0.0f);
+			{
+				std::lock_guard<std::mutex> guard(g_cloudDownloadsLock);
+				auto iter = g_cloudDownloads.find(keyCopy);
+				if (iter != g_cloudDownloads.end()) {
+					iter->second.percent = percent.floatValue;
+				}
+			}
+			ShowCloudDownloadProgress(keyCopy);
 		}
 		[query enableUpdates];
 	};
@@ -198,10 +242,18 @@ bool DarwinIsNotDownloaded(const Path &path) {
 	_observers[1] = [center addObserverForName:NSMetadataQueryDidUpdateNotification object:query queue:mainQueue usingBlock:update];
 	_query = query;
 	[query startQuery];
+
+	_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+	dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), 10 * NSEC_PER_SEC, NSEC_PER_SEC);
+	dispatch_source_set_event_handler(_timer, ^{
+		ShowCloudDownloadProgress(keyCopy);
+	});
+	dispatch_resume(_timer);
 	return self;
 }
 
 - (void)stop {
+	dispatch_source_cancel(_timer);
 	[_query stopQuery];
 	for (int i = 0; i < 2; i++) {
 		[[NSNotificationCenter defaultCenter] removeObserver:_observers[i]];
@@ -209,14 +261,6 @@ bool DarwinIsNotDownloaded(const Path &path) {
 	}
 }
 @end
-
-struct CloudDownload {
-	CloudFileState state;
-	std::string error;
-};
-
-static std::mutex g_cloudDownloadsLock;
-static std::map<std::string, CloudDownload> g_cloudDownloads;
 
 CloudFileState DarwinEnsureDownloaded(const Path &path, std::string *error) {
 	const std::string key = path.ToString();
@@ -240,21 +284,22 @@ CloudFileState DarwinEnsureDownloaded(const Path &path, std::string *error) {
 		return CloudFileState::Local;
 	}
 
-	{
-		std::lock_guard<std::mutex> guard(g_cloudDownloadsLock);
-		g_cloudDownloads[key] = CloudDownload{ CloudFileState::Downloading };
-	}
-
 	NSURL *url = [NSURL fileURLWithPath:@(path.c_str())];
 	const std::string osdId = "icloud_download:" + key;
 	auto di = GetI18NCategory(I18NCat::DIALOG);
-	const std::string message = ApplySafeSubstitutions(di->T("Downloading %1 from iCloud..."), path.GetFilename());
+	{
+		std::lock_guard<std::mutex> guard(g_cloudDownloadsLock);
+		CloudDownload &download = g_cloudDownloads[key];
+		download.state = CloudFileState::Downloading;
+		download.osdId = osdId;
+		download.message = ApplySafeSubstitutions(di->T("Downloading %1 from iCloud..."), path.GetFilename());
+	}
 	INFO_LOG(Log::System, "Downloading %s from iCloud", path.c_str());
-	g_OSD.SetProgressBar(osdId, message, 0.0f, 0.0f, 0.0f, 0.0f);
+	ShowCloudDownloadProgress(key);
 
 	__block CloudDownloadProgress *progress = nil;
 	dispatch_async(dispatch_get_main_queue(), ^{
-		progress = [[CloudDownloadProgress alloc] initWithURL:url osdId:osdId message:message];
+		progress = [[CloudDownloadProgress alloc] initWithURL:url key:key];
 	});
 
 	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -271,11 +316,13 @@ CloudFileState DarwinEnsureDownloaded(const Path &path, std::string *error) {
 		} else {
 			ERROR_LOG(Log::System, "Downloading %s from iCloud failed: %s", key.c_str(), errorText.c_str());
 		}
-		g_OSD.RemoveProgressBar(osdId, downloaded, 0.5f);
 		{
 			std::lock_guard<std::mutex> guard(g_cloudDownloadsLock);
-			g_cloudDownloads[key] = CloudDownload{ downloaded ? CloudFileState::Local : CloudFileState::Failed, errorText };
+			CloudDownload &download = g_cloudDownloads[key];
+			download.state = downloaded ? CloudFileState::Local : CloudFileState::Failed;
+			download.error = errorText;
 		}
+		g_OSD.RemoveProgressBar(osdId, downloaded, 0.5f);
 		dispatch_async(dispatch_get_main_queue(), ^{
 			[progress stop];
 			progress = nil;

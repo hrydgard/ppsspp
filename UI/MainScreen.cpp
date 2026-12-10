@@ -88,6 +88,8 @@ static void LaunchFile(ScreenManager *screenManager, Screen *currentScreen, cons
 		g_cloudLaunchPath = path;
 		return;
 	}
+	// Launching something else drops a launch that waits for a download. The download carries on.
+	g_cloudLaunchPath.clear();
 #endif
 
 	std::string extension = path.GetFileExtension();
