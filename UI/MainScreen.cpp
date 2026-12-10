@@ -678,7 +678,7 @@ void MainScreen::CreateViews() {
 
 	// The selected title sits below the cover rail, with a small platform capsule.
 	LinearLayout *selectedGameInfo = dashboard->Add(new LinearLayout(ORIENT_VERTICAL,
-		new AnchorLayoutParams(FILL_PARENT, WRAP_CONTENT, 0, NONE, 0, 18, Centering::Horizontal)));
+		new AnchorLayoutParams(FILL_PARENT, WRAP_CONTENT, NONE, NONE, NONE, 18, Centering::Horizontal)));
 	selectedGameInfo->SetSpacing(5.0f);
 	selectedGameInfo->SetPadding(Margins(0));
 	selectedGameTitle_ = selectedGameInfo->Add(new TextView("SELECT A GAME", ALIGN_HCENTER, false));
@@ -688,11 +688,11 @@ void MainScreen::CreateViews() {
 
 	// Dynamic page position for the currently focused game.
 	dashboardPageDots_ = dashboard->Add(new LinearLayout(ORIENT_HORIZONTAL,
-		new AnchorLayoutParams(FILL_PARENT, 12.0f, 0, NONE, 0, 72, Centering::Horizontal)));
+		new AnchorLayoutParams(FILL_PARENT, 12.0f, NONE, NONE, NONE, 72, Centering::Horizontal)));
 	dashboardPageDots_->SetSpacing(7.0f);
 	dashboardPageDots_->SetContentGravity(Gravity::G_HCENTER);
 	dashboardPageDots_->SetVisibility(V_GONE);
-	dashboard->Add(new DashboardWaveView(new AnchorLayoutParams(FILL_PARENT, 52.0f, 0, NONE, 0, 0, Centering::Horizontal)));
+	dashboard->Add(new DashboardWaveView(new AnchorLayoutParams(FILL_PARENT, 52.0f, NONE, NONE, NONE, 0, Centering::Horizontal)));
 
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);
