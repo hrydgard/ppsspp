@@ -301,14 +301,21 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 	{
 		// The loader would block until it's downloaded, without a word.
 		std::string error;
-		switch (DarwinEnsureDownloaded(gamePath_, &error)) {
+		const CloudFileState cloudState = waitedForCloudDownload_ ? DarwinCloudDownloadState(gamePath_, &error) : DarwinStartCloudDownload(gamePath_, &error);
+		switch (cloudState) {
 		case CloudFileState::Downloading:
 			waitedForCloudDownload_ = true;
 			return;
+		case CloudFileState::Busy:
 		case CloudFileState::Failed:
 			waitedForCloudDownload_ = false;
 			bootPending_ = false;
 			errorMessage_ = error;
+			return;
+		case CloudFileState::Cancelled:
+			waitedForCloudDownload_ = false;
+			bootPending_ = false;
+			screenManager()->switchScreen(new MainScreen());
 			return;
 		case CloudFileState::Local:
 			if (waitedForCloudDownload_) {

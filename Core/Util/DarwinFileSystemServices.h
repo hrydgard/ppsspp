@@ -59,12 +59,18 @@ bool DarwinIsNotDownloaded(const Path &path);
 enum class CloudFileState {
 	Local,
 	Downloading,
+	Busy,  // Another file is downloading. One at a time.
 	Failed,
+	Cancelled,
 };
 
-// Starts downloading path in the background, with a progress bar, if it's an iCloud file that isn't on
-// the device. Poll until it says Local. Any thread.
-CloudFileState DarwinEnsureDownloaded(const Path &path, std::string *error);
+// If path is an iCloud file that isn't on the device, starts downloading it in the background, with a
+// progress bar that can cancel it. Says Local if there's nothing to download, Downloading if it started
+// (or already was), or Busy with a message in error. Then poll DarwinCloudDownloadState(). Any thread.
+CloudFileState DarwinStartCloudDownload(const Path &path, std::string *error);
+// Local once the download is done, or Downloading, Failed (with a message in error) or Cancelled.
+// Reports how it ended once.
+CloudFileState DarwinCloudDownloadState(const Path &path, std::string *error);
 #endif
 
 #if PPSSPP_PLATFORM(IOS) && defined(__OBJC__)

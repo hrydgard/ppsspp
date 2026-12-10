@@ -83,13 +83,20 @@ static void LaunchFile(ScreenManager *screenManager, Screen *currentScreen, cons
 	}
 
 #if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
-	// Reading it below would block until it's downloaded.
-	if (DarwinEnsureDownloaded(path, nullptr) == CloudFileState::Downloading) {
-		g_cloudLaunchPath = path;
-		return;
+	{
+		// Reading it below would block until it's downloaded.
+		std::string error;
+		switch (DarwinStartCloudDownload(path, &error)) {
+		case CloudFileState::Downloading:
+			g_cloudLaunchPath = path;
+			return;
+		case CloudFileState::Busy:
+			g_OSD.Show(OSDType::MESSAGE_WARNING, error);
+			return;
+		default:
+			break;
+		}
 	}
-	// Launching something else drops a launch that waits for a download. The download carries on.
-	g_cloudLaunchPath.clear();
 #endif
 
 	std::string extension = path.GetFileExtension();
@@ -752,8 +759,9 @@ void MainScreen::update() {
 #if PPSSPP_PLATFORM(IOS) && !PPSSPP_PLATFORM(TVOS)
 	if (!g_cloudLaunchPath.empty()) {
 		std::string error;
-		switch (DarwinEnsureDownloaded(g_cloudLaunchPath, &error)) {
+		switch (DarwinCloudDownloadState(g_cloudLaunchPath, &error)) {
 		case CloudFileState::Downloading:
+		case CloudFileState::Busy:
 			break;
 		case CloudFileState::Local:
 		{
@@ -765,6 +773,9 @@ void MainScreen::update() {
 		}
 		case CloudFileState::Failed:
 			g_OSD.Show(OSDType::MESSAGE_ERROR, g_cloudLaunchPath.GetFilename(), error);
+			g_cloudLaunchPath.clear();
+			break;
+		case CloudFileState::Cancelled:
 			g_cloudLaunchPath.clear();
 			break;
 		}
