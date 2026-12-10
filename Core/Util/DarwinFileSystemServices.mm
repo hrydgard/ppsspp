@@ -286,6 +286,9 @@ CloudFileState DarwinStartCloudDownload(const Path &path, std::string *error) {
 			downloaded = true;
 		}];
 		std::string errorText = nsError ? nsError.localizedDescription.UTF8String : "";
+		if (!downloaded && errorText.empty()) {
+			errorText = GetI18NCategory(I18NCat::SYSTEM)->T("Failed");
+		}
 		bool cancelled = false;
 		{
 			std::lock_guard<std::mutex> guard(g_cloudDownloadLock);
