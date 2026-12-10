@@ -18,7 +18,6 @@
 #include "ppsspp_config.h"
 
 #include <algorithm>
-#include <objc/runtime.h>
 
 #include "Common/GPU/Metal/MetalRenderManager.h"
 #include "Common/GPU/Vulkan/VulkanLoader.h"
@@ -229,7 +228,9 @@ id<MTLFunction> CreateMetalFunction(id<MTLDevice> device, const MetalTranslatedS
 class MetalCompileTask : public Task {
 public:
 	MetalCompileTask(std::function<void()> work) : work_(std::move(work)) {}
-	TaskType Type() const override { return TaskType::DEDICATED_THREAD; }
+	// On the worker pool, like Vulkan's pipeline compiles. A dedicated thread each would start a thread per
+	// pipeline when the shader cache loads.
+	TaskType Type() const override { return TaskType::CPU_COMPUTE; }
 	TaskPriority Priority() const override { return TaskPriority::NORMAL; }
 	void Run() override { @autoreleasepool { work_(); } }
 
@@ -306,6 +307,7 @@ MetalRenderManager::MetalRenderManager(id<MTLDevice> device, CAMetalLayer *layer
 	queue_.label = @"PPSSPP";
 	unifiedMemory_ = device_.hasUnifiedMemory;
 	appleGPU_ = [device_ supportsFamily:MTLGPUFamilyApple1];
+	depthClipModeSupported_ = SupportsAppleFamily(MTLGPUFamilyApple3);
 
 	for (int i = 0; i < METAL_MAX_INFLIGHT_FRAMES; i++) {
 		frames_[i].push.Init(device_, 4 * 1024 * 1024, StringFromFormat("push%d", i).c_str());
@@ -346,9 +348,12 @@ MetalRenderManager::~MetalRenderManager() {
 		frames_[i].push.Destroy();
 		frames_[i].deleteList.clear();
 	}
-	// Give back the slot we're holding, and wait for all the others, so the semaphore is
+	// Give back the slots we're holding, and wait for all the others, so the semaphore is
 	// back at its initial value. libdispatch crashes when releasing it otherwise.
 	dispatch_semaphore_signal(frameSemaphore_);
+	for (; heldFrameSlots_ > 0; heldFrameSlots_--) {
+		dispatch_semaphore_signal(frameSemaphore_);
+	}
 	for (int i = 0; i < METAL_MAX_INFLIGHT_FRAMES; i++) {
 		dispatch_semaphore_wait(frameSemaphore_, DISPATCH_TIME_FOREVER);
 	}
@@ -358,9 +363,18 @@ MetalRenderManager::~MetalRenderManager() {
 }
 
 void MetalRenderManager::SetInflightFrames(int count) {
-	// Changing the number of slots with frames in flight would be messy. We just
-	// stop using some of them, by waiting on the frame's completion in Present.
+	// The semaphore has a slot per frame, including the one being recorded. Use fewer by holding on to
+	// the rest. With one frame, Present then waits for the frame it just submitted.
 	inflightFrames_ = std::clamp(count, 1, METAL_MAX_INFLIGHT_FRAMES);
+	const int wantHeld = METAL_MAX_INFLIGHT_FRAMES - inflightFrames_;
+	while (heldFrameSlots_ < wantHeld) {
+		dispatch_semaphore_wait(frameSemaphore_, DISPATCH_TIME_FOREVER);
+		heldFrameSlots_++;
+	}
+	while (heldFrameSlots_ > wantHeld) {
+		dispatch_semaphore_signal(frameSemaphore_);
+		heldFrameSlots_--;
+	}
 }
 
 MetalSwapchain *MetalRenderManager::CreateSwapchain(CAMetalLayer *layer, int width, int height) {
@@ -479,17 +493,20 @@ void MetalRenderManager::Submit(MetalChunkEnd end, bool vsync, dispatch_semaphor
 		}
 		queueCond_.notify_one();
 	} else {
-		Replay(chunk);
+		// The encoders are autoreleased. The render thread has a pool per chunk, this thread may have none.
+		@autoreleasepool {
+			Replay(chunk);
+		}
 		chunk->Clear();
 	}
 }
 
 void MetalRenderManager::Present(bool vsync) {
-	const bool waitForGPU = inflightFrames_ == 1;
-	Submit(MetalChunkEnd::PRESENT, vsync, waitForGPU ? flushSemaphore_ : nullptr);
-	if (waitForGPU) {
-		dispatch_semaphore_wait(flushSemaphore_, DISPATCH_TIME_FOREVER);
+	Submit(MetalChunkEnd::PRESENT, vsync, nullptr);
+	for (auto &iter : arrayViews_) {
+		DeferRelease(iter.second);
 	}
+	arrayViews_.clear();
 
 	lastStats_ = stats_;
 	stats_ = {};
@@ -791,6 +808,9 @@ void MetalRenderManager::SetFrontFacing(MTLWinding winding) {
 }
 
 void MetalRenderManager::SetDepthClip(MTLDepthClipMode mode) {
+	if (!depthClipModeSupported_) {
+		return;
+	}
 	if (!state_.depthClipValid || state_.depthClip != mode) {
 		Record(MetalCmd::DEPTH_CLIP).value = (uint32_t)mode;
 		state_.depthClip = mode;
@@ -1228,9 +1248,12 @@ void MetalRenderManager::ReplayPass(const MetalCommandChunk &chunk, MetalStep &s
 			if (stencilLoad == MTLLoadActionLoad)
 				stencilLoad = MTLLoadActionClear;
 			store = MTLStoreActionDontCare;
-		} else if (!step.usesDepth && depthLoad != MTLLoadActionClear && stencilLoad != MTLLoadActionClear) {
-			// Nothing in the pass touches depth or stencil, so leave the memory as it is. The Vulkan backend
-			// doesn't even attach depth then. Saves bandwidth, especially on tilers.
+		} else if (appleGPU_ && !step.usesDepth && depthLoad != MTLLoadActionClear && stencilLoad != MTLLoadActionClear) {
+			// Nothing in the pass touches depth or stencil, so skip loading and storing it, which saves a lot of
+			// bandwidth on a tiler. Metal has no store action that keeps the contents (like Vulkan's STORE_OP_NONE),
+			// and by the spec DontCare leaves them undefined. Apple GPUs leave the memory alone, since the tile
+			// is never written back. Other GPUs (with depth compression) might not, and load and store cost
+			// them little, so they keep the depth.
 			depthLoad = MTLLoadActionDontCare;
 			stencilLoad = MTLLoadActionDontCare;
 			store = MTLStoreActionDontCare;
@@ -1348,17 +1371,15 @@ void MetalRenderManager::ReplayCopy(const MetalCommandChunk &chunk, const MetalR
 	}
 }
 
-static char g_arrayViewKey;
-
 id<MTLTexture> MetalRenderManager::ArrayView(id<MTLTexture> texture) {
 	if (!texture || texture.textureType == MTLTextureType2DArray || texture.textureType == MTLTextureType2DMultisampleArray) {
 		return texture;
 	}
-	id<MTLTexture> view = objc_getAssociatedObject(texture, &g_arrayViewKey);
+	// The view keeps the texture alive while it's in the map, so the pointer can't be reused meanwhile.
+	__strong id<MTLTexture> &view = arrayViews_[(__bridge void *)texture];
 	if (!view) {
 		const MTLTextureType type = texture.textureType == MTLTextureType2DMultisample ? MTLTextureType2DMultisampleArray : MTLTextureType2DArray;
 		view = [texture newTextureViewWithPixelFormat:texture.pixelFormat textureType:type levels:NSMakeRange(0, texture.mipmapLevelCount) slices:NSMakeRange(0, 1)];
-		objc_setAssociatedObject(texture, &g_arrayViewKey, view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	}
 	return view;
 }
