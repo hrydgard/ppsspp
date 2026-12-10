@@ -70,12 +70,12 @@ u8 *MemArena::Find4GBBase() {
 static uintptr_t memoryBase = 0;
 static uintptr_t memoryCodeBase = 0;
 static uintptr_t memorySrcBase = 0;
-// Held for the lifetime of the process: the two base addresses are looked up
-// once and then kept in the statics above across ReleaseSpace()/Find4GBBase()
-// cycles, so the reservations that keep libnx from handing the same address
-// space to anyone else have to live exactly as long.
+// Stand in for the address space from the moment a base is picked until ReleaseSpace() drops it,
+// so that libnx does not hand the same range to anyone else meanwhile.
 static VirtmemReservation *memoryBaseReservation = nullptr;
 static VirtmemReservation *memoryCodeBaseReservation = nullptr;
+// Whether the source pages are mapped as code memory at memoryCodeBase right now.
+static bool memoryCodeMapped = false;
 
 struct ProcessHandleRequest {
 	Handle server;
@@ -150,12 +150,74 @@ bool MemArena::GrabMemSpace(size_t size) {
 	return true;
 }
 
+static void DropReservation(VirtmemReservation *&reservation) {
+	if (reservation) {
+		virtmemLock();
+		virtmemRemoveReservation(reservation);
+		virtmemUnlock();
+		reservation = nullptr;
+	}
+}
+
+// The kernel refuses code memory that overlaps its heap, alias or shadow stack regions.
+// virtmemFindCodeMemory() skips the first two, but not the shadow stack, which ASLR places.
+// Ask for another address when the kernel turns one down.
+static bool MapCodeMemory() {
+	Handle process = OwnProcessHandle();
+	if (process == INVALID_HANDLE) {
+		return false;
+	}
+
+	Result lastResult = 0;
+	for (int attempt = 0; attempt < 64; ++attempt) {
+		virtmemLock();
+		const uintptr_t codeBase = (uintptr_t)virtmemFindCodeMemory(0x10000000, 0x1000);
+		VirtmemReservation *reservation = codeBase ? virtmemAddReservation((void *)codeBase, 0x10000000) : nullptr;
+		virtmemUnlock();
+
+		if (!reservation) {
+			return false;
+		}
+
+		Result rc = svcMapProcessCodeMemory(process, (u64)codeBase, (u64)memorySrcBase, 0x10000000);
+		if (R_SUCCEEDED(rc)) {
+			rc = svcSetProcessMemoryPermission(process, codeBase, 0x10000000, Perm_Rx);
+			if (R_SUCCEEDED(rc)) {
+				memoryCodeBase = codeBase;
+				memoryCodeBaseReservation = reservation;
+				memoryCodeMapped = true;
+				return true;
+			}
+			svcUnmapProcessCodeMemory(process, (u64)codeBase, (u64)memorySrcBase, 0x10000000);
+		}
+
+		lastResult = rc;
+		DropReservation(reservation);
+	}
+
+	printf("Failed to map the source memory as code memory... err: %d\n", lastResult);
+	return false;
+}
+
 void MemArena::ReleaseSpace() {
-	if (R_FAILED(svcUnmapProcessCodeMemory(OwnProcessHandle(), (u64)memoryCodeBase, (u64)memorySrcBase, 0x10000000)))
-		printf("Failed to release view space...\n");
+	if (memoryCodeMapped) {
+		if (R_FAILED(svcUnmapProcessCodeMemory(OwnProcessHandle(), (u64)memoryCodeBase, (u64)memorySrcBase, 0x10000000))) {
+			// The kernel still has the pages, so freeing them would leave the mapping behind.
+			printf("Failed to release view space...\n");
+			return;
+		}
+		memoryCodeMapped = false;
+	}
 
 	free((void *)memorySrcBase);
 	memorySrcBase = 0;
+
+	// Release the address space too, so that Find4GBBase() can pick somewhere else. A base can
+	// fail to take the views while looking free, and MemoryMap_Setup() then tries again.
+	DropReservation(memoryCodeBaseReservation);
+	DropReservation(memoryBaseReservation);
+	memoryCodeBase = 0;
+	memoryBase = 0;
 }
 
 void *MemArena::CreateView(s64 offset, size_t size, void *base) {
@@ -179,49 +241,39 @@ void MemArena::ReleaseView(s64 offset, void *view, size_t size) {
 }
 
 u8 *MemArena::Find4GBBase() {
-	memorySrcBase = (uintptr_t)memalign(0x1000, 0x10000000);
+	if (!memorySrcBase) {
+		memorySrcBase = (uintptr_t)memalign(0x1000, 0x10000000);
+		if (!memorySrcBase) {
+			printf("Failed to allocate the PSP's memory\n");
+			return nullptr;
+		}
+	}
 
 	// The virtmemFind* calls only locate free address space; unlike the
 	// virtmemReserve() they replaced, they do not claim it. libnx wants the
 	// manager mutex held while looking, and a reservation to stand in for the
 	// mapping wherever the range is not mapped on the spot - without one, the
 	// next caller can be handed a slice that overlaps this one.
-	if (!memoryBase || !memoryCodeBase) {
+	if (!memoryBase) {
 		virtmemLock();
-
-		if (!memoryBase) {
-			memoryBase = (uintptr_t)virtmemFindAslr(0x10000000, 0x1000);
-			// Nothing maps this range here - CreateView() maps the individual
-			// views into it later - so the reservation is all that holds it.
-			if (memoryBase)
-				memoryBaseReservation = virtmemAddReservation((void *)memoryBase, 0x10000000);
-		}
-
-		if (!memoryCodeBase) {
-			// This one goes to svcMapProcessCodeMemory(), which wants an
-			// address out of the code memory region rather than general
-			// purpose address space.
-			memoryCodeBase = (uintptr_t)virtmemFindCodeMemory(0x10000000, 0x1000);
-			// ReleaseSpace() unmaps this again while the address stays cached
-			// for the next Find4GBBase(), so it needs holding across that gap
-			// as well.
-			if (memoryCodeBase)
-				memoryCodeBaseReservation = virtmemAddReservation((void *)memoryCodeBase, 0x10000000);
-		}
-
+		memoryBase = (uintptr_t)virtmemFindAslr(0x10000000, 0x1000);
+		// Nothing maps this range here - CreateView() maps the individual
+		// views into it later - so the reservation is all that holds it.
+		if (memoryBase)
+			memoryBaseReservation = virtmemAddReservation((void *)memoryBase, 0x10000000);
 		virtmemUnlock();
+		if (!memoryBaseReservation)
+			memoryBase = 0;
 	}
 
-	if (!memorySrcBase || !memoryBase || !memoryCodeBase || !memoryBaseReservation || !memoryCodeBaseReservation) {
-		printf("Failed to reserve the address space... src: %p base: %p code: %p\n",
-			   (void *)memorySrcBase, (void *)memoryBase, (void *)memoryCodeBase);
+	if (!memoryBase) {
+		printf("Failed to reserve the address space... src: %p\n", (void *)memorySrcBase);
 		return nullptr;
 	}
 
-	if (R_FAILED(svcMapProcessCodeMemory(OwnProcessHandle(), (u64)memoryCodeBase, (u64)memorySrcBase, 0x10000000)))
-		printf("Failed to map memory...\n");
-	if (R_FAILED(svcSetProcessMemoryPermission(OwnProcessHandle(), memoryCodeBase, 0x10000000, Perm_Rx)))
-		printf("Failed to set perms...\n");
+	if (!memoryCodeMapped && !MapCodeMemory()) {
+		return nullptr;
+	}
 
 	return (u8 *)memoryBase;
 }
