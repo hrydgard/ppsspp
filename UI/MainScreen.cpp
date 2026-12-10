@@ -548,7 +548,6 @@ void MainScreen::CreateViews() {
 	header->SetSpacing(8.0f);
 	LogoView *logo = header->Add(new LogoView(vertical, new LinearLayoutParams(1.0f)));
 
-#if PPSSPP_PLATFORM(WINDOWS) || PPSSPP_PLATFORM(LINUX) || PPSSPP_PLATFORM(MAC)
 	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_DESKTOP) {
 		Button *fullscreenButton = logo->Add(new Button("", ImageID(), new AnchorLayoutParams(52, 52, NONE, 0, 0, NONE, Centering::None)));
 		fullscreenButton->SetIgnoreText(true);
@@ -561,7 +560,6 @@ void MainScreen::CreateViews() {
 		});
 		fullscreenButton->SetRoundCorners();
 	}
-#endif
 
 	LinearLayout *buttonGroup = new LinearLayout(ORIENT_HORIZONTAL,
 		new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, 1.0f, UI::Gravity::G_VCENTER));
