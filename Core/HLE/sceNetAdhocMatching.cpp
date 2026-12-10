@@ -32,7 +32,6 @@
 #include "Common/System/OSD.h"
 #include "Common/Data/Text/I18n.h"
 #include "Core/Config.h"
-#include "Core/Reporting.h"
 #include "Core/MemMapHelpers.h"
 #include "Common/Serialize/SerializeFuncs.h"
 
