@@ -392,6 +392,11 @@ public:
 	}
 
 	void DebugAnnotate(const char *annotation) override;
+	void CureBug(uint32_t bug) override {
+		DrawContext::CureBug(bug);
+		// The render manager keeps its own copy of this one.
+		renderManager_.SetSampleShadingBroken(bugs_.Has(Bugs::ADRENO_SAMPLE_SHADING_BROKEN));
+	}
 	void Wait() override {
 		vkDeviceWaitIdle(vulkan_->GetDevice());
 	}
@@ -1134,9 +1139,10 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 			bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO);
 		}
 		// With MSAA, per-sample shading (which we turn on for draws that can discard) corrupts the image in small
-		// blocks, in draws of all kinds: OutRun 2006's car, scenery and HUD. Seen on Adreno 840 (driver 512.842.19);
-		// the 630 (driver 415) is fine. The 7xx is unchecked, so it gets the same treatment as the 8xx.
-		if (!turnip && ((adrenoModel >= 700 && adrenoModel < 900) || adrenoX)) {
+		// blocks, in draws of all kinds: OutRun 2006's car, scenery and HUD, Colin McRae's trees. Seen on Adreno 840
+		// (driver 512.842.19) and the Quest 2's 650 (driver 819); the 630 (driver 415) was fine. The 7xx is unchecked,
+		// so it gets the same treatment as the rest.
+		if (!turnip && ((adrenoModel >= 600 && adrenoModel < 900) || adrenoX)) {
 			bugs_.Infest(Bugs::ADRENO_SAMPLE_SHADING_BROKEN);
 		}
 		// Color write mask not masking write in certain scenarios with a depth test, see #10421.
