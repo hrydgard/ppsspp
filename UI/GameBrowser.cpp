@@ -535,7 +535,7 @@ void GameBrowser::Refresh() {
 		// Console-style horizontal game carousel. Keep the list inside a horizontal
 		// ScrollView so touch, keyboard, and controller focus can browse every game.
 		ScrollView *carousel = Add(new ScrollView(ORIENT_HORIZONTAL,
-			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(0, 4, 6, 12))));
+			new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(58, 52, 6, 12))));
 		carousel->SetShadows(false);
 		LinearLayoutList *items = carousel->Add(new LinearLayoutList(ORIENT_HORIZONTAL,
 			new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT)));

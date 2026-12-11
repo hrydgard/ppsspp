@@ -86,6 +86,7 @@ protected:
 
 	UI::TabHolder *tabHolder_ = nullptr;
 	UI::TextView *selectedGameTitle_ = nullptr;
+	UI::TextView *selectedGameDescription_ = nullptr;
 	UI::LinearLayout *dashboardPageDots_ = nullptr;
 	UI::TextView *dashboardClock_ = nullptr;
 	double lastClockUpdate_ = 0.0;

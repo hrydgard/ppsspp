@@ -626,6 +626,17 @@ void MainScreen::CreateViews() {
 	brandBar->SetSpacing(12.0f);
 	tabHolder_->MoveDashboardTabsTo(brandBar);
 	brandBar->Add(new Spacer(new LinearLayoutParams(1.0f)));
+	Choice *dashboardSearch = brandBar->Add(new Choice(ImageID("I_SEARCH"),
+		new LinearLayoutParams(48.0f, 48.0f)));
+	dashboardSearch->SetRoundCorners(RoundCorners::All);
+	dashboardSearch->OnClick.Add([this, mm](EventParams &) {
+		auto se = GetI18NCategory(I18NCat::SEARCH);
+		System_InputBoxGetString(GetRequesterToken(), se->T("Search term"), searchFilter_, false,
+			[this](std::string_view value, int) {
+				searchFilter_ = StripSpaces(value);
+				searchChanged_ = true;
+			});
+	});
 	// Import a complete game folder with the platform folder picker.
 	if (System_GetPropertyBool(SYSPROP_HAS_FILE_BROWSER)) {
 		Choice *importFolder = brandBar->Add(new Choice(ImageID("I_FOLDER_OPEN"),
@@ -646,9 +657,6 @@ void MainScreen::CreateViews() {
 	dashboardClock_->SetTextColor(0xFFE0E7F0);
 
 	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
-	// Subtle blue ambient motion inspired by the standard PS5 home background.
-	dashboard->Add(new DashboardAmbientView(new AnchorLayoutParams(FILL_PARENT, FILL_PARENT, NONE, NONE, NONE, 0, Centering::Horizontal)));
-	dashboard->Add(new DashboardWaveView(new AnchorLayoutParams(FILL_PARENT, 92.0f, NONE, NONE, NONE, 110, Centering::Horizontal)));
 	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
 		new AnchorLayoutParams(FILL_PARENT, FILL_PARENT, 0, 0, 0, 0));
 	rootLayout->SetSpacing(0.0f);
@@ -659,15 +667,19 @@ void MainScreen::CreateViews() {
 	// Featured game panel: bottom-left, matching the cinematic launcher layout.
 	// Tapping a cover only selects it; this button is the sole launch action.
 	LinearLayout *selectedGameInfo = dashboard->Add(new LinearLayout(ORIENT_VERTICAL,
-		new AnchorLayoutParams(40.0f, NONE, NONE, 46.0f)));
+		new AnchorLayoutParams(58.0f, NONE, NONE, 38.0f)));
 	selectedGameInfo->SetSpacing(7.0f);
 	selectedGameInfo->SetPadding(Margins(0));
 	TextView *featuredTag = selectedGameInfo->Add(new TextView("FEATURED", ALIGN_LEFT, false));
 	featuredTag->SetTextColor(0xFFD7E6F8);
 	selectedGameTitle_ = selectedGameInfo->Add(new TextView("SELECT A GAME", ALIGN_LEFT, false));
+	selectedGameTitle_->SetTextSize(TextSize::Big);
 	selectedGameTitle_->SetTextColor(0xFFFFFFFF);
-	TextView *platformTag = selectedGameInfo->Add(new TextView("PSP  •  GAME", ALIGN_LEFT, false));
-	platformTag->SetTextColor(0xFFB7C8DC);
+	selectedGameDescription_ = selectedGameInfo->Add(new TextView("", ALIGN_LEFT | FLAG_WRAP_TEXT, false,
+		new LinearLayoutParams(520.0f, WRAP_CONTENT)));
+	selectedGameDescription_->SetTextSize(TextSize::Small);
+	selectedGameDescription_->SetTextColor(0xFFC7D3E3);
+	selectedGameDescription_->SetVisibility(UI::V_GONE);
 	Choice *playGame = selectedGameInfo->Add(new Choice("Play Game", ImageID("I_PLAY"),
 		new LinearLayoutParams(190.0f, 52.0f, Margins(0, 12, 0, 0))));
 	playGame->SetRoundCorners(RoundCorners::All);
@@ -905,7 +917,9 @@ void MainScreen::DrawBackground(UIContext &dc) {
 		DrawBackgroundTexture(dc, ginfo->pic1.texture, Lin::Vec3(0.0f, 0.0f, 0.0f), alpha);
 	}
 	// Keep selected-game artwork vivid; use only a light tint for readable text.
-	dc.FillRect(UI::Drawable(0x2408172A), dc.GetBounds());
+	const Bounds screenBounds = dc.GetBounds();
+	dc.FillRect(UI::Drawable(0x55081124), Bounds(screenBounds.x, screenBounds.y, screenBounds.w * 0.46f, screenBounds.h));
+	dc.FillRect(UI::Drawable(0x50040A18), Bounds(screenBounds.x, screenBounds.y + screenBounds.h * 0.62f, screenBounds.w, screenBounds.h * 0.38f));
 }
 
 void MainScreen::DrawBackgroundFor(UIContext &dc, const Path &gamePath, float alpha) {
@@ -1002,6 +1016,10 @@ void MainScreen::OnGameHighlight(UI::EventParams &e) {
 		std::shared_ptr<GameInfo> selectedInfo = g_gameInfoCache->GetInfo(nullptr, path, GameInfoFlags::PARAM_SFO);
 		selectedGameTitle_->SetText(selectedInfo && !selectedInfo->GetTitle().empty() ? selectedInfo->GetTitle() : path.GetFilename());
 	}
+	if (selectedGameDescription_) {
+		selectedGameDescription_->SetText("");
+		selectedGameDescription_->SetVisibility(UI::V_GONE);
+	}
 
 	_dbg_assert_(!path.empty());
 
@@ -1038,6 +1056,10 @@ void MainScreen::OnGameSelectedForDashboard(UI::EventParams &e) {
 	std::shared_ptr<GameInfo> selectedInfo = g_gameInfoCache->GetInfo(nullptr, path, GameInfoFlags::PARAM_SFO);
 	if (selectedGameTitle_) {
 		selectedGameTitle_->SetText(selectedInfo && !selectedInfo->GetTitle().empty() ? selectedInfo->GetTitle() : path.GetFilename());
+	}
+	if (selectedGameDescription_) {
+		selectedGameDescription_->SetText("");
+		selectedGameDescription_->SetVisibility(UI::V_GONE);
 	}
 }
 

@@ -104,9 +104,9 @@ static ImageID ChooseGameIcon(const std::shared_ptr<GameInfo> &ginfo) {
 void GameButton::GetContentDimensions(const UIContext &dc, float &w, float &h) const {
 	switch (viewMode_) {
 	case GameBrowserViewMode::GRID:
-		// Wide 16:9-style tiles, like the PS5 home screen app row.
-		w = 190 * g_Config.fGameGridScale;
-		h = 120 * g_Config.fGameGridScale;
+		// Compact portrait-style cover tiles in the mobile landscape carousel.
+		w = 84 * g_Config.fGameGridScale;
+		h = 84 * g_Config.fGameGridScale;
 		break;
 	case GameBrowserViewMode::LIST:
 		w = 500;
@@ -278,6 +278,13 @@ void GameButton::Draw(UIContext &dc) {
 
 
 		if (HasFocus()) {
+			if (focusScale_ > 0.55f) {
+				Bounds outline = iconBounds.Expand(3.0f * focusScale_);
+				dc.Draw()->Flush();
+				dc.RebindTexture();
+				dc.FillRoundRect(Drawable(0xFFFFFFFF), outline, dc.GetTheme().choiceRoundRadius);
+				dc.Draw()->Flush();
+			}
 			dc.Draw()->Flush();
 			dc.RebindTexture();
 			float pulse = sin(time_now_d() * 7.0) * 0.10f + 0.90f;

@@ -332,7 +332,7 @@ ChoiceStrip::ChoiceStrip(Orientation orientation, LayoutParams *layoutParams)
 }
 
 void ChoiceStrip::AddChoice(std::string_view title, ImageID imageId) {
-	StickyChoice *c = dashboardTabs_ ? (StickyChoice *)new DashboardTabChoice(title, imageId, new LinearLayoutParams(136.0f, 68.0f)) : new StickyChoice(title, imageId,
+	StickyChoice *c = dashboardTabs_ ? (StickyChoice *)new DashboardTabChoice(title, imageId, new LinearLayoutParams(112.0f, 68.0f)) : new StickyChoice(title, imageId,
 		orientation_ == ORIENT_HORIZONTAL ?
 		nullptr :
 		new LinearLayoutParams(FILL_PARENT, ITEM_HEIGHT));
