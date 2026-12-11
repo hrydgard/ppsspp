@@ -671,10 +671,10 @@ void MainScreen::CreateViews() {
 	dpad->SetPadding(Margins(8, 6, 8, 6));
 	dpad->SetBG(Drawable(0x38202D44));
 	dpad->SetRoundCorners(RoundCorners::All);
-	Choice *leftButton = dpad->Add(new Choice("‹", new LayoutParams(52.0f, 48.0f)));
+	Choice *leftButton = dpad->Add(new Choice("‹", new LayoutParams(56.0f, 52.0f)));
 	leftButton->SetRoundCorners(RoundCorners::All);
 	leftButton->OnClick.Add([moveDashboardFocus](EventParams &) { moveDashboardFocus(-1); });
-	Choice *rightButton = dpad->Add(new Choice("›", new LayoutParams(52.0f, 48.0f)));
+	Choice *rightButton = dpad->Add(new Choice("›", new LayoutParams(56.0f, 52.0f)));
 	rightButton->SetRoundCorners(RoundCorners::All);
 	rightButton->OnClick.Add([moveDashboardFocus](EventParams &) { moveDashboardFocus(1); });
 	dashboard->Add(dpad);
