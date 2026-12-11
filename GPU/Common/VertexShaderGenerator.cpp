@@ -225,15 +225,12 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			WRITE(p, "layout (location = %d) in vec4 cpulit1;\n", (int)PspAttributeLocation::CPU_LIT1);
 		}
 
-		// Centroid keeps them inside the primitive on pixels it only partly covers with MSAA, so that
-		// textures aren't sampled from outside the UV range. Without MSAA, it's the same as center.
-		const char *colorQualifier = *shading ? shading : "centroid ";
-		WRITE(p, "layout (location = 1) %sout %s vec4 v_color0;\n", colorQualifier, colorPrecision);
+		WRITE(p, "layout (location = 1) %sout %s vec4 v_color0;\n", shading, colorPrecision);
 		if (lmode) {
-			WRITE(p, "layout (location = 2) %sout %s vec3 v_color1;\n", colorQualifier, colorPrecision);
+			WRITE(p, "layout (location = 2) %sout %s vec3 v_color1;\n", shading, colorPrecision);
 		}
 
-		WRITE(p, "layout (location = 0) centroid out highp vec3 v_texcoord;\n");
+		WRITE(p, "layout (location = 0) out highp vec3 v_texcoord;\n");
 
 		WRITE(p, "layout (location = 3) out highp %s v_fogdepth;\n", fogType);
 
