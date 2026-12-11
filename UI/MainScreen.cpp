@@ -916,8 +916,7 @@ void MainScreen::DrawBackground(UIContext &dc) {
 
 		DrawBackgroundTexture(dc, ginfo->pic1.texture, Lin::Vec3(0.0f, 0.0f, 0.0f), alpha);
 	}
-	// Keep selected-game artwork vivid; use only a light tint for readable text.
-	const Bounds screenBounds = dc.GetBounds();
+	// Keep selected-game artwork vivid; reuse screenBounds from the start of this function.
 	dc.FillRect(UI::Drawable(0x55081124), Bounds(screenBounds.x, screenBounds.y, screenBounds.w * 0.46f, screenBounds.h));
 	dc.FillRect(UI::Drawable(0x50040A18), Bounds(screenBounds.x, screenBounds.y + screenBounds.h * 0.62f, screenBounds.w, screenBounds.h * 0.38f));
 }
