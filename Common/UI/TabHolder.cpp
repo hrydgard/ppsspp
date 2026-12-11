@@ -81,9 +81,12 @@ void TabHolder::MoveDashboardTabsTo(LinearLayout *target) {
 	if (!(flags_ & TabHolderFlags::Dashboard) || !target || !tabScroll_) {
 		return;
 	}
-	RemoveSubview(tabScroll_);
-	tabScroll_->ReplaceLayoutParams(new LinearLayoutParams(WRAP_CONTENT, 68.0f));
-	target->Add(tabScroll_);
+	View *tabs = DetachSubview(tabScroll_);
+	if (!tabs) {
+		return;
+	}
+	tabs->ReplaceLayoutParams(new LinearLayoutParams(WRAP_CONTENT, 68.0f));
+	target->Add(tabs);
 }
 
 void TabHolder::AddBack(UIScreen *parent) {
