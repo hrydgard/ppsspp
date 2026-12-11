@@ -55,6 +55,26 @@ idevicepair -u <udid> validate                   # trust the computer on the dev
    developer disk image, which current Xcode no longer ships. The first launch of a development build may
    need the certificate trusted in Settings > General > VPN & Device Management.
 
+### Debugging on iOS 15 (not tried yet)
+
+The above gets logs and crash reports, not a debugger. If we need lldb on an iOS 15 device,
+[ios-deploy](https://github.com/ios-control/ios-deploy) (`brew install ios-deploy`) is the likely route.
+It's made for devices before iOS 17, and installs, launches and attaches lldb through the device's
+`debugserver`:
+
+```sh
+ios-deploy -i <udid> --debug --bundle build-ios-device/Debug-iphoneos/PPSSPP.app   # install, launch, lldb
+ios-deploy -i <udid> --noinstall --debug --bundle ...      # debug what's already installed
+ios-deploy -i <udid> --justlaunch --bundle ... --args "--graphics=metal"
+```
+
+The catch: `debugserver` comes from the developer disk image for that iOS version, which ios-deploy mounts,
+and current Xcode ships none (Xcode 27 has no `Platforms/iPhoneOS.platform/DeviceSupport` folder at all).
+The iOS 15 image (`DeveloperDiskImage.dmg` and its `.signature`) is in older Xcodes (13.x), under
+`Contents/Developer/Platforms/iPhoneOS.platform/DeviceSupport/15.x/`. Copying that folder into the
+current Xcode's (or pointing `DEVELOPER_DIR` at an Xcode that has one) should let ios-deploy find it. Its
+lookup has broken with new Xcodes before (an open issue about iOS 26, #608), so expect some fiddling.
+
 ## When the app crashes at startup
 
 The App Store build doesn't log to stdout outside Debug builds, and the log file isn't open yet early in
