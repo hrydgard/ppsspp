@@ -873,7 +873,9 @@ void UpdateVRViewMatrices() {
 		// Stereoscopy: each eye half the IPD from the center, on opposite sides.
 		bool vrStereo = !PSP_CoreParameter().compat.vrCompat().ForceMono && g_Config.bEnableStereo;
 		if (vrStereo && IsVREnabled()) {
-			bool mirrored = vrMirroring[VR_MIRRORING_AXIS_Z] ^ (matrix == VR_VIEW_MATRIX_RIGHT_EYE);
+			// The eyes are apart along X, so the side follows the X mirroring, not Z's (which some games
+			// flip alone, with a camera looking down +Z).
+			bool mirrored = vrMirroring[VR_MIRRORING_AXIS_X] ^ (matrix == VR_VIEW_MATRIX_RIGHT_EYE);
 			float dx = fabs(vrView[1].pose.position.x - vrView[0].pose.position.x);
 			float dy = fabs(vrView[1].pose.position.y - vrView[0].pose.position.y);
 			float dz = fabs(vrView[1].pose.position.z - vrView[0].pose.position.z);
