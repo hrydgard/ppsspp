@@ -246,9 +246,12 @@ void GameButton::Draw(UIContext &dc) {
 
 			float tw = texture->Width();
 			float th = texture->Height();
-			// Fit the PSP artwork inside a wide tile without distorting its aspect ratio.
-			float nw = std::min(iconBounds.h * tw / th, (float)iconBounds.w);
-			float nh = nw * th / tw;
+			// Compact game artwork: 56px normally, expanding to 76px when selected.
+			// Preserve the source artwork aspect ratio and center it in the tile.
+			const float targetIconSize = 56.0f + 20.0f * focusScale_;
+			const float iconScale = std::min(targetIconSize / tw, targetIconSize / th);
+			const float nw = tw * iconScale;
+			const float nh = th * iconScale;
 			iconBounds.x += (iconBounds.w - nw) / 2.0f;
 			iconBounds.y += (iconBounds.h - nh) / 2.0f;
 			iconBounds.w = nw;
@@ -268,14 +271,7 @@ void GameButton::Draw(UIContext &dc) {
 		lastFocusAnimTime_ = animationNow;
 		const float focusTarget = HasFocus() ? 1.0f : 0.0f;
 		focusScale_ += (focusTarget - focusScale_) * std::min(1.0f, animationDelta * 13.0f);
-		if (viewMode_ == GameBrowserViewMode::GRID && focusScale_ > 0.001f) {
-			const float growX = iconBounds.w * 0.25f * focusScale_;
-			const float growY = iconBounds.h * 0.25f * focusScale_;
-			iconBounds.x -= growX;
-			iconBounds.y -= growY;
-			iconBounds.w += growX * 2.0f;
-			iconBounds.h += growY * 2.0f;
-		}
+
 
 		if (HasFocus()) {
 			dc.Draw()->Flush();
