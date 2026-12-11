@@ -646,6 +646,9 @@ void MainScreen::CreateViews() {
 	dashboardClock_->SetTextColor(0xFFE0E7F0);
 
 	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
+	// Subtle blue ambient motion inspired by the standard PS5 home background.
+	dashboard->Add(new DashboardAmbientView(new AnchorLayoutParams(FILL_PARENT, FILL_PARENT, NONE, NONE, NONE, 0, Centering::Horizontal)));
+	dashboard->Add(new DashboardWaveView(new AnchorLayoutParams(FILL_PARENT, 92.0f, NONE, NONE, NONE, 110, Centering::Horizontal)));
 	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
 		new AnchorLayoutParams(FILL_PARENT, FILL_PARENT, 0, 0, 0, 0));
 	rootLayout->SetSpacing(0.0f);
@@ -678,6 +681,35 @@ void MainScreen::CreateViews() {
 	dashboardPageDots_->SetSpacing(7.0f);
 	dashboardPageDots_->SetContentGravity(Gravity::G_HCENTER);
 	dashboardPageDots_->SetVisibility(V_GONE);
+
+	// Touch D-pad for moving through the game carousel. It stays on the dashboard
+	// and does not appear while a game is running.
+	LinearLayout *dpad = dashboard->Add(new LinearLayout(ORIENT_VERTICAL,
+		new AnchorLayoutParams(156.0f, 142.0f, NONE, NONE, NONE, 18, Centering::Right)));
+	dpad->SetSpacing(3.0f);
+	auto addDpadButton = [dpad](LinearLayout *row, std::string_view glyph, std::function<void()> action) {
+		Choice *button = row->Add(new Choice(glyph, new LinearLayoutParams(46.0f, 42.0f)));
+		button->SetRoundCorners(RoundCorners::All);
+		button->OnClick.Add([action](EventParams &) { action(); });
+	};
+	LinearLayout *dpadUp = dpad->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, 42.0f)));
+	dpadUp->Add(new Spacer(new LinearLayoutParams(1.0f)));
+	addDpadButton(dpadUp, "↑", [this]() {
+		if (tabHolder_) tabHolder_->SetCurrentTab(std::max(0, tabHolder_->GetCurrentTab() - 1));
+	});
+	dpadUp->Add(new Spacer(new LinearLayoutParams(1.0f)));
+	LinearLayout *dpadMiddle = dpad->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, 42.0f)));
+	addDpadButton(dpadMiddle, "←", [this]() {
+		const size_t index = recentTabShown_ ? 1 : 0;
+		if (index < gameBrowsers_.size()) gameBrowsers_[index]->FocusRelativeGame(-1);
+	});
+	addDpadButton(dpadMiddle, "↓", [this]() {
+		if (tabHolder_) tabHolder_->SetCurrentTab(std::min(2, tabHolder_->GetCurrentTab() + 1));
+	});
+	addDpadButton(dpadMiddle, "→", [this]() {
+		const size_t index = recentTabShown_ ? 1 : 0;
+		if (index < gameBrowsers_.size()) gameBrowsers_[index]->FocusRelativeGame(1);
+	});
 
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);
@@ -867,8 +899,11 @@ void MainScreen::OnLoadFile(UI::EventParams &e) {
 }
 
 void MainScreen::DrawBackground(UIContext &dc) {
-	// Keep a consistent midnight base even before a game has been highlighted.
-	dc.FillRect(UI::Drawable(0xFF070B14), dc.GetBounds());
+	// PS5-inspired default theme: deep blue gradient base instead of flat black.
+	dc.FillRect(UI::Drawable(0xFF102B52), dc.GetBounds());
+	const Bounds screenBounds = dc.GetBounds();
+	dc.FillRoundRect(UI::Drawable(0x303F79C5), Bounds(screenBounds.x - screenBounds.w * 0.12f, screenBounds.y + screenBounds.h * 0.48f, screenBounds.w * 1.25f, screenBounds.h * 0.34f), screenBounds.h * 0.20f);
+	dc.FillRoundRect(UI::Drawable(0x203B68A8), Bounds(screenBounds.x + screenBounds.w * 0.18f, screenBounds.y + screenBounds.h * 0.12f, screenBounds.w * 0.95f, screenBounds.h * 0.42f), screenBounds.h * 0.22f);
 	if (highlightedBackgrounds_.empty()) {
 		return;
 	}
@@ -899,8 +934,8 @@ void MainScreen::DrawBackground(UIContext &dc) {
 
 		DrawBackgroundTexture(dc, ginfo->pic1.texture, Lin::Vec3(0.0f, 0.0f, 0.0f), alpha);
 	}
-	// Darken the selected artwork for readable cover labels and navigation.
-	dc.FillRect(UI::Drawable(0x68000000), dc.GetBounds());
+	// Keep selected-game artwork vivid; use only a light tint for readable text.
+	dc.FillRect(UI::Drawable(0x2408172A), dc.GetBounds());
 }
 
 void MainScreen::DrawBackgroundFor(UIContext &dc, const Path &gamePath, float alpha) {
