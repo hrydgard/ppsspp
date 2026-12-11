@@ -136,6 +136,9 @@ struct VirtualFramebuffer {
 	// it holds until the next render to the buffer.
 	bool readbackShadowValid;
 
+	// Recreated soon after being decimated, so it's kept for FBO_PERIODIC_AGE frames rather than FBO_OLD_AGE.
+	bool periodic;
+
 	// TODO: Fold into usageFlags?
 	bool dirtyAfterDisplay;
 	bool reallyDirtyAfterDisplay;  // takes frame skipping into account
@@ -705,6 +708,16 @@ protected:
 
 	VirtualFramebuffer *currentRenderVfb_ = nullptr;
 
+	// Framebuffers decimated in the last FBO_PERIODIC_AGE frames. One created again in their place is drawn
+	// periodically, and kept for longer (Silent Hill: Shattered Memories draws a 1024x64 one every eight frames).
+	struct DecimatedFramebuffer {
+		u32 fb_address;
+		u16 fb_stride;
+		GEBufferFormat fb_format;
+		int frame;
+	};
+	std::vector<DecimatedFramebuffer> recentlyDecimated_;
+
 	Draw::Framebuffer *currentFramebufferCopy_ = nullptr;
 	// What's been drawn over the render target since currentFramebufferCopy_ was taken, in its pixels.
 	DrawnBounds drawnSinceSelfTextureCopy_{};
@@ -760,6 +773,7 @@ protected:
 	// Aggressively delete unused FBOs to save gpu memory.
 	enum {
 		FBO_OLD_AGE = 5,
+		FBO_PERIODIC_AGE = 60,
 		FBO_OLD_USAGE_FLAG = 15,
 	};
 
