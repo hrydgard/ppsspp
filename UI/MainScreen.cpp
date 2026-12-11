@@ -619,33 +619,16 @@ void MainScreen::CreateViews() {
 	settingsTab->Add(new Spacer(new LinearLayoutParams(1.0f)));
 	tabHolder_->AddTab(mm->T("Game Settings", "Settings"), ImageID("I_GEAR"), settingsTab);
 
-	// Reference-inspired console shell: compact brand row, labeled navigation,
-	// large centered game area, and touch controls kept away from the covers.
+	// PS5-inspired header: navigation stays on the left, system status on the right.
+	// PPSSPP has no media-app library or console user profiles, so don't draw fake controls.
 	LinearLayout *brandBar = root_->Add(new LinearLayout(ORIENT_HORIZONTAL,
-		new LinearLayoutParams(FILL_PARENT, 76.0f, Margins(18, 6, 18, 0))));
+		new LinearLayoutParams(FILL_PARENT, 72.0f, Margins(28, 8, 28, 0))));
 	brandBar->SetSpacing(12.0f);
-	LinearLayout *brandIdentity = brandBar->Add(new LinearLayout(ORIENT_VERTICAL,
-		new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT)));
-	brandIdentity->SetSpacing(0.0f);
-	brandIdentity->Add(new LogoView(false, new LinearLayoutParams(112.0f, 44.0f)));
-	TextView *uiCredit = brandIdentity->Add(new TextView("Re-designed (unofficial) by Aronna Chowdhury", ALIGN_LEFT, true));
-	uiCredit->SetTextColor(0xFFE0E7F0);
-	TextView *uiCreditLink = brandIdentity->Add(new TextView("github.com/aronnachy-cyber", ALIGN_LEFT, true));
-	uiCreditLink->SetTextColor(0xFF9EADBF);
+	tabHolder_->MoveDashboardTabsTo(brandBar);
 	brandBar->Add(new Spacer(new LinearLayoutParams(1.0f)));
-	LinearLayout *headerActions = brandBar->Add(new LinearLayout(ORIENT_HORIZONTAL,
-		new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT)));
-	headerActions->SetSpacing(14.0f);
-	dashboardClock_ = headerActions->Add(new TextView("PPSSPP  •  --:--", ALIGN_RIGHT, true,
+	dashboardClock_ = brandBar->Add(new TextView("--:--", ALIGN_RIGHT, true,
 		new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT)));
 	dashboardClock_->SetTextColor(0xFFE0E7F0);
-	Choice *browseImport = headerActions->Add(new Choice(ImageID("I_FOLDER_OPEN"), new LinearLayoutParams(48.0f, 48.0f)));
-	browseImport->SetRoundCorners(RoundCorners::All);
-	browseImport->OnClick.Handle(this, &MainScreen::OnLoadFile);
-	Choice *profileBubble = headerActions->Add(new Choice("AC", new LinearLayoutParams(48.0f, 48.0f)));
-	profileBubble->SetRoundCorners(RoundCorners::All);
-	profileBubble->OnClick.Handle(this, &MainScreen::OnCredits);
-	tabHolder_->MoveDashboardTabsTo(headerActions);
 
 	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
 	dashboard->Add(new DashboardAmbientView(new AnchorLayoutParams(FILL_PARENT, FILL_PARENT, 0, 0, 0, 0)));
@@ -656,38 +639,24 @@ void MainScreen::CreateViews() {
 	rootLayout->Add(leftColumn);
 	dashboard->Add(rootLayout);
 
-	// Main-screen-only touchscreen arrows. The carousel itself also accepts swipes.
-	auto moveDashboardFocus = [this](int direction) {
-		for (GameBrowser *browser : gameBrowsers_) {
-			if (browser && browser->GetVisibility() == V_VISIBLE && browser->FocusRelativeGame(direction)) {
-				PlayUISound(UISound::SELECT);
-				return;
-			}
-		}
-	};
-	LinearLayout *dpad = new LinearLayout(ORIENT_HORIZONTAL,
-		new AnchorLayoutParams(NONE, NONE, 18, 18));
-	dpad->SetSpacing(10.0f);
-	dpad->SetPadding(Margins(8, 6, 8, 6));
-	dpad->SetBG(Drawable(0x38202D44));
-	dpad->SetRoundCorners(RoundCorners::All);
-	Choice *leftButton = dpad->Add(new Choice("‹", new LayoutParams(52.0f, 48.0f)));
-	leftButton->SetRoundCorners(RoundCorners::All);
-	leftButton->OnClick.Add([moveDashboardFocus](EventParams &) { moveDashboardFocus(-1); });
-	Choice *rightButton = dpad->Add(new Choice("›", new LayoutParams(52.0f, 48.0f)));
-	rightButton->SetRoundCorners(RoundCorners::All);
-	rightButton->OnClick.Add([moveDashboardFocus](EventParams &) { moveDashboardFocus(1); });
-	dashboard->Add(dpad);
-
-	// The selected title sits below the cover rail, with a small platform capsule.
+	// Game hub details sit beneath the cover rail. Selecting a tile never launches it;
+	// the dedicated Play action is the only launch control on this screen.
 	LinearLayout *selectedGameInfo = dashboard->Add(new LinearLayout(ORIENT_VERTICAL,
 		new AnchorLayoutParams(FILL_PARENT, WRAP_CONTENT, NONE, NONE, NONE, 18, Centering::Horizontal)));
-	selectedGameInfo->SetSpacing(5.0f);
+	selectedGameInfo->SetSpacing(8.0f);
 	selectedGameInfo->SetPadding(Margins(0));
 	selectedGameTitle_ = selectedGameInfo->Add(new TextView("SELECT A GAME", ALIGN_HCENTER, false));
 	selectedGameTitle_->SetTextColor(0xFFFFFFFF);
 	TextView *platformTag = selectedGameInfo->Add(new TextView("PSP  •  GAME", ALIGN_HCENTER, false));
 	platformTag->SetTextColor(0xFFB7C0CD);
+	Choice *playGame = selectedGameInfo->Add(new Choice("Play", ImageID("I_PLAY"),
+		new LinearLayoutParams(180.0f, 52.0f, Margins(0, 8, 0, 0))));
+	playGame->SetRoundCorners(RoundCorners::All);
+	playGame->OnClick.Add([this](EventParams &) {
+		if (!selectedDashboardGamePath_.empty() && g_GameManager.GetState() != GameManagerState::INSTALLING) {
+			LaunchFile(screenManager(), nullptr, selectedDashboardGamePath_);
+		}
+	});
 
 	// Dynamic page position for the currently focused game.
 	dashboardPageDots_ = dashboard->Add(new LinearLayout(ORIENT_HORIZONTAL,
@@ -850,7 +819,7 @@ void MainScreen::update() {
 #endif
 		char timeText[32]{};
 		std::strftime(timeText, sizeof(timeText), "%I:%M %p", &localClock);
-		dashboardClock_->SetText(std::string("PPSSPP  •  ") + timeText);
+		dashboardClock_->SetText(timeText);
 	}
 
 	if (packGeneration_ != GamePacker::Generation()) {
@@ -1043,15 +1012,8 @@ void MainScreen::OnGameSelectedForDashboard(UI::EventParams &e) {
 		return;
 	}
 
-	// Mobile-friendly confirm: first tap focuses the cover; tapping that same
-	// cover again launches it. Track taps separately from keyboard/focus changes.
-	if (path == lastTappedDashboardGamePath_) {
-		lastTappedDashboardGamePath_.clear();
-		OnGameSelected(e);
-		return;
-	}
-	lastTappedDashboardGamePath_ = path;
-
+	// A tile tap only changes the selected game. Launching is handled by the
+	// separate Play button in the game hub below the carousel.
 	highlightedGamePath_ = path;
 	selectedDashboardGamePath_ = path;
 	InstantHighlight(path);
