@@ -163,7 +163,7 @@ fi
 pushd ${BUILD_DIR}
 
 cmake $CMAKE_ARGS ..
-if type -P ninja >/dev/null 2>&1; then
+if [[ "$MSYSTEM" == "CLANG64" ]]; then
 	ninja
 else
 	make -j$CORES_COUNT $MAKE_OPT
