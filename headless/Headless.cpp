@@ -57,6 +57,7 @@
 #include "SDLHeadlessHost.h"
 #endif
 #include "headless/VulkanHeadlessContext.h"
+#include "headless/AndroidGLHeadlessHost.h"
 
 static HeadlessHost *g_headlessHost;
 // Backported for benchmarking: --state and --timeout-emulated as in later versions.
@@ -169,6 +170,8 @@ static HeadlessHost *getHost(GPUCore gpuCore) {
 #if PPSSPP_PLATFORM(ANDROID)
 	case GPUCORE_VULKAN:
 		return new VulkanHeadlessHost();
+	case GPUCORE_GLES:
+		return new AndroidGLHeadlessHost();
 #endif
 #ifdef HEADLESSHOST_CLASS
 	default:
@@ -241,6 +244,8 @@ bool RunAutoTest(HeadlessHost *headlessHost, CoreParameter &coreParameter, const
 	coreState = coreParameter.startBreak ? CORE_STEPPING_CPU : CORE_RUNNING_CPU;
 	double emulatedElapsed = 0.0;
 	int startFlips = gpuStats.numFlips;
+	// Wall time from when the state (if any) has loaded, so loading it isn't measured.
+	double benchStart = -1.0;
 	double lastEmulatedTime = CoreTiming::GetGlobalTimeUs() / 1000000.0;
 	while (coreState == CORE_RUNNING_CPU || coreState == CORE_STEPPING_CPU)
 	{
@@ -248,6 +253,9 @@ bool RunAutoTest(HeadlessHost *headlessHost, CoreParameter &coreParameter, const
 		const double emulatedNow = CoreTiming::GetGlobalTimeUs() / 1000000.0;
 		const double emulatedStep = emulatedNow - lastEmulatedTime;
 		lastEmulatedTime = emulatedNow;
+		if (!g_stateLoadPending && benchStart < 0.0) {
+			benchStart = time_now_d();
+		}
 		if (g_stateLoadPending) {
 			startFlips = gpuStats.numFlips;
 		} else if (emulatedStep > 0.0 && emulatedStep < 1.0) {
@@ -255,6 +263,7 @@ bool RunAutoTest(HeadlessHost *headlessHost, CoreParameter &coreParameter, const
 		}
 		if (emulatedElapsed > opt.timeoutEmulated) {
 			fprintf(stderr, "Flips: %d\n", gpuStats.numFlips - startFlips);
+			fprintf(stderr, "Bench: %d flips in %.1f emulated seconds, wall %.3fs since the state loaded\n", gpuStats.numFlips - startFlips, emulatedElapsed, time_now_d() - benchStart);
 			fprintf(stderr, "TIMEOUT (emulated)\n");
 			Core_Stop();
 			break;
@@ -413,6 +422,7 @@ int main(int argc, const char* argv[])
 	const char *stateToLoad = 0;
 	GPUCore gpuCore = GPUCORE_SOFTWARE;
 	CPUCore cpuCore = CPUCore::JIT;
+	int resolutionScale = 1;
 	int debuggerPort = -1;
 	bool oldAtrac = false;
 	bool outputDebugStringLog = false;
@@ -487,6 +497,8 @@ int main(int argc, const char* argv[])
 			testOptions.timeout = strtod(argv[i] + strlen("--timeout-wall="), nullptr);
 		else if (!strncmp(argv[i], "--timeout-emulated=", strlen("--timeout-emulated=")))
 			testOptions.timeoutEmulated = strtod(argv[i] + strlen("--timeout-emulated="), nullptr);
+		else if (!strncmp(argv[i], "--resolution-scale=", strlen("--resolution-scale=")))
+			resolutionScale = std::max(1, atoi(argv[i] + strlen("--resolution-scale=")));
 		else if (!strncmp(argv[i], "--max-mse=", strlen("--max-mse=")) && strlen(argv[i]) > strlen("--max-mse="))
 			testOptions.maxScreenshotError = strtod(argv[i] + strlen("--max-mse="), nullptr);
 		else if (!strncmp(argv[i], "--debugger=", strlen("--debugger=")) && strlen(argv[i]) > strlen("--debugger="))
@@ -554,11 +566,11 @@ int main(int argc, const char* argv[])
 	coreParameter.mountRoot = mountRoot ? Path(mountRoot) : Path();
 	coreParameter.startBreak = false;
 	coreParameter.headLess = true;
-	coreParameter.renderScaleFactor = 1;
-	coreParameter.renderWidth = 480;
-	coreParameter.renderHeight = 272;
-	coreParameter.pixelWidth = 480;
-	coreParameter.pixelHeight = 272;
+	coreParameter.renderScaleFactor = resolutionScale;
+	coreParameter.renderWidth = 480 * resolutionScale;
+	coreParameter.renderHeight = 272 * resolutionScale;
+	coreParameter.pixelWidth = 480 * resolutionScale;
+	coreParameter.pixelHeight = 272 * resolutionScale;
 	coreParameter.fastForward = true;
 
 	g_Config.RestoreDefaults(RestoreSettingsBits::SETTINGS | RestoreSettingsBits::CONTROLS, true);
@@ -589,7 +601,7 @@ int main(int argc, const char* argv[])
 	g_Config.iDateFormat = PSP_SYSTEMPARAM_DATE_FORMAT_DDMMYYYY;
 	g_Config.iButtonPreference = PSP_SYSTEMPARAM_BUTTON_CROSS;
 	g_Config.iLockParentalLevel = 9;
-	g_Config.iInternalResolution = 1;
+	g_Config.iInternalResolution = resolutionScale;
 	g_Config.bEnableLogging = (fullLog || outputDebugStringLog);
 	g_Config.bSoftwareSkinning = true;
 	g_Config.bVertexDecoderJit = true;
@@ -723,6 +735,13 @@ int main(int argc, const char* argv[])
 		ShutdownWebServer();
 	}
 
+	// Backported GL contexts don't get their render thread to stop, so with OpenGL, leave once the
+	// emulator has shut down (it saves the shader cache) instead of tearing down the context.
+	if (gpuCore == GPUCORE_GLES) {
+		fflush(stdout);
+		fflush(stderr);
+		std::_Exit(0);
+	}
 	headlessHost->ShutdownGraphics();
 	delete headlessHost;
 	headlessHost = nullptr;

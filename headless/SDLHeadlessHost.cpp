@@ -41,6 +41,12 @@
 #include "Core/System.h"
 #include "GPU/GPUState.h"
 
+#if PPSSPP_PLATFORM(MAC)
+#include "Common/StringUtils.h"
+// After glew, which has its own definitions of what this would include.
+#include <OpenGL/OpenGL.h>
+#endif
+
 const bool WINDOW_VISIBLE = false;
 const int WINDOW_WIDTH = 480;
 const int WINDOW_HEIGHT = 272;
@@ -164,6 +170,127 @@ bool GLDummyGraphicsContext::InitFromRenderThread(std::string *errorMessage) {
 	return success;
 }
 
+#if PPSSPP_PLATFORM(MAC)
+
+// Bound by the GL backend wherever it would bind the default framebuffer.
+extern GLuint g_defaultFBO;
+
+// Backported from later versions for benchmarking: SDL can't make its window off the main thread
+// on macOS, so OpenGL gets a CGL context without a drawable instead, rendering into a framebuffer
+// object of its own that stands in for the backbuffer. Core profile, like the SDL app on macOS.
+class CGLHeadlessGraphicsContext : public GraphicsContext {
+public:
+	~CGLHeadlessGraphicsContext() { delete draw_; }
+
+	bool InitFromRenderThread(std::string *errorMessage) override;
+	void ShutdownFromRenderThread() override;
+
+	Draw::DrawContext *GetDrawContext() override {
+		return draw_;
+	}
+
+	void ThreadStart() override {
+		renderManager_->ThreadStart(draw_);
+	}
+
+	bool ThreadFrame(bool waitIfEmpty) override {
+		return renderManager_->ThreadFrame(waitIfEmpty);
+	}
+
+	void ThreadEnd() override {
+		renderManager_->ThreadEnd();
+	}
+
+	void Shutdown() override {}
+	void Resize() override {}
+
+private:
+	Draw::DrawContext *draw_ = nullptr;
+	GLRenderManager *renderManager_ = nullptr;
+	CGLContextObj context_ = nullptr;
+	GLuint fbo_ = 0;
+	GLuint colorBuffer_ = 0;
+	GLuint depthStencilBuffer_ = 0;
+};
+
+bool CGLHeadlessGraphicsContext::InitFromRenderThread(std::string *errorMessage) {
+	const CGLPixelFormatAttribute attributes[] = {
+		kCGLPFAAccelerated,
+		kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)kCGLOGLPVersion_GL4_Core,
+		kCGLPFAColorSize, (CGLPixelFormatAttribute)24,
+		kCGLPFAAlphaSize, (CGLPixelFormatAttribute)8,
+		(CGLPixelFormatAttribute)0,
+	};
+	CGLPixelFormatObj pixelFormat = nullptr;
+	GLint formatCount = 0;
+	if (CGLChoosePixelFormat(attributes, &pixelFormat, &formatCount) != kCGLNoError || !pixelFormat) {
+		*errorMessage = "CGLChoosePixelFormat failed";
+		return false;
+	}
+	CGLError err = CGLCreateContext(pixelFormat, nullptr, &context_);
+	CGLDestroyPixelFormat(pixelFormat);
+	if (err != kCGLNoError) {
+		*errorMessage = StringFromFormat("CGLCreateContext failed: %s", CGLErrorString(err));
+		return false;
+	}
+	CGLSetCurrentContext(context_);
+
+	// Core profile drivers leave some extensions out of the list, so glew has to look for them anyway.
+	SetGLCoreContext(true);
+	glewExperimental = true;
+	if (glewInit() != GLEW_OK) {
+		*errorMessage = "Failed to initialize glew";
+		return false;
+	}
+	// glew causes an invalid enum error with core profiles, ignore it.
+	glGetError();
+
+	glGenRenderbuffers(1, &colorBuffer_);
+	glBindRenderbuffer(GL_RENDERBUFFER, colorBuffer_);
+	glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, WINDOW_WIDTH, WINDOW_HEIGHT);
+	glGenRenderbuffers(1, &depthStencilBuffer_);
+	glBindRenderbuffer(GL_RENDERBUFFER, depthStencilBuffer_);
+	glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, WINDOW_WIDTH, WINDOW_HEIGHT);
+	glGenFramebuffers(1, &fbo_);
+	glBindFramebuffer(GL_FRAMEBUFFER, fbo_);
+	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, colorBuffer_);
+	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depthStencilBuffer_);
+	if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+		*errorMessage = "The offscreen framebuffer is incomplete";
+		return false;
+	}
+	g_defaultFBO = fbo_;
+
+	CheckGLExtensions();
+	SetGPUBackend(GPUBackend::OPENGL);
+	draw_ = Draw::T3DCreateGLContext(false);
+	renderManager_ = (GLRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+	renderManager_->SetInflightFrames(g_Config.iInflightFrames);
+	bool success = draw_->CreatePresets();
+	_assert_(success);
+	// Nothing to swap. Flushing keeps the frames moving like a swap would.
+	renderManager_->SetSwapFunction([]() {
+		glFlush();
+	});
+	return success;
+}
+
+void CGLHeadlessGraphicsContext::ShutdownFromRenderThread() {
+	delete draw_;
+	draw_ = nullptr;
+
+	g_defaultFBO = 0;
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glDeleteFramebuffers(1, &fbo_);
+	glDeleteRenderbuffers(1, &colorBuffer_);
+	glDeleteRenderbuffers(1, &depthStencilBuffer_);
+	CGLSetCurrentContext(nullptr);
+	CGLDestroyContext(context_);
+	context_ = nullptr;
+}
+
+#endif
+
 bool SDLHeadlessHost::InitGraphics(std::string *error_message, GraphicsContext **ctx, GPUCore core) {
 	if (core == GPUCORE_VULKAN) {
 #if PPSSPP_PLATFORM(MAC)
@@ -175,7 +302,11 @@ bool SDLHeadlessHost::InitGraphics(std::string *error_message, GraphicsContext *
 		return *ctx != nullptr;
 	}
 
+#if PPSSPP_PLATFORM(MAC)
+	GraphicsContext *graphicsContext = new CGLHeadlessGraphicsContext();
+#else
 	GraphicsContext *graphicsContext = new GLDummyGraphicsContext();
+#endif
 	*ctx = graphicsContext;
 	gfx_ = graphicsContext;
 

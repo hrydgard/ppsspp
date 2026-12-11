@@ -996,7 +996,8 @@ ifeq ($(HEADLESS),1)
     $(SRC)/headless/Headless.cpp \
     $(SRC)/headless/HeadlessHost.cpp \
     $(SRC)/headless/Compare.cpp \
-    $(SRC)/headless/VulkanHeadlessContext.cpp
+    $(SRC)/headless/VulkanHeadlessContext.cpp \
+    $(SRC)/headless/AndroidGLHeadlessHost.cpp
 
   include $(BUILD_EXECUTABLE)
 endif
