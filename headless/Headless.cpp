@@ -16,6 +16,7 @@
 
 #include <algorithm>
 
+#include "Common/GPU/Vulkan/VulkanRenderManager.h"
 #include "Common/Profiler/Profiler.h"
 #include "Common/System/NativeApp.h"
 #include "Common/System/Request.h"
@@ -192,6 +193,23 @@ struct AutoTestOptions {
 	bool bench : 1;
 };
 
+
+// For benchmarking: with PPSSPP_GPU_PROFILE set, Vulkan frames get GPU timestamps, and every 60th
+// frame's per-pass times are printed.
+static Draw::DebugFlags BenchDebugFlags() {
+	static const bool profile = getenv("PPSSPP_GPU_PROFILE") != nullptr;
+	return profile ? Draw::DebugFlags::PROFILE_TIMESTAMPS : Draw::DebugFlags::NONE;
+}
+
+static void BenchPrintGpuProfile(Draw::DrawContext *draw) {
+	static int frames = 0;
+	if (BenchDebugFlags() == Draw::DebugFlags::NONE || GetGPUBackend() != GPUBackend::VULKAN || ++frames % 60 != 0) {
+		return;
+	}
+	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
+	fprintf(stderr, "GPUPROFILE frame %d\n%s\nGPUPROFILE end\n", frames, renderManager->GetGpuProfileString().c_str());
+}
+
 bool RunAutoTest(HeadlessHost *headlessHost, CoreParameter &coreParameter, const AutoTestOptions &opt) {
 	// Kinda ugly, trying to guesstimate the test name from filename...
 	currentTestName = GetTestName(coreParameter.fileToStart);
@@ -285,7 +303,8 @@ bool RunAutoTest(HeadlessHost *headlessHost, CoreParameter &coreParameter, const
 				}
 				draw->EndFrame();
 				draw->Present(Draw::PresentMode::FIFO);
-				draw->BeginFrame(Draw::DebugFlags::NONE);
+				draw->BeginFrame(BenchDebugFlags());
+				BenchPrintGpuProfile(draw);
 				if (gpu) {
 					gpu->BeginHostFrame(g_Config.GetDisplayLayoutConfig(DeviceOrientation::Landscape));
 				}
