@@ -411,7 +411,11 @@ void TextureCacheMetal::BuildTexture(TexCacheEntry *const entry) {
 
 	td.usage = MTLTextureUsageShaderRead | (computeUpload ? MTLTextureUsageShaderWrite : 0);
 	td.storageMode = MTLStorageModePrivate;
-	td.swizzle = Swizzle16(mtlFmt);
+	// Only the 16-bit formats (Apple3 and up, like swizzles) need one. Apple2 refuses any swizzle.
+	const MTLTextureSwizzleChannels swizzle = Swizzle16(mtlFmt);
+	if (swizzle.red != MTLTextureSwizzleRed || swizzle.green != MTLTextureSwizzleGreen || swizzle.blue != MTLTextureSwizzleBlue || swizzle.alpha != MTLTextureSwizzleAlpha) {
+		td.swizzle = swizzle;
+	}
 	id<MTLTexture> texture = [rm_->Device() newTextureWithDescriptor:td];
 	if (!texture) {
 		ERROR_LOG(Log::G3D, "Failed to create texture (%dx%d)", tw, th);
