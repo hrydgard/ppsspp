@@ -542,9 +542,7 @@ void MainScreen::CreateViews() {
 
 	Button *focusButton = nullptr;
 	if (hasStorageAccess) {
-		// Keep the dashboard focused on the game library; omit the external games-help CTA.
-		g_Config.fGameGridScale = MIN_GAME_GRID_SCALE;
-		CreateBrowserTab(Path(g_Config.currentDirectory), "Games", "", "", BrowseFlags::STANDARD, &g_Config.iGameBrowserView2, &g_Config.fGameListScrollPosition);
+		CreateBrowserTab(Path(g_Config.currentDirectory), "Games", "How to get games", getGamesUri, BrowseFlags::STANDARD, &g_Config.iGameBrowserView2, &g_Config.fGameListScrollPosition);
 
 		if (g_Config.bRemoteTab && !g_Config.sLastRemoteISOServer.empty()) {
 			Path remotePath(FormatRemoteISOUrl(g_Config.sLastRemoteISOServer.c_str(), g_Config.iLastRemoteISOPort, RemoteSubdir().c_str()));
@@ -673,12 +671,13 @@ void MainScreen::CreateViews() {
 	dpad->SetPadding(Margins(8, 6, 8, 6));
 	dpad->SetBG(Drawable(0x38202D44));
 	dpad->SetRoundCorners(RoundCorners::All);
-	Choice *leftButton = dpad->Add(new Choice("‹", new LayoutParams(56.0f, 52.0f)));
+	Choice *leftButton = dpad->Add(new Choice("‹", new LayoutParams(52.0f, 48.0f)));
 	leftButton->SetRoundCorners(RoundCorners::All);
 	leftButton->OnClick.Add([moveDashboardFocus](EventParams &) { moveDashboardFocus(-1); });
-	Choice *rightButton = dpad->Add(new Choice("›", new LayoutParams(56.0f, 52.0f)));
+	Choice *rightButton = dpad->Add(new Choice("›", new LayoutParams(52.0f, 48.0f)));
 	rightButton->SetRoundCorners(RoundCorners::All);
 	rightButton->OnClick.Add([moveDashboardFocus](EventParams &) { moveDashboardFocus(1); });
+	dashboard->Add(dpad);
 
 	// The selected title sits below the cover rail, with a small platform capsule.
 	LinearLayout *selectedGameInfo = dashboard->Add(new LinearLayout(ORIENT_VERTICAL,
@@ -697,8 +696,6 @@ void MainScreen::CreateViews() {
 	dashboardPageDots_->SetContentGravity(Gravity::G_HCENTER);
 	dashboardPageDots_->SetVisibility(V_GONE);
 	dashboard->Add(new DashboardWaveView(new AnchorLayoutParams(FILL_PARENT, 52.0f, NONE, NONE, NONE, 0, Centering::Horizontal)));
-	// Add controls last so transparent dashboard overlays cannot intercept their touches.
-	dashboard->Add(dpad);
 
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);
