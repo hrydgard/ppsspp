@@ -15,6 +15,7 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -563,6 +564,7 @@ public:
 
 	std::vector<std::string> GetFeatureList() const override;
 	std::vector<std::string> GetExtensionList(bool device, bool enabledOnly) const override;
+	std::vector<std::string> GetLayerList(bool activeOnly) const override;
 
 	uint64_t GetNativeObject(NativeObject obj, void *srcObject) override;
 
@@ -1888,6 +1890,44 @@ std::vector<std::string> VKContext::GetExtensionList(bool device, bool enabledOn
 		}
 	}
 	return extensions;
+}
+
+static std::vector<VkLayerProperties> EnumerateLayers(VkPhysicalDevice physicalDevice) {
+	std::vector<VkLayerProperties> props;
+	uint32_t count = 0;
+	VkResult res = physicalDevice ? vkEnumerateDeviceLayerProperties(physicalDevice, &count, nullptr) : vkEnumerateInstanceLayerProperties(&count, nullptr);
+	if (res != VK_SUCCESS || count == 0) {
+		return props;
+	}
+	props.resize(count);
+	res = physicalDevice ? vkEnumerateDeviceLayerProperties(physicalDevice, &count, props.data()) : vkEnumerateInstanceLayerProperties(&count, props.data());
+	if (res < 0) {
+		props.clear();
+		return props;
+	}
+	props.resize(count);
+	return props;
+}
+
+std::vector<std::string> VKContext::GetLayerList(bool activeOnly) const {
+	// vkEnumerateInstanceLayerProperties lists every installed layer, active or not. The loader answers
+	// the deprecated vkEnumerateDeviceLayerProperties with the layers it activated for the instance,
+	// implicit ones included.
+	std::vector<VkLayerProperties> active = EnumerateLayers(vulkan_->GetCurrentPhysicalDevice());
+	std::vector<VkLayerProperties> layers = activeOnly ? active : EnumerateLayers(VK_NULL_HANDLE);
+	std::vector<std::string> names;
+	for (const auto &layer : layers) {
+		if (!activeOnly) {
+			bool isActive = std::any_of(active.begin(), active.end(), [&](const VkLayerProperties &a) {
+				return !strcmp(a.layerName, layer.layerName);
+			});
+			if (isActive) {
+				continue;
+			}
+		}
+		names.push_back(StringFromFormat("%s (%s)", layer.layerName, layer.description));
+	}
+	return names;
 }
 
 uint32_t VKContext::GetDataFormatSupport(DataFormat fmt) const {
