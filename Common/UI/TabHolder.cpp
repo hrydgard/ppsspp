@@ -316,13 +316,11 @@ public:
 	void Draw(UIContext &dc) override {
 		const bool active = IsDown();
 		const uint32_t color = active ? 0xFFFFFFFF : 0x99FFFFFF;
-		if (image_.isValid()) {
-			dc.Draw()->DrawImage(image_, bounds_.centerX(), bounds_.y + 18.0f, 0.78f, color, ALIGN_CENTER);
-		}
-		Bounds labelBounds(bounds_.x + 2.0f, bounds_.y + 37.0f, bounds_.w - 4.0f, 22.0f);
+		// PS5-style text navigation: no app icons or controller button prompts.
+		Bounds labelBounds(bounds_.x + 8.0f, bounds_.y + 16.0f, bounds_.w - 16.0f, 32.0f);
 		dc.DrawTextRect(dc.GetTheme().uiFont, text_, labelBounds, color, ALIGN_CENTER | FLAG_WRAP_TEXT);
 		if (active) {
-			Bounds indicator = Bounds::FromCenterWH(bounds_.centerX(), bounds_.y2() - 3.0f, 18.0f, 3.0f);
+			Bounds indicator = Bounds::FromCenterWH(bounds_.centerX(), bounds_.y2() - 3.0f, 24.0f, 3.0f);
 			dc.FillRoundRect(Drawable(0xFFFFFFFF), indicator, 3.0f);
 		}
 	}
