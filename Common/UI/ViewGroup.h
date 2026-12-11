@@ -71,6 +71,8 @@ public:
 	bool SetFocus(FocusFlags cause) override;
 	bool SubviewFocused(View *view) override;
 	virtual void RemoveSubview(View *view);
+	// Removes a child without deleting it, allowing ownership to transfer to another ViewGroup.
+	View *DetachSubview(View *view);
 
 	void SetDefaultFocusView(View *view) { defaultFocusView_ = view; }
 	View *GetDefaultFocusView() { return defaultFocusView_; }
