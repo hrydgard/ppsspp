@@ -1476,10 +1476,38 @@ static std::string FirstLine(const std::string &text) {
 	return text;
 }
 
+void TextEdit::OpenInputDialog() {
+	System_InputBoxGetString(inputDialogToken_, title_, text_, passwordMasking_, [this](std::string_view value, int) {
+		text_ = value;
+		if (text_.size() > maxLen_) {
+			// Don't cut a UTF-8 character in half.
+			int len = 0;
+			while (len < (int)text_.size()) {
+				int next = len;
+				u8_inc(text_.c_str(), &next);
+				if (next > (int)maxLen_) {
+					break;
+				}
+				len = next;
+			}
+			text_.resize(len);
+		}
+		caret_ = (int)text_.size();
+		scrollPos_ = 0;
+		EventParams e{};
+		e.v = this;
+		OnTextChange.Trigger(e);
+	});
+}
+
 bool TextEdit::Touch(const TouchInput &touch) {
 	if (touch.flags & TouchInputFlags::DOWN) {
 		if (bounds_.Contains(touch.x, touch.y)) {
 			SetFocusedView(this, UI::FocusFlags::CAUSE_FORCED, true);
+			if (inputDialogToken_ >= 0) {
+				OpenInputDialog();
+				return true;
+			}
 			Bounds textBounds = bounds_.Inset(padding_.left, padding_.top, padding_.right, padding_.bottom);
 			if (textBounds.Contains(touch.x, touch.y)) {
 				int relativeX = touch.x - textBounds.x + scrollPos_;
@@ -1537,6 +1565,10 @@ bool TextEdit::BackspaceWord() {
 bool TextEdit::Key(const KeyInput &input) {
 	if (!HasFocus())
 		return false;
+	if (inputDialogToken_ >= 0 && (input.flags & KeyInputFlags::DOWN) && IsAcceptKey(input)) {
+		OpenInputDialog();
+		return true;
+	}
 	bool textChanged = false;
 	// Process hardcoded navigation keys. These aren't chars.
 	if (input.flags & KeyInputFlags::DOWN) {

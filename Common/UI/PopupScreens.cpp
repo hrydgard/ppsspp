@@ -713,6 +713,9 @@ void SliderPopupScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	edit_->SetTextColor(dc.GetTheme().itemStyle.fgColor);
 	edit_->SetTextAlign(FLAG_DYNAMIC_ASCII);
 	edit_->OnTextChange.Handle(this, &SliderPopupScreen::OnTextChange);
+	if (System_GetPropertyBool(SYSPROP_HAS_TEXT_INPUT_DIALOG) && System_GetPropertyBool(SYSPROP_KEYBOARD_IS_SOFT)) {
+		edit_->SetUseInputDialog(GetRequesterToken());
+	}
 	changing_ = true;
 	UpdateTextBox();
 	changing_ = false;
@@ -762,6 +765,9 @@ void SliderFloatPopupScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	edit_->SetTextColor(dc.GetTheme().itemStyle.fgColor);
 	edit_->SetTextAlign(FLAG_DYNAMIC_ASCII);
 	edit_->OnTextChange.Handle(this, &SliderFloatPopupScreen::OnTextChange);
+	if (System_GetPropertyBool(SYSPROP_HAS_TEXT_INPUT_DIALOG) && System_GetPropertyBool(SYSPROP_KEYBOARD_IS_SOFT)) {
+		edit_->SetUseInputDialog(GetRequesterToken());
+	}
 	changing_ = true;
 	UpdateTextBox();
 	changing_ = false;
