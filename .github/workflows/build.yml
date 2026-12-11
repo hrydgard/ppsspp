@@ -195,6 +195,44 @@ jobs:
         echo "Visual Studio: $VS_PATH"
         make -C libretro -f Makefile -j4 platform=${{ matrix.platform }} VsInstallRoot="$(cygpath -u "$VS_PATH")"
 
+  build-msys2-clang64:
+    name: build (MSYS2 CLANG64)
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+    - name: Disable Git line ending conversion
+      shell: pwsh
+      run: git config --global core.autocrlf input
+
+    - uses: actions/checkout@v7
+
+    - name: Setup MSYS2
+      uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+      with:
+        msystem: CLANG64
+        update: true
+        install: >-
+          git
+          make
+        pacboy: >-
+          toolchain:p
+          cmake:p
+          sdl3:p
+          sdl3-ttf:p
+
+    - name: Check out submodules
+      shell: msys2 {0}
+      run: .github/checkout-submodules.sh
+
+    - name: Build headless and unit tests
+      shell: msys2 {0}
+      run: ./b.sh --headless --unittest
+
+    - name: Execute unit tests
+      shell: msys2 {0}
+      run: ./build/PPSSPPUnitTest.exe all
+
   test-windows:
     runs-on: windows-latest
     needs: build-windows
