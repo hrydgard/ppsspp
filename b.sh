@@ -163,5 +163,9 @@ fi
 pushd ${BUILD_DIR}
 
 cmake $CMAKE_ARGS ..
-make -j$CORES_COUNT $MAKE_OPT
+if type -P ninja >/dev/null 2>&1; then
+	ninja
+else
+	make -j$CORES_COUNT $MAKE_OPT
+fi
 popd
