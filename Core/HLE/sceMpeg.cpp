@@ -865,12 +865,14 @@ public:
 	};
 
 	~H264Frames(){
-		size = 0;
-		if (stream){
-			delete[] stream;
-			stream = NULL;
-		}
+		delete[] stream;
 	};
+
+	void clear() {
+		delete[] stream;
+		stream = nullptr;
+		size = 0;
+	}
 
 	void add(const H264Frames *p) {
 		add(p->stream, p->size);
@@ -1067,7 +1069,7 @@ static bool decodePmpVideo(PSPPointer<SceMpegRingBuffer> ringbuffer, u32 pmpctxA
 #else
 		av_free_packet(&packet);
 #endif
-		pmpframes->~H264Frames();
+		pmpframes->clear();
 		// must reset pmp_VideoSource address to zero after decoding.
 		pmp_videoSource = 0;
 		return true;
