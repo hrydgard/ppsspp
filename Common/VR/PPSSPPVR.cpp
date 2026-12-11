@@ -875,7 +875,8 @@ void UpdateVRViewMatrices() {
 		if (vrStereo && IsVREnabled()) {
 			// The eyes are apart along X, so the side follows the X mirroring, not Z's (which some games
 			// flip alone, with a camera looking down +Z).
-			bool mirrored = vrMirroring[VR_MIRRORING_AXIS_X] ^ (matrix == VR_VIEW_MATRIX_RIGHT_EYE);
+			// The setting is for games where that still comes out wrong.
+			bool mirrored = vrMirroring[VR_MIRRORING_AXIS_X] ^ (matrix == VR_VIEW_MATRIX_RIGHT_EYE) ^ g_Config.bSwapStereoEyes;
 			float dx = fabs(vrView[1].pose.position.x - vrView[0].pose.position.x);
 			float dy = fabs(vrView[1].pose.position.y - vrView[0].pose.position.y);
 			float dz = fabs(vrView[1].pose.position.z - vrView[0].pose.position.z);

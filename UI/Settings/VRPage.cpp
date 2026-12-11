@@ -32,6 +32,7 @@ void BuildVRSettings(SettingsPage *page) {
 		page->Setting(&g_Config.bEnableImmersiveVR);
 		page->Setting(&g_Config.bEnable6DoF);
 		page->Setting(&g_Config.bEnableStereo);
+		page->Setting(&g_Config.bSwapStereoEyes).Enabled(&g_Config.bEnableStereo);
 		if (IsPassthroughSupported()) {
 			page->Setting(&g_Config.bPassthrough);
 		}

@@ -1606,6 +1606,8 @@ static constexpr ConfigSetting vrSettings[] = {
 		.Label(I18NCat::VR, "6DoF movement"),
 	ConfigSetting("VREnableStereo", SETTING(g_Config, bEnableStereo), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::VR, "Stereoscopic vision (Experimental)"),
+	ConfigSetting("VRSwapStereoEyes", SETTING(g_Config, bSwapStereoEyes), false, CfgFlag::PER_GAME)
+		.Label(I18NCat::VR, "Swap left and right eyes"),
 	ConfigSetting("VRForce72Hz", SETTING(g_Config, bForce72Hz), true, CfgFlag::PER_GAME)
 		.Label(I18NCat::VR, "Force 72Hz update"),
 	ConfigSetting("VRForce", SETTING(g_Config, bForceVR), false, CfgFlag::DEFAULT)
