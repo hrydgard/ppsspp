@@ -403,6 +403,11 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 	u8 usedBits = 0;
 	bool useExportShader = draw_->GetDeviceCaps().fragmentShaderStencilWriteSupported;
 
+	// Both the stencil bit scan and the texture upload read the whole buffer.
+	const u32 bufferBytes = dstBuffer->fb_stride * dstBuffer->bufferHeight * BufferFormatBytesPerPixel(dstBuffer->fb_format);
+	if (!Memory::IsValidRange(addr, bufferBytes)) {
+		return false;
+	}
 	const u8 *src = Memory::GetPointerOrException(addr);
 	if (!src)
 		return false;

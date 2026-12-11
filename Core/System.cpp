@@ -434,7 +434,7 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 			if (fs) {
 				std::shared_ptr<BlockDevice> bd = fs->GetBlockDevice();
 				if (bd) {
-					DumpBlockDeviceAsync(bd, path, title);
+					DumpBlockDeviceAsync(bd, fileLoader->GetPath(), path, title);
 				}
 			}
 		} else if (type == IdentifiedFileType::PSP_DISC_DIRECTORY) {

@@ -122,6 +122,10 @@ private:
 			output_.reset();
 			return Fail("Failed to open output stream", result);
 		}
+		// Ask before starting. Once started, a disconnect makes Oboe close the AAudio stream on its own error
+		// thread, without our mutex, and asking a closed stream crashes. Only ask AAudio: an OpenSL ES stream
+		// has no AAudio stream underneath.
+		const bool mmap = output_->getAudioApi() == oboe::AudioApi::AAudio && output_->getUnderlyingStream() && oboe::OboeExtensions::isMMapUsed(output_.get());
 		// Starts at two bursts.
 		outputTuner_ = std::make_unique<oboe::LatencyTuner>(*output_);
 		result = output_->requestStart();
@@ -132,8 +136,7 @@ private:
 		char info[256];
 		snprintf(info, sizeof(info), "%s%s, %d Hz, burst %d, buffer %d, %s, device %d",
 			oboe::convertToText(output_->getAudioApi()),
-			// Only ask AAudio. An OpenSL ES stream has no AAudio stream underneath.
-			output_->getAudioApi() == oboe::AudioApi::AAudio && oboe::OboeExtensions::isMMapUsed(output_.get()) ? " (MMAP)" : "",
+			mmap ? " (MMAP)" : "",
 			output_->getSampleRate(), output_->getFramesPerBurst(), output_->getBufferSizeInFrames(),
 			oboe::convertToText(output_->getPerformanceMode()), output_->getDeviceId());
 		INFO_LOG(Log::Audio, "Oboe: Output stream open: %s", info);
