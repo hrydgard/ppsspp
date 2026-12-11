@@ -232,6 +232,16 @@ void GameButton::Draw(UIContext &dc) {
 
 	Bounds overlayBounds = bounds_;
 
+	// Animate focus before calculating artwork bounds so the current frame uses the
+	// updated scale. Exponential easing is frame-rate independent and avoids the
+	// slightly jerky linear stepping used by the previous implementation.
+	const double animationNow = time_now_d();
+	const float animationDelta = lastFocusAnimTime_ > 0.0 ? (float)std::clamp(animationNow - lastFocusAnimTime_, 0.0, 0.05) : 1.0f / 60.0f;
+	lastFocusAnimTime_ = animationNow;
+	const float focusTarget = HasFocus() ? 1.0f : 0.0f;
+	const float focusEase = 1.0f - std::exp(-animationDelta * 11.0f);
+	focusScale_ += (focusTarget - focusScale_) * focusEase;
+
 	// Render the icon, all modes have this.
 	if (texture) {
 		float alpha = 1.0f;
@@ -265,12 +275,6 @@ void GameButton::Draw(UIContext &dc) {
 			overlayBounds.y += iconYOffset * 2;
 		}
 
-		// Ease focus zoom in and out instead of popping instantly between cover sizes.
-		const double animationNow = time_now_d();
-		const float animationDelta = lastFocusAnimTime_ > 0.0 ? (float)std::clamp(animationNow - lastFocusAnimTime_, 0.0, 0.05) : 1.0f / 60.0f;
-		lastFocusAnimTime_ = animationNow;
-		const float focusTarget = HasFocus() ? 1.0f : 0.0f;
-		focusScale_ += (focusTarget - focusScale_) * std::min(1.0f, animationDelta * 13.0f);
 
 
 		if (HasFocus()) {
