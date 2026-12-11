@@ -953,6 +953,8 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
 	UI::SetDisabledActivationCallback(&ShowWhyViewDisabled);
 
 	g_emuScreenAutomation.loadNewestState = cmdLineOptions.loadNewestState.value_or(false);
+	g_emuScreenAutomation.explicitStateLoad = cmdLineOptions.stateToLoad.has_value();
+	g_emuScreenAutomation.screenshotRequested = cmdLineOptions.screenshotFilenameSave.has_value();
 	g_emuScreenAutomation.noRecent = cmdLineOptions.noRecent.value_or(false);
 	g_emuScreenAutomation.pauseScreenAfter = cmdLineOptions.pauseScreenAfter.value_or(-1.0);
 

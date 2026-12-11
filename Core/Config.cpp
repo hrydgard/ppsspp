@@ -374,6 +374,8 @@ static constexpr ConfigSetting generalSettings[] = {
 		.Label(I18NCat::SYSTEM, "HOME button screen").Choices(homeScreenStyleNames),
 	ConfigSetting("GameBootAnimation", SETTING(g_Config, bGameBootAnimation), false, CfgFlag::DEFAULT)
 		.Label(I18NCat::SYSTEM, "Play game launch animation like the PSP"),
+	ConfigSetting("ColdBootUMD", SETTING(g_Config, bColdBootUMD), false, CfgFlag::DEFAULT)
+		.Label(I18NCat::SYSTEM, "Boot PSP firmware before starting UMD games"),
 
 	ConfigSetting("DisableHTTPS", SETTING(g_Config, bDisableHTTPS), false, CfgFlag::DONT_SAVE),
 	ConfigSetting("AutoLoadSaveState", SETTING(g_Config, iAutoLoadSaveState), 0, CfgFlag::PER_GAME)
@@ -2441,6 +2443,33 @@ bool Config::HasGameConfig(std::string_view gameId) {
 	bool exists = false;
 	Path fullIniFilePath = GetGameConfigFilePath(searchPath_, gameId, &exists);
 	return exists;
+}
+
+bool Config::CanColdBootUMD(std::string_view gameId) const {
+	// Preserve state loading and custom frontend overrides. Don't use an untrusted
+	// disc ID as a filename unless it consists only of ASCII letters and digits.
+	if (iAutoLoadSaveState != 0 || IsGameSpecific() || !appendedConfigFileName_.empty() ||
+		gameId.empty() || !std::all_of(gameId.begin(), gameId.end(), [](char c) {
+			return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+		})) {
+		return false;
+	}
+
+	bool exists = false;
+	const Path path = GetGameConfigFilePath(searchPath_, gameId, &exists);
+	if (!exists)
+		return true;
+
+	IniFile ini;
+	if (!ini.Load(path))
+		return false;
+	const Section *general = ini.GetSection("General");
+	if (!general)
+		return true;
+	if (!general->HasKey("AutoLoadSaveState"))
+		return true;
+	int autoLoad = 0;
+	return general->Get("AutoLoadSaveState", &autoLoad) && autoLoad == 0;
 }
 
 bool Config::CreateGameConfig(std::string_view gameId) {

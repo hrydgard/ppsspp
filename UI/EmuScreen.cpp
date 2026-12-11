@@ -60,6 +60,8 @@ using namespace std::placeholders;
 #include "Core/MemFault.h"
 #include "Core/Reporting.h"
 #include "Core/Util/PathUtil.h"
+#include "Core/Util/PSARUnpack.h"
+#include "Core/Loaders.h"
 #include "Core/System.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/PresentationCommon.h"
@@ -268,6 +270,23 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 		// Keep trying.
 		return;
 	case BootState::Failed:
+		// PSP_InitUpdate has already joined the loader and torn down the failed
+		// core. Retry the original UMD once, without redirecting into firmware.
+		if (!coldBootTarget_.empty()) {
+			INFO_LOG(Log::Boot, "Optional firmware boot failed, starting the UMD directly");
+			gamePath_ = coldBootTarget_;
+			coldBootTarget_.clear();
+			coldBootSession_ = false;
+			coldBootAllowed_ = false;
+			bootIsReset_ = false;
+			mountIso_.clear();
+			umdAutoboot_.reset();
+			launchedFromVSH_.reset();
+			vshmainArgs_.clear();
+			errorMessage_.clear();
+			RecreateViews();
+			return;
+		}
 		// Failure.
 		_dbg_assert_(!error_string.empty());
 		g_BackgroundAudio.SetGame(Path());
@@ -331,6 +350,36 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 		break;
 	}
 
+	// A fresh UMD launch can start the installed PSP shell instead of the
+	// game's executable. The shell handles the original opening animation,
+	// audio, disc auto-start and LoadExec handoff using the normal guest path.
+	// Never redirect a reset, a guest-requested reboot, a state restore, or an
+	// explicit VSH/video launch. Non-disc content still boots directly.
+	if (g_Config.bColdBootUMD && coldBootAllowed_ && !bootIsReset_ && !launchedFromVSH_ && vshmainArgs_.empty() &&
+		mountIso_.empty() && !umdAutoboot_.has_value() && filename.Type() == PathType::NATIVE &&
+		!equalsNoCase(filename.GetFilename(), "vshmain.prx") &&
+		!g_emuScreenAutomation.explicitStateLoad && !g_emuScreenAutomation.loadNewestState &&
+		!g_emuScreenAutomation.screenshotRequested && g_emuScreenAutomation.pauseScreenAfter < 0.0 &&
+		g_Config.mountRoot.empty() && g_Config.iAutoLoadSaveState == 0 && g_Config.bAutoRun && !Achievements::HardcoreModeActive()) {
+		const Path vsh = GetUMDColdBootPath();
+		if (!vsh.empty()) {
+			const auto flags = GameInfoFlags::FILE_TYPE | GameInfoFlags::PARAM_SFO;
+			const auto info = g_gameInfoCache->GetInfo(nullptr, filename, flags, nullptr,
+				GameInfoFlags::EMPTY, TaskPriority::HIGH);
+			if (!info->Ready(flags))
+				return;
+			if (info->fileType == IdentifiedFileType::PSP_ISO && g_Config.CanColdBootUMD(info->id)) {
+				coldBootAllowed_ = false;
+				coldBootSession_ = true;
+				coldBootTarget_ = filename;
+				mountIso_ = filename;
+				gamePath_ = vsh;
+				umdAutoboot_ = true;
+				RecreateViews();
+			}
+		}
+	}
+
 	if (!g_Config.bShaderCache) {
 		// Only developers should ever see this.
 		g_OSD.Show(OSDType::MESSAGE_WARNING, "Shader cache is disabled (developer)");
@@ -350,7 +399,7 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 	// The PSP's game start intro, while the game boots: for games not started from the XMB (which
 	// plays it itself), not the XMB itself, and not on a reset.
 	if (g_Config.bGameBootAnimation && !bootIsReset_ && !launchedFromVSH_ && vshmainArgs_.empty() &&
-		!equalsNoCase(filename.GetFilename(), "vshmain.prx") && filename.GetFileExtension() != ".ppdmp" &&
+		!equalsNoCase(gamePath_.GetFilename(), "vshmain.prx") && gamePath_.GetFileExtension() != ".ppdmp" &&
 		GameBootAnimation::Available()) {
 		if (!gameBoot_) {
 			gameBoot_ = std::make_unique<GameBootAnimation>();
@@ -384,14 +433,18 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 	// Preserve the existing graphics context.
 	coreParam.graphicsContext = PSP_CoreParameter().graphicsContext;
 	coreParam.enableSound = g_Config.bEnableSound;
-	coreParam.fileToStart = filename;
+	coreParam.fileToStart = gamePath_;
 	coreParam.mountIso = mountIso_;
 	coreParam.umdAutoboot = umdAutoboot_;
 	coreParam.launchedFromVSH = launchedFromVSH_;
 	coreParam.vshmainArgs = vshmainArgs_;
 	coreParam.mountRoot = g_Config.mountRoot;
 	coreParam.startBreak = !g_Config.bAutoRun;
-	coreParam.updateRecent = !g_emuScreenAutomation.noRecent;
+	const bool transientVSH = coldBootSession_ && equalsNoCase(gamePath_.GetFilename(), "vshmain.prx");
+	// Only the actual game belongs in Recents. Do not apply an XMB-specific
+	// configuration to this optional intermediary, including on return to XMB.
+	coreParam.updateRecent = !g_emuScreenAutomation.noRecent && !transientVSH;
+	coreParam.loadGameConfigs = !transientVSH;
 	coreParam.headLess = false;
 
 	if (g_Config.iInternalResolution == 0) {
@@ -423,7 +476,7 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 
 	screenManager()->getDrawContext()->ResetStats();
 
-	System_PostUIMessage(UIMessage::GAME_SELECTED, filename.c_str());
+	System_PostUIMessage(UIMessage::GAME_SELECTED, gamePath_.c_str());
 }
 
 // Only call this on successful boot.
@@ -460,13 +513,16 @@ void EmuScreen::bootComplete() {
 	System_Notify(SystemNotification::DISASSEMBLY);
 
 	NOTICE_LOG(Log::Boot, "Booted %s...", PSP_CoreParameter().fileToStart.c_str());
-	bool stateLoadStarted = false;
-	if (!Achievements::HardcoreModeActive() && !bootIsReset_) {
-		// Don't auto-load savestates in hardcore mode.
-		stateLoadStarted = AutoLoadSaveState();
-	}
-	if (!stateLoadStarted) {
-		SetAutomationReady();
+	const bool transientVSH = coldBootSession_ && equalsNoCase(gamePath_.GetFilename(), "vshmain.prx");
+	if (!transientVSH) {
+		bool stateLoadStarted = false;
+		if (!Achievements::HardcoreModeActive() && !bootIsReset_) {
+			// Don't auto-load savestates in hardcore mode.
+			stateLoadStarted = AutoLoadSaveState();
+		}
+		if (!stateLoadStarted) {
+			SetAutomationReady();
+		}
 	}
 
 #ifndef MOBILE_DEVICE
@@ -714,6 +770,9 @@ void EmuScreen::sendMessage(UIMessage message, const char *value) {
 
 			bootPending_ = true;
 			bootIsReset_ = false;
+			coldBootAllowed_ = true;
+			coldBootSession_ = false;
+			coldBootTarget_.clear();
 			gamePath_ = newGamePath;
 			mountIso_.clear();
 			umdAutoboot_.reset();
@@ -1586,6 +1645,8 @@ void EmuScreen::update() {
 		screenManager()->cancelScreensAbove(this);
 		bootPending_ = true;
 		bootIsReset_ = false;
+		coldBootAllowed_ = false;
+		coldBootTarget_.clear();
 		gamePath_ = request.fileToStart;
 		mountIso_ = request.mountIso;
 		// Coming back to the XMB mustn't auto-start the disc again.

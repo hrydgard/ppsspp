@@ -117,6 +117,9 @@ private:
 	UI::Event OnDevMenu;
 	bool bootPending_ = true;
 	bool bootIsReset_ = false;
+	bool coldBootAllowed_ = true;  // Only explicit frontend launches, not guest reboots.
+	bool coldBootSession_ = false;  // Suppress transient XMB entries in Recents.
+	Path coldBootTarget_;  // Original UMD, retained until the firmware hands off.
 	// The boot waited for iCloud to download the game (iOS).
 	bool waitedForCloudDownload_ = false;
 	Path gamePath_;
@@ -203,6 +206,8 @@ private:
 // For taking screenshots of a game from the command line. NativeInit() fills in the options.
 struct EmuScreenAutomation {
 	bool loadNewestState = false;
+	bool explicitStateLoad = false;
+	bool screenshotRequested = false;
 	bool noRecent = false;
 	// Seconds after the game is ready to open the pause screen. Negative: don't.
 	double pauseScreenAfter = -1.0;
