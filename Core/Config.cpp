@@ -531,7 +531,7 @@ static constexpr ConfigSetting generalSettings[] = {
 		.Label(I18NCat::SYSTEM, "UI size adjustment (DPI)").Range(-8, 8).ZeroLabel("Off"),
 
 	ConfigSetting("VulkanDisableImplicitLayers", SETTING(g_Config, bVulkanDisableImplicitLayers), false, CfgFlag::DEFAULT)
-		.Label(I18NCat::DEVELOPER, "Prevent loading overlays"),
+		.Label(I18NCat::DEVELOPER, "Prevent loading external Vulkan layers"),
 };
 
 static bool DefaultSasThread() {
