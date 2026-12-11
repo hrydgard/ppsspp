@@ -380,8 +380,6 @@ void MpegCscRangeScalar(u8 *dest, int destStride, int pixelMode,
 	}
 }
 
-#if PPSSPP_ARCH(SSE2) || PPSSPP_ARCH(ARM_NEON)
-
 // Eight pixels of YCbCrToPixel at a time, computing the same integers, so the result is identical
 // to the scalar path's. y points at eight luma samples and cb/cr at the four chroma samples under
 // them.
@@ -393,117 +391,38 @@ void MpegCscRangeScalar(u8 *dest, int destStride, int pixelMode,
 //   r = c + e  + ((42c + 153e + 128) >> 8)          (298c + 409e = 256(c + e) + 42c + 153e)
 //   g = c - e  + ((42c - 100d + 48e + 128) >> 8)    (298c - 100d - 208e = 256(c - e) + 42c - 100d + 48e)
 //   b = c + 2d + ((42c + 4d + 128) >> 8)            (298c + 516d = 256(c + 2d) + 42c + 4d)
-#if !PPSSPP_ARCH(SSE2)
-static inline void CscEightNeon(u8 *dest, int pixelMode, uint8x8_t y8, uint8x8_t cb8, uint8x8_t cr8);
-#endif
 static inline void CscEight(u8 *dest, int pixelMode, const u8 *y, const u8 *cb, const u8 *cr) {
-#if PPSSPP_ARCH(SSE2)
-	const __m128i zero = _mm_setzero_si128();
-	const __m128i c = _mm_sub_epi16(_mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i *)y), zero), _mm_set1_epi16(16));
-	__m128i cb8 = _mm_cvtsi32_si128((int)LoadU32Unaligned(cb));
-	__m128i cr8 = _mm_cvtsi32_si128((int)LoadU32Unaligned(cr));
+	const Vec8S16 c = Vec8S16::LoadU8Minus(y, 16);
 	// Each chroma sample covers two pixels.
-	cb8 = _mm_unpacklo_epi8(cb8, cb8);
-	cr8 = _mm_unpacklo_epi8(cr8, cr8);
-	const __m128i d = _mm_sub_epi16(_mm_unpacklo_epi8(cb8, zero), _mm_set1_epi16(128));
-	const __m128i e = _mm_sub_epi16(_mm_unpacklo_epi8(cr8, zero), _mm_set1_epi16(128));
+	const Vec8S16 d = Vec8S16::LoadU8DoubledMinus(cb, 128);
+	const Vec8S16 e = Vec8S16::LoadU8DoubledMinus(cr, 128);
+	const Vec8S16 c42 = c * 42 + Vec8S16::Splat(128);
+	// The narrowing is the clamp to 0..255.
+	const Vec8U8 r = Vec8U8::FromVec8S16Sat(c + e + (c42 + e * 153).Shr<8>());
+	const Vec8U8 g = Vec8U8::FromVec8S16Sat(c - e + (c42 + d * -100 + e * 48).Shr<8>());
+	const Vec8U8 b = Vec8U8::FromVec8S16Sat(c + d + d + (c42 + d.Shl<2>()).Shr<8>());
 
-	auto mul = [](__m128i v, int k) { return _mm_mullo_epi16(v, _mm_set1_epi16((short)k)); };
-	const __m128i c42 = _mm_add_epi16(mul(c, 42), _mm_set1_epi16(128));
-	__m128i r = _mm_add_epi16(_mm_add_epi16(c, e), _mm_srai_epi16(_mm_add_epi16(c42, mul(e, 153)), 8));
-	__m128i g = _mm_add_epi16(_mm_sub_epi16(c, e), _mm_srai_epi16(_mm_add_epi16(_mm_add_epi16(c42, mul(d, -100)), mul(e, 48)), 8));
-	__m128i b = _mm_add_epi16(_mm_add_epi16(c, _mm_add_epi16(d, d)), _mm_srai_epi16(_mm_add_epi16(c42, _mm_slli_epi16(d, 2)), 8));
-	const __m128i max = _mm_set1_epi16(255);
-	r = _mm_min_epi16(_mm_max_epi16(r, zero), max);
-	g = _mm_min_epi16(_mm_max_epi16(g, zero), max);
-	b = _mm_min_epi16(_mm_max_epi16(b, zero), max);
-
+	// The 16-bit formats are packed top down with InsertShiftRight, which is one instruction (vsri)
+	// on NEON, as is each ShlWiden.
 	switch (pixelMode) {
 	case GE_CMODE_16BIT_BGR5650:
-		_mm_storeu_si128((__m128i *)dest, _mm_or_si128(_mm_or_si128(
-			_mm_slli_epi16(_mm_srli_epi16(b, 3), 11), _mm_slli_epi16(_mm_srli_epi16(g, 2), 5)), _mm_srli_epi16(r, 3)));
+		b.ShlWiden<8>().InsertShiftRight<5>(g.ShlWiden<8>()).InsertShiftRight<11>(r.ShlWiden<8>()).Store((s16 *)dest);
 		break;
 	case GE_CMODE_16BIT_ABGR5551:
-		_mm_storeu_si128((__m128i *)dest, _mm_or_si128(_mm_or_si128(
-			_mm_slli_epi16(_mm_srli_epi16(b, 3), 10), _mm_slli_epi16(_mm_srli_epi16(g, 3), 5)), _mm_srli_epi16(r, 3)));
+		b.ShlWiden<7>().InsertShiftRight<6>(g.ShlWiden<8>()).InsertShiftRight<11>(r.ShlWiden<8>()).Store((s16 *)dest);
 		break;
 	case GE_CMODE_16BIT_ABGR4444:
-		_mm_storeu_si128((__m128i *)dest, _mm_or_si128(_mm_or_si128(
-			_mm_slli_epi16(_mm_srli_epi16(b, 4), 8), _mm_slli_epi16(_mm_srli_epi16(g, 4), 4)), _mm_srli_epi16(r, 4)));
+		b.ShlWiden<4>().InsertShiftRight<8>(g.ShlWiden<8>()).InsertShiftRight<12>(r.ShlWiden<8>()).Store((s16 *)dest);
 		break;
 	default:
-	{
-		const __m128i rg = _mm_or_si128(r, _mm_slli_epi16(g, 8));
-		_mm_storeu_si128((__m128i *)dest, _mm_unpacklo_epi16(rg, b));
-		_mm_storeu_si128((__m128i *)(dest + 16), _mm_unpackhi_epi16(rg, b));
+		Vec8U8::StoreInterleave4(dest, r, g, b, Vec8U8::Zero());
 		break;
-	}
-	}
-#else
-	// Each chroma sample covers two pixels.
-	const uint8x8_t cb4 = vreinterpret_u8_u32(vdup_n_u32(LoadU32Unaligned(cb)));
-	const uint8x8_t cr4 = vreinterpret_u8_u32(vdup_n_u32(LoadU32Unaligned(cr)));
-	CscEightNeon(dest, pixelMode, vld1_u8(y), vzip_u8(cb4, cb4).val[0], vzip_u8(cr4, cr4).val[0]);
-#endif
-}
-
-#if !PPSSPP_ARCH(SSE2)
-// CscEight's arithmetic, with the chroma already spread over the eight pixels.
-static inline void CscEightNeon(u8 *dest, int pixelMode, uint8x8_t y8, uint8x8_t cb8, uint8x8_t cr8) {
-	const int16x8_t c = vreinterpretq_s16_u16(vsubl_u8(y8, vdup_n_u8(16)));
-	const int16x8_t d = vreinterpretq_s16_u16(vsubl_u8(cb8, vdup_n_u8(128)));
-	const int16x8_t e = vreinterpretq_s16_u16(vsubl_u8(cr8, vdup_n_u8(128)));
-	const int16x8_t c42 = vmlaq_n_s16(vdupq_n_s16(128), c, 42);
-	// vqmovun is the clamp to 0..255.
-	const uint8x8_t r = vqmovun_s16(vaddq_s16(vaddq_s16(c, e), vshrq_n_s16(vmlaq_n_s16(c42, e, 153), 8)));
-	const uint8x8_t g = vqmovun_s16(vaddq_s16(vsubq_s16(c, e), vshrq_n_s16(vmlaq_n_s16(vmlaq_n_s16(c42, d, -100), e, 48), 8)));
-	const uint8x8_t b = vqmovun_s16(vaddq_s16(vaddq_s16(c, vshlq_n_s16(d, 1)), vshrq_n_s16(vmlaq_n_s16(c42, d, 4), 8)));
-
-	switch (pixelMode) {
-	case GE_CMODE_16BIT_BGR5650:
-	{
-		uint16x8_t p = vshll_n_u8(b, 8);
-		p = vsriq_n_u16(p, vshll_n_u8(g, 8), 5);
-		p = vsriq_n_u16(p, vshll_n_u8(r, 8), 11);
-		vst1q_u16((u16 *)dest, p);
-		break;
-	}
-	case GE_CMODE_16BIT_ABGR5551:
-	{
-		uint16x8_t p = vshrq_n_u16(vshll_n_u8(b, 8), 1);
-		p = vsriq_n_u16(p, vshll_n_u8(g, 8), 6);
-		p = vsriq_n_u16(p, vshll_n_u8(r, 8), 11);
-		vst1q_u16((u16 *)dest, p);
-		break;
-	}
-	case GE_CMODE_16BIT_ABGR4444:
-	{
-		uint16x8_t p = vshrq_n_u16(vshll_n_u8(b, 8), 4);
-		p = vsriq_n_u16(p, vshll_n_u8(g, 8), 8);
-		p = vsriq_n_u16(p, vshll_n_u8(r, 8), 12);
-		vst1q_u16((u16 *)dest, p);
-		break;
-	}
-	default:
-	{
-		uint8x8x4_t p;
-		p.val[0] = r;
-		p.val[1] = g;
-		p.val[2] = b;
-		p.val[3] = vdup_n_u8(0);
-		vst4_u8(dest, p);
-		break;
-	}
 	}
 }
-#endif
-
-#endif
 
 void MpegCscRange(u8 *dest, int destStride, int pixelMode,
 	const u8 *luma, const u8 *cb, const u8 *cr, int width,
 	int rangeX, int rangeY, int rangeWidth, int rangeHeight) {
-#if PPSSPP_ARCH(SSE2) || PPSSPP_ARCH(ARM_NEON)
 	// An odd left edge starts half a chroma sample in. Nothing asks for one (ranges arrive in
 	// macroblocks), so it's left to the scalar path.
 	if (!(rangeX & 1)) {
@@ -525,7 +444,6 @@ void MpegCscRange(u8 *dest, int destStride, int pixelMode,
 		}
 		return;
 	}
-#endif
 	MpegCscRangeScalar(dest, destStride, pixelMode, luma, cb, cr, width,
 		rangeX, rangeY, rangeWidth, rangeHeight);
 }

@@ -744,7 +744,7 @@ static inline void ApplyTexturing(const RasterizerState &state, int *colors, int
 			return;
 		}
 	}
-#if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(ARM64_NEON)
+#if (PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(ARM64_NEON)) && !TEST_FALLBACK
 	// The pixels' colors by transposing the channel rows in registers: gathering them a value at a time
 	// and loading them as a vector stalls.
 	Vec4F32 pixels[4];
