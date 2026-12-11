@@ -1121,6 +1121,22 @@ void AnchorLayout::MeasureViews(const UIContext &dc, MeasureSpec horiz, MeasureS
 			if (height >= 0) {
 				specH = MeasureSpec(EXACTLY, height);
 			}
+
+			// Without overflow, a view anchored to one edge only gets the space between that edge and the opposite one.
+			if (!overflow_ && !(params->centering & Centering::Horizontal) && specW.type == AT_MOST) {
+				if (params->left > NONE) {
+					specW.size = std::max(0.0f, specW.size - params->left);
+				} else if (params->right > NONE) {
+					specW.size = std::max(0.0f, specW.size - params->right);
+				}
+			}
+			if (!overflow_ && !(params->centering & Centering::Vertical) && specH.type == AT_MOST) {
+				if (params->top > NONE) {
+					specH.size = std::max(0.0f, specH.size - params->top);
+				} else if (params->bottom > NONE) {
+					specH.size = std::max(0.0f, specH.size - params->bottom);
+				}
+			}
 		}
 
 		views_[i]->Measure(dc, specW, specH);

@@ -340,6 +340,16 @@ void AbstractContextMenuScreen::PositionBox(AnchorLayoutParams *ap, const Bounds
 	ap->bottom = NONE;
 }
 
+UI::ViewGroup *AbstractContextMenuScreen::AddScrollingContents(UI::ViewGroup *parent) {
+	// The weight lets the scroll view shrink to the space left below the top of the menu.
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	scroll->SetShadows(false);
+	LinearLayout *contents = scroll->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+	// The same spacing as the popup box itself.
+	contents->SetSpacing(12.0f);
+	return contents;
+}
+
 PopupContextMenuScreen::PopupContextMenuScreen(const ContextMenuItem *items, size_t itemCount, I18NCat category, UI::View *sourceView)
 	: AbstractContextMenuScreen(sourceView), items_(items), itemCount_(itemCount), category_(category)
 {
@@ -349,6 +359,7 @@ PopupContextMenuScreen::PopupContextMenuScreen(const ContextMenuItem *items, siz
 
 void PopupContextMenuScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	auto category = GetI18NCategory(category_);
+	ViewGroup *contents = AddScrollingContents(parent);
 
 	for (size_t i = 0; i < itemCount_; i++) {
 		Choice *choice;
@@ -357,7 +368,7 @@ void PopupContextMenuScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		} else {
 			choice = new Choice(category->T(items_[i].text));
 		}
-		parent->Add(choice);
+		contents->Add(choice);
 		if (enabled_[i]) {
 			choice->OnClick.Add([=](EventParams &p) {
 				TriggerFinish(DR_OK);
@@ -389,8 +400,9 @@ static void SetAutoResultRecursive(ViewGroup *group, DialogResult result) {
 }
 
 void PopupCallbackScreen::CreatePopupContents(ViewGroup *parent) {
-	createViews_(parent);
-	SetAutoResultRecursive(parent, DialogResult::DR_OK);
+	ViewGroup *contents = AddScrollingContents(parent);
+	createViews_(contents);
+	SetAutoResultRecursive(contents, DialogResult::DR_OK);
 }
 
 static std::string ChopTitle(std::string_view title) {
