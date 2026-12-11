@@ -631,7 +631,6 @@ void MainScreen::CreateViews() {
 		Choice *importFolder = brandBar->Add(new Choice(ImageID("I_FOLDER_OPEN"),
 			new LinearLayoutParams(48.0f, 48.0f)));
 		importFolder->SetRoundCorners(RoundCorners::All);
-		importFolder->SetTitle(mm->T("Browse"));
 		importFolder->OnClick.Add([this, mm](EventParams &) {
 			System_BrowseForFolder(GetRequesterToken(), mm->T("Browse"), Path(g_Config.currentDirectory),
 				[this](std::string_view value, int) {
