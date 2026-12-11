@@ -215,6 +215,8 @@ static HLEHelperThread *asyncThreads[PSP_COUNT_FDS]{};
 static int asyncDefaultPriority = -1;
 // See sceIoDevctl("fatmsOem0:"). Not saved in states, since nothing reads it but the guest.
 static u32 g_fatmsOemValue = 0;
+// See sceIoDevctl("mscmhc0:", 0x0201580B / 0x0202580A). Not saved in states either.
+static u32 g_mscmhcCounters[4]{};
 
 class FileNode : public KernelObject {
 public:
@@ -716,6 +718,7 @@ void __IoInit() {
 
 	memset(fds, 0, sizeof(fds));
 	g_fatmsOemValue = 0;
+	memset(g_mscmhcCounters, 0, sizeof(g_mscmhcCounters));
 
 	ioManagerThreadEnabled = true;
 	ioManager.SetThreadEnabled(true);
@@ -2280,17 +2283,37 @@ static u32 sceIoDevctl(const char *name, int cmd, u32 argAddr, int argLen, u32 o
 		case 0x02415830:
 			return IoRenameFullPaths(argAddr, argLen);
 		case 0x0201580B:
-			// mscmhc0: only. From msstor.prx (6.61, case at 0800dc38): { u32 values[4], u32 mask }, where
-			// mask bit i stores values[i] in the driver (a negative mask stores all four). They're read
-			// on the stick's I/O paths, so probably retry or timeout settings; not traced. The Saved
-			// Data Utility sets them. Nothing for us to do.
+		{
+			// mscmhc0: only. { u32 values[4], u32 mask }, where mask bit i stores values[i] in the
+			// driver (a negative mask stores all four). They're counters, probably errors or retries.
 			if (strcmp(name, "mscmhc0:")) {
 				break;
 			}
 			if (!Memory::IsValidRange(argAddr, 20) || argLen < 20) {
 				return hleLogError(Log::sceIo, SCE_ERROR_MEMSTICK_DEVCTL_BAD_PARAMS);
 			}
-			return hleLogDebug(Log::sceIo, 0, "mask %08x", Memory::ReadUnchecked_U32(argAddr + 16));
+			const u32 mask = Memory::ReadUnchecked_U32(argAddr + 16);
+			for (int i = 0; i < 4; i++) {
+				if ((s32)mask < 0 || (mask & (1 << i))) {
+					g_mscmhcCounters[i] = Memory::ReadUnchecked_U32(argAddr + i * 4);
+				}
+			}
+			return hleLogDebug(Log::sceIo, 0, "mask %08x", mask);
+		}
+		case 0x0202580A:
+			// mscmhc0: only. Reads back the four counters 0x0201580B sets (msstor.prx 6.61, case at
+			// 0800dbf4). Fails unless outLen >= 16 and the output pointer is non-NULL.
+			if (strcmp(name, "mscmhc0:")) {
+				break;
+			}
+			if (!Memory::IsValidRange(outPtr, 16) || outLen < 16) {
+				return hleLogError(Log::sceIo, SCE_ERROR_MEMSTICK_DEVCTL_BAD_PARAMS);
+			}
+			for (int i = 0; i < 4; i++) {
+				Memory::WriteUnchecked_U32(g_mscmhcCounters[i], outPtr + i * 4);
+			}
+			NotifyMemInfo(MemBlockFlags::WRITE, outPtr, 16, "ms0:0202580A");
+			return hleLogDebug(Log::sceIo, 0);
 		}
 	}
 
