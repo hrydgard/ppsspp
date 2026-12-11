@@ -36,4 +36,4 @@ bool MountGameISO(FileLoader *fileLoader, std::string *errorString);
 bool LoadParamSFOFromDisc();
 bool LoadParamSFOFromPBP(FileLoader *fileLoader);
 void InitMemorySizeForGame();
-void DumpBlockDeviceAsync(std::shared_ptr<BlockDevice> bd, Path destPath, std::string title);
+void DumpBlockDeviceAsync(const std::shared_ptr<BlockDevice> &mountedBD, const Path &sourcePath, Path destPath, std::string title);
