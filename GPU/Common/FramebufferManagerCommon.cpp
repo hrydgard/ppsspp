@@ -617,6 +617,13 @@ VirtualFramebuffer *FramebufferManagerCommon::DoSetRenderFrameBuffer(Framebuffer
 		vfb->lastFrameNewSize = gpuStats.totals.numFlips;
 		vfb->fb_format = params.fb_format;
 		vfb->usageFlags = FB_USAGE_RENDER_COLOR;
+		for (auto it = recentlyDecimated_.begin(); it != recentlyDecimated_.end(); ++it) {
+			if (it->fb_address == vfb->fb_address && it->fb_stride == vfb->fb_stride && it->fb_format == vfb->fb_format) {
+				vfb->periodic = true;
+				recentlyDecimated_.erase(it);
+				break;
+			}
+		}
 
 		u32 colorByteSize = vfb->BufferByteSize(RASTER_COLOR);
 		if (Memory::IsVRAMAddress(params.fb_address) && params.fb_address + colorByteSize > framebufColorRangeEnd_) {
@@ -2054,6 +2061,11 @@ void FramebufferManagerCommon::DecimateFBOs() {
 
 	const bool persistentFramebuffers = PSP_CoreParameter().compat.flags().PersistentFramebuffers;
 
+	const int frame = gpuStats.totals.numFlips;
+	recentlyDecimated_.erase(std::remove_if(recentlyDecimated_.begin(), recentlyDecimated_.end(), [frame](const DecimatedFramebuffer &d) {
+		return frame - d.frame > FBO_PERIODIC_AGE;
+	}), recentlyDecimated_.end());
+
 	for (size_t i = 0; i < vfbs_.size(); ++i) {
 		VirtualFramebuffer *vfb = vfbs_[i];
 		int age = frameLastFramebufUsed_ - std::max(vfb->last_frame_render, vfb->last_frame_used);
@@ -2067,8 +2079,9 @@ void FramebufferManagerCommon::DecimateFBOs() {
 		UpdateFramebufUsage(vfb);
 
 		if (vfb != displayFramebuf_ && vfb != prevDisplayFramebuf_ && vfb != prevPrevDisplayFramebuf_) {
-			if (age > FBO_OLD_AGE && !persistentFramebuffers) {
+			if (age > (vfb->periodic ? FBO_PERIODIC_AGE : FBO_OLD_AGE) && !persistentFramebuffers) {
 				INFO_LOG(Log::FrameBuf, "Decimating FBO for %08x (%ix%i %s), age %i", vfb->fb_address, vfb->width, vfb->height, GeBufferFormatToString(vfb->fb_format), age);
+				recentlyDecimated_.push_back(DecimatedFramebuffer{ vfb->fb_address, vfb->fb_stride, vfb->fb_format, frame });
 				DestroyFramebuf(vfb);
 				vfbs_.erase(vfbs_.begin() + i--);
 			}
@@ -3335,6 +3348,7 @@ void FramebufferManagerCommon::DestroyAllFBOs() {
 		DestroyFramebuf(vfb);
 	}
 	vfbs_.clear();
+	recentlyDecimated_.clear();
 
 	for (VirtualFramebuffer *vfb : bvfbs_) {
 		DestroyFramebuf(vfb);
