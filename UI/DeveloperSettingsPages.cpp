@@ -544,7 +544,7 @@ static void BuildGraphicsPage(SettingsPage *page) {
 	}
 
 	// Experimental, allow some VR features without OpenXR
-	if (GetGPUBackend() == GPUBackend::OPENGL) {
+	if (GetGPUBackend() == GPUBackend::VULKAN) {
 		page->Header({ I18NCat::VR, "Virtual reality" });
 		page->Setting(&g_Config.bForceVR);
 	}

@@ -507,6 +507,14 @@ void EmuScreen::bootComplete() {
 		g_OSD.Show(OSDType::MESSAGE_WARNING, std::string(gr->T("Stereo rendering")) + ": " + std::string(di->T("Enabled")));
 	}
 
+	if (g_Config.bForceVR && System_GetPropertyInt(SYSPROP_DEVICE_TYPE) != DEVICE_TYPE_VR) {
+		// The VR camera without a headset is experimental (developer tools), and changes how games look.
+		// Reuses existing translations.
+		auto vr = GetI18NCategory(I18NCat::VR);
+		auto di = GetI18NCategory(I18NCat::DIALOG);
+		g_OSD.Show(OSDType::MESSAGE_WARNING, std::string(vr->T("VR camera")) + ": " + std::string(di->T("Enabled")));
+	}
+
 	saveStateSlot_ = SaveState::GetCurrentSlot();
 
 	if (loadingViewColor_)
