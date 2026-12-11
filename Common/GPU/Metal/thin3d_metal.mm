@@ -643,7 +643,9 @@ MetalDrawContext::MetalDrawContext(MetalRenderManager *renderManager) : rm_(rend
 	caps_.isTilingGPU = rm_->IsAppleGPU();
 	caps_.sampleRateShadingSupported = false;
 	caps_.setMaxFrameLatencySupported = true;
-	caps_.textureSwizzleSupported = true;
+	// The A8X (Apple2) fails Metal's feature check (MTLValidateFeatureSupport) on a texture descriptor with a
+	// swizzle, even without the validation layer, so the first text texture aborted the app.
+	caps_.textureSwizzleSupported = rm_->SupportsAppleFamily(MTLGPUFamilyApple3);
 	caps_.requiresHalfPixelOffset = false;
 	caps_.provokingVertexLast = false;
 	caps_.verySlowShaderCompiler = false;
@@ -958,7 +960,8 @@ Texture *MetalDrawContext::CreateTexture(const TextureDesc &desc) {
 	td.mipmapLevelCount = mipLevels;
 	td.usage = MTLTextureUsageShaderRead;
 	td.storageMode = MTLStorageModePrivate;
-	switch (desc.swizzle) {
+	_dbg_assert_(desc.swizzle == TextureSwizzle::DEFAULT || caps_.textureSwizzleSupported);
+	switch (caps_.textureSwizzleSupported ? desc.swizzle : TextureSwizzle::DEFAULT) {
 	case TextureSwizzle::R8_AS_ALPHA:
 		td.swizzle = MTLTextureSwizzleChannelsMake(MTLTextureSwizzleOne, MTLTextureSwizzleOne, MTLTextureSwizzleOne, MTLTextureSwizzleRed);
 		break;
