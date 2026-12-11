@@ -626,6 +626,22 @@ void MainScreen::CreateViews() {
 	brandBar->SetSpacing(12.0f);
 	tabHolder_->MoveDashboardTabsTo(brandBar);
 	brandBar->Add(new Spacer(new LinearLayoutParams(1.0f)));
+	// Import a complete game folder with the platform folder picker.
+	if (System_GetPropertyBool(SYSPROP_HAS_FILE_BROWSER)) {
+		Choice *importFolder = brandBar->Add(new Choice(ImageID("I_FOLDER_OPEN"),
+			new LinearLayoutParams(48.0f, 48.0f)));
+		importFolder->SetRoundCorners(RoundCorners::All);
+		importFolder->SetTitle(mm->T("Browse"));
+		importFolder->OnClick.Add([this, mm](EventParams &) {
+			System_BrowseForFolder(GetRequesterToken(), mm->T("Browse"), Path(g_Config.currentDirectory),
+				[this](std::string_view value, int) {
+					if (value.empty()) return;
+					const size_t gamesTab = recentTabShown_ ? 1 : 0;
+					if (gamesTab < gameBrowsers_.size()) gameBrowsers_[gamesTab]->SetPath(Path(value));
+					if (tabHolder_) tabHolder_->SetCurrentTab((int)gamesTab);
+				});
+		});
+	}
 	dashboardClock_ = brandBar->Add(new TextView("--:--", ALIGN_RIGHT, true,
 		new LinearLayoutParams(WRAP_CONTENT, FILL_PARENT)));
 	dashboardClock_->SetTextColor(0xFFE0E7F0);
