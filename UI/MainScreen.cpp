@@ -253,7 +253,7 @@ void MainScreen::CreateRecentTab() {
 	scrollView->Add(tabRecentGames);
 	gameBrowsers_.push_back(tabRecentGames);
 
-	tabHolder_->AddTab(mm->T("Recent"), ImageID("I_START"), tabContainer);
+	tabHolder_->AddTab(mm->T("Library"), ImageID("I_START"), tabContainer);
 	tabRecentGames->OnChoice.Handle(this, &MainScreen::OnGameSelectedForDashboard);
 	tabRecentGames->OnHoldChoice.Handle(this, &MainScreen::OnGameSelected);
 	tabRecentGames->OnHighlight.Handle(this, &MainScreen::OnGameHighlight);
@@ -631,7 +631,6 @@ void MainScreen::CreateViews() {
 	dashboardClock_->SetTextColor(0xFFE0E7F0);
 
 	AnchorLayout *dashboard = root_->Add(new AnchorLayout(new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0f)));
-	dashboard->Add(new DashboardAmbientView(new AnchorLayoutParams(FILL_PARENT, FILL_PARENT, 0, 0, 0, 0)));
 	LinearLayout *rootLayout = new LinearLayout(ORIENT_VERTICAL,
 		new AnchorLayoutParams(FILL_PARENT, FILL_PARENT, 0, 0, 0, 0));
 	rootLayout->SetSpacing(0.0f);
@@ -664,7 +663,6 @@ void MainScreen::CreateViews() {
 	dashboardPageDots_->SetSpacing(7.0f);
 	dashboardPageDots_->SetContentGravity(Gravity::G_HCENTER);
 	dashboardPageDots_->SetVisibility(V_GONE);
-	dashboard->Add(new DashboardWaveView(new AnchorLayoutParams(FILL_PARENT, 52.0f, NONE, NONE, NONE, 0, Centering::Horizontal)));
 
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);
