@@ -411,6 +411,9 @@ typedef struct SceNetAdhocMatchingMemberInternal {
 
   // Data was sent to a peer that has left the group: DATA_TIMEOUT at this time instead of DATA_ACK.
   u64_le dataTimeoutAt;
+
+  // A P2P partner this console cancelled: it's known only from its hellos now, but still gets a BYE.
+  s32_le cancelledPartner;
 } SceNetAdhocMatchingMemberInternal;
 
 
