@@ -474,13 +474,13 @@ void GameInfo::FinishPendingTextureLoads(Draw::DrawContext *draw) {
 		return;
 	}
 	if (icon.dataLoaded && !icon.texture) {
-		SetupTexture(draw, icon, 2048, 2048);
+		SetupTexture(draw, icon, 4096, 4096);
 	}
 	if (pic0.dataLoaded && !pic0.texture) {
-		SetupTexture(draw, pic0);
+		SetupTexture(draw, pic0, 8192, 8192);
 	}
 	if (pic1.dataLoaded && !pic1.texture) {
-		SetupTexture(draw, pic1);
+		SetupTexture(draw, pic1, 8192, 8192);
 	}
 }
 
