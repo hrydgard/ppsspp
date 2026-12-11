@@ -33,7 +33,7 @@ they can't be dropped this way.)
 | `PVR_BAD_16BIT_TEXFORMATS` | Vulkan | all IMGTEC | ? | |
 | `PVR_UNUSED_DYNAMIC_UBO_OVERRUN` | Vulkan | all IMGTEC | BXM-8-256 | F1 2009 page faults |
 | `maxCullDistances = 0` | Vulkan | all IMGTEC | BXM-8-256 | Not a bug flag, but the same kind of workaround |
-| `ADRENO_SAMPLE_SHADING_BROKEN` | Vulkan | Adreno 7xx, 8xx and X (not Turnip) | 840 (driver 512.842.19) | With MSAA, per-sample shading (on for draws that can discard) corrupts the image in small blocks: OutRun 2006's car, scenery and HUD. Sync validation is clean and a full barrier before each pass doesn't help. The 630 (driver 415) is fine; the 7xx and X1-85 are unchecked. Without it, alpha-tested edges get no antialiasing within the texture |
+| `ADRENO_SAMPLE_SHADING_BROKEN` | Vulkan | Adreno 6xx, 7xx, 8xx and X (not Turnip) | 840 (driver 512.842.19), 650 (Quest 2, driver 819) | With MSAA, per-sample shading (on for draws that can discard) corrupts the image in small blocks: OutRun 2006's car, scenery and HUD, white speckles in Colin McRae Rally 2005's trees. Sync validation is clean and a full barrier before each pass doesn't help. The 630 (driver 415) was fine, so this may be the driver rather than the chip; the 7xx and X1-85 are unchecked. Without it, alpha-tested edges get no antialiasing within the texture |
 
 ## Already bounded
 

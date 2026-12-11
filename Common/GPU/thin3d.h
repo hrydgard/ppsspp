@@ -783,7 +783,7 @@ public:
 
 	Bugs GetBugs() const { return bugs_; }
 	// Headless --ignore-gpu-bugs: drop a workaround, to check whether a GPU still needs it.
-	void CureBug(uint32_t bug) { bugs_.Cure(bug); }
+	virtual void CureBug(uint32_t bug) { bugs_.Cure(bug); }
 
 	virtual void Wait() {}
 
