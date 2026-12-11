@@ -689,11 +689,12 @@ void GameBrowser::Refresh() {
 		pinButton->SetRoundCorners();
 	}
 
-	if (path_.GetPath().empty()) {
+	// Keep the dashboard clean; folder import is available in the header.
+	if (path_.GetPath().empty() && !gridStyle) {
 		Add(new TextView(mm->T("UseBrowseOrLoad", "Use Browse to choose a folder, or Load to choose a file.")));
 	}
 
-	if (!lastText_.empty()) {
+	if (!gridStyle && !lastText_.empty()) {
 		Add(new Spacer());
 		Choice *lastChoice = Add(new Choice(lastText_, ImageID("I_LINK_OUT"), new UI::LinearLayoutParams(UI::WRAP_CONTENT, UI::WRAP_CONTENT, Margins(0, 0, 0, 12))));
 		lastChoice->OnClick.Add([lastLink = lastLink_](UI::EventParams &) {
