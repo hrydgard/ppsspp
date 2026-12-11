@@ -940,8 +940,9 @@ namespace MainWindow {
 			}
 
 			if (sizeChanged) {
-				// Check that we're not in a resize that we ourselves are performing.
-				if (g_Config.bFullScreen && !g_inForcedResize) {
+				// Check that we're not in a resize that we ourselves are performing. Minimizing also
+				// changes the size, but the window comes back at monitor size when restored.
+				if (g_Config.bFullScreen && !g_inForcedResize && wp.showCmd != SW_SHOWMINIMIZED) {
 					MONITORINFO mi = {sizeof(mi)};
 					if (GetMonitorInfo(MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST), &mi)) {
 						const int monWidth = mi.rcMonitor.right - mi.rcMonitor.left;
