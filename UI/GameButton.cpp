@@ -104,9 +104,9 @@ static ImageID ChooseGameIcon(const std::shared_ptr<GameInfo> &ginfo) {
 void GameButton::GetContentDimensions(const UIContext &dc, float &w, float &h) const {
 	switch (viewMode_) {
 	case GameBrowserViewMode::GRID:
-		// Larger cover tiles give the horizontal console carousel more presence.
+		// Wide 16:9-style tiles, like the PS5 home screen app row.
 		w = 190 * g_Config.fGameGridScale;
-		h = 190 * g_Config.fGameGridScale;
+		h = 120 * g_Config.fGameGridScale;
 		break;
 	case GameBrowserViewMode::LIST:
 		w = 500;
@@ -246,11 +246,13 @@ void GameButton::Draw(UIContext &dc) {
 
 			float tw = texture->Width();
 			float th = texture->Height();
-			// Adjust position so we don't stretch the image vertically or horizontally.
-			// Make sure it's not wider than 144 (like Doom Legacy homebrew), ugly in the grid mode.
+			// Fit the PSP artwork inside a wide tile without distorting its aspect ratio.
 			float nw = std::min(iconBounds.h * tw / th, (float)iconBounds.w);
+			float nh = nw * th / tw;
 			iconBounds.x += (iconBounds.w - nw) / 2.0f;
+			iconBounds.y += (iconBounds.h - nh) / 2.0f;
 			iconBounds.w = nw;
+			iconBounds.h = nh;
 		}
 
 		if (iconYOffset) {
@@ -267,11 +269,12 @@ void GameButton::Draw(UIContext &dc) {
 		const float focusTarget = HasFocus() ? 1.0f : 0.0f;
 		focusScale_ += (focusTarget - focusScale_) * std::min(1.0f, animationDelta * 13.0f);
 		if (viewMode_ == GameBrowserViewMode::GRID && focusScale_ > 0.001f) {
-			const float grow = iconBounds.w * 0.25f * focusScale_;
-			iconBounds.x -= grow;
-			iconBounds.y -= grow;
-			iconBounds.w += grow * 2.0f;
-			iconBounds.h += grow * 2.0f;
+			const float growX = iconBounds.w * 0.25f * focusScale_;
+			const float growY = iconBounds.h * 0.25f * focusScale_;
+			iconBounds.x -= growX;
+			iconBounds.y -= growY;
+			iconBounds.w += growX * 2.0f;
+			iconBounds.h += growY * 2.0f;
 		}
 
 		if (HasFocus()) {
