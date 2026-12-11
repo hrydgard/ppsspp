@@ -66,6 +66,18 @@ void ViewGroup::RemoveSubview(View *subView) {
 	}
 }
 
+View *ViewGroup::DetachSubview(View *subView) {
+	// Transfer ownership without deleting the view. The new parent will be set by Add().
+	for (size_t i = 0; i < views_.size(); i++) {
+		if (views_[i] == subView) {
+			views_.erase(views_.begin() + i);
+			subView->parent_ = nullptr;
+			return subView;
+		}
+	}
+	return nullptr;
+}
+
 bool ViewGroup::ContainsSubview(const View *view) const {
 	for (const View *subview : views_) {
 		if (subview == view || subview->ContainsSubview(view))
