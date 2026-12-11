@@ -656,18 +656,20 @@ void MainScreen::CreateViews() {
 	rootLayout->Add(leftColumn);
 	dashboard->Add(rootLayout);
 
-	// Game hub details sit beneath the cover rail. Selecting a tile never launches it;
-	// the dedicated Play action is the only launch control on this screen.
+	// Featured game panel: bottom-left, matching the cinematic launcher layout.
+	// Tapping a cover only selects it; this button is the sole launch action.
 	LinearLayout *selectedGameInfo = dashboard->Add(new LinearLayout(ORIENT_VERTICAL,
-		new AnchorLayoutParams(FILL_PARENT, WRAP_CONTENT, NONE, NONE, NONE, 18, Centering::Horizontal)));
-	selectedGameInfo->SetSpacing(8.0f);
+		new AnchorLayoutParams(40.0f, NONE, NONE, 46.0f)));
+	selectedGameInfo->SetSpacing(7.0f);
 	selectedGameInfo->SetPadding(Margins(0));
-	selectedGameTitle_ = selectedGameInfo->Add(new TextView("SELECT A GAME", ALIGN_HCENTER, false));
+	TextView *featuredTag = selectedGameInfo->Add(new TextView("FEATURED", ALIGN_LEFT, false));
+	featuredTag->SetTextColor(0xFFD7E6F8);
+	selectedGameTitle_ = selectedGameInfo->Add(new TextView("SELECT A GAME", ALIGN_LEFT, false));
 	selectedGameTitle_->SetTextColor(0xFFFFFFFF);
-	TextView *platformTag = selectedGameInfo->Add(new TextView("PSP  •  GAME", ALIGN_HCENTER, false));
-	platformTag->SetTextColor(0xFFB7C0CD);
-	Choice *playGame = selectedGameInfo->Add(new Choice("Play", ImageID("I_PLAY"),
-		new LinearLayoutParams(180.0f, 52.0f, Margins(0, 8, 0, 0))));
+	TextView *platformTag = selectedGameInfo->Add(new TextView("PSP  •  GAME", ALIGN_LEFT, false));
+	platformTag->SetTextColor(0xFFB7C8DC);
+	Choice *playGame = selectedGameInfo->Add(new Choice("Play Game", ImageID("I_PLAY"),
+		new LinearLayoutParams(190.0f, 52.0f, Margins(0, 12, 0, 0))));
 	playGame->SetRoundCorners(RoundCorners::All);
 	playGame->OnClick.Add([this](EventParams &) {
 		if (!selectedDashboardGamePath_.empty() && g_GameManager.GetState() != GameManagerState::INSTALLING) {
@@ -675,41 +677,9 @@ void MainScreen::CreateViews() {
 		}
 	});
 
-	// Dynamic page position for the currently focused game.
-	dashboardPageDots_ = dashboard->Add(new LinearLayout(ORIENT_HORIZONTAL,
-		new AnchorLayoutParams(FILL_PARENT, 12.0f, NONE, NONE, NONE, 72, Centering::Horizontal)));
-	dashboardPageDots_->SetSpacing(7.0f);
-	dashboardPageDots_->SetContentGravity(Gravity::G_HCENTER);
-	dashboardPageDots_->SetVisibility(V_GONE);
-
-	// Touch D-pad for moving through the game carousel. It stays on the dashboard
-	// and does not appear while a game is running.
-	LinearLayout *dpad = dashboard->Add(new LinearLayout(ORIENT_VERTICAL,
-		new AnchorLayoutParams(156.0f, 142.0f, NONE, NONE, NONE, 18, Centering::Right)));
-	dpad->SetSpacing(3.0f);
-	auto addDpadButton = [dpad](LinearLayout *row, std::string_view glyph, std::function<void()> action) {
-		Choice *button = row->Add(new Choice(glyph, new LinearLayoutParams(46.0f, 42.0f)));
-		button->SetRoundCorners(RoundCorners::All);
-		button->OnClick.Add([action](EventParams &) { action(); });
-	};
-	LinearLayout *dpadUp = dpad->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, 42.0f)));
-	dpadUp->Add(new Spacer(new LinearLayoutParams(1.0f)));
-	addDpadButton(dpadUp, "↑", [this]() {
-		if (tabHolder_) tabHolder_->SetCurrentTab(std::max(0, tabHolder_->GetCurrentTab() - 1));
-	});
-	dpadUp->Add(new Spacer(new LinearLayoutParams(1.0f)));
-	LinearLayout *dpadMiddle = dpad->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, 42.0f)));
-	addDpadButton(dpadMiddle, "←", [this]() {
-		const size_t index = recentTabShown_ ? 1 : 0;
-		if (index < gameBrowsers_.size()) gameBrowsers_[index]->FocusRelativeGame(-1);
-	});
-	addDpadButton(dpadMiddle, "↓", [this]() {
-		if (tabHolder_) tabHolder_->SetCurrentTab(std::min(2, tabHolder_->GetCurrentTab() + 1));
-	});
-	addDpadButton(dpadMiddle, "→", [this]() {
-		const size_t index = recentTabShown_ ? 1 : 0;
-		if (index < gameBrowsers_.size()) gameBrowsers_[index]->FocusRelativeGame(1);
-	});
+	// Keep the carousel unobstructed: navigation is touch-swipe or keyboard/controller,
+	// not an always-visible on-screen D-pad.
+	dashboardPageDots_ = nullptr;
 
 	if (focusButton) {
 		root_->SetDefaultFocusView(focusButton);
