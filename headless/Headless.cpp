@@ -277,8 +277,9 @@ bool RunAutoTest(HeadlessHost *headlessHost, CoreParameter &coreParameter, const
 			coreState = CORE_RUNNING_CPU;
 			headlessHost->SwapBuffers();
 			// Turn the frames over once per flip like the app. With Vulkan, a frame is only finished
-			// by presenting it, and its push buffers are only recycled by BeginFrame.
-			if (draw && GetGPUBackend() == GPUBackend::VULKAN) {
+			// by presenting it, and its push buffers are only recycled by BeginFrame. With OpenGL,
+			// the render thread only gets a frame's work when it ends.
+			if (draw && coreParameter.gpuCore != GPUCORE_SOFTWARE) {
 				if (gpu) {
 					gpu->EndHostFrame();
 				}
