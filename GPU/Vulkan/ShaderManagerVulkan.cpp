@@ -335,6 +335,13 @@ void ShaderManagerVulkan::GetShaders(int prim, u32 vertexType, VulkanVertexShade
 			_assert_msg_(success, "FS gen error: %s", genErrorString.c_str());
 			_assert_msg_(strlen(codeBuffer_) < CODE_BUFFER_SIZE, "FS length error: %d", (int)strlen(codeBuffer_));
 
+			// Experiment: PPSSPP_LOG_SHADERS prints each new fragment shader.
+			if (getenv("PPSSPP_LOG_SHADERS")) {
+				fprintf(stderr, "FSHADER %d %s\n", (int)strlen(codeBuffer_), FragmentShaderDesc(FSID).c_str());
+				if (!strcmp(getenv("PPSSPP_LOG_SHADERS"), "3") || (!strcmp(getenv("PPSSPP_LOG_SHADERS"), "2") && strstr(FragmentShaderDesc(FSID).c_str(), "Depal"))) {
+					fprintf(stderr, "FSHADERCODE BEGIN\n%s\nFSHADERCODE END\n", codeBuffer_);
+				}
+			}
 			fs = new VulkanFragmentShader(vulkan, FSID, flags, codeBuffer_);
 			fsCache_.Insert(FSID, fs);
 		}
