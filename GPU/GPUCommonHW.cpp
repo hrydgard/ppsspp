@@ -1035,9 +1035,6 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	if (draw_->GetBugs().Has(Draw::Bugs::EQUAL_DEPTH_TEST_BROKEN)) {
 		UpdateShaderDepthEqual();
 	}
-	if (PSP_CoreParameter().compat.flags().TolerantDepthEqual) {
-		UpdateTolerantDepthEqual();
-	}
 
 	// For now, turn off culling on platforms where we don't have SIMD bounding box tests, like RISC-V.
 	// True means the bounding box test is skipped (through mode, morphing, skinning), not that the draw passed it.
@@ -1410,9 +1407,6 @@ void GPUCommonHW::Execute_Bezier(u32 op, u32 diff) {
 	if (draw_->GetBugs().Has(Draw::Bugs::EQUAL_DEPTH_TEST_BROKEN)) {
 		UpdateShaderDepthEqual();
 	}
-	if (PSP_CoreParameter().compat.flags().TolerantDepthEqual) {
-		UpdateTolerantDepthEqual();
-	}
 
 	int bytesRead = 0;
 	drawEngineCommon_->SubmitCurve(control_points, indices, surface, gstate.vertType, &bytesRead, "bezier");
@@ -1495,9 +1489,6 @@ void GPUCommonHW::Execute_Spline(u32 op, u32 diff) {
 	}
 	if (draw_->GetBugs().Has(Draw::Bugs::EQUAL_DEPTH_TEST_BROKEN)) {
 		UpdateShaderDepthEqual();
-	}
-	if (PSP_CoreParameter().compat.flags().TolerantDepthEqual) {
-		UpdateTolerantDepthEqual();
 	}
 
 	int bytesRead = 0;
@@ -1592,17 +1583,6 @@ void GPUCommonHW::UpdateShaderDepthEqual() {
 		// The backend decides on shaderDepthEqual.
 		gstate_c.shaderDepthEqual = false;
 		gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_DEPTHSTENCIL_STATE | DIRTY_FRAGMENTSHADER_STATE);
-	}
-}
-
-// See TolerantDepthEqual in compat.ini. Changes to the depth state flush first, so this is the first draw with it.
-void GPUCommonHW::UpdateTolerantDepthEqual() {
-	// Exact emulation of EQUAL wins over the tolerance.
-	const bool tolerant = gstate.isDepthTestEnabled() && gstate.getDepthTestFunction() == GE_COMP_EQUAL &&
-		!gstate.isDepthWriteEnabled() && !gstate.isModeThrough() && !gstate_c.depthEqualNeedsShader;
-	if (tolerant != gstate_c.tolerantDepthEqual) {
-		gstate_c.tolerantDepthEqual = tolerant;
-		gstate_c.Dirty(DIRTY_DEPTHSTENCIL_STATE | DIRTY_VIEWPORT_UNIFORMS);
 	}
 }
 
