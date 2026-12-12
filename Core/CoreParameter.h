@@ -92,7 +92,8 @@ struct CoreParameter {
 	bool startBreak = false;
 	std::string *collectDebugOutput = nullptr;
 	bool headLess = false;   // Try to avoid messageboxes etc
-	// Headless only: allows booting a savestate without its game, for measuring performance.
+	// Allows booting a savestate without its game, for measuring performance and debugging graphics.
+	// Only set by headless and debug builds of the app. They load the state once booted.
 	bool bootFromState = false;
 	// Headless leaves out compat settings when replaying frame dumps, unless this is set.
 	bool dumpCompat = false;
