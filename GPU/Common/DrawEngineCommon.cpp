@@ -494,6 +494,39 @@ static __forceinline void BoundingBoxStep(BoundingBoxState &s, const BoundingBox
 	}
 }
 
+// The sides of BoundingBoxStep, and whether each vertex is clearly between the Z planes, by more than the rounding and
+// the culling epsilon (two steps of 16-bit depth).
+template<u32 posFmt>
+static __forceinline void BoundingBoxShortStep(BoundingBoxState &s, Vec4S32 &notInside, const BoundingBoxConsts &c, const s8 *p0, const s8 *p1, const s8 *p2, const s8 *p3) {
+	Vec4F32 objX = BoundingBoxPos<posFmt>(p0);
+	Vec4F32 objY = BoundingBoxPos<posFmt>(p1);
+	Vec4F32 objZ = BoundingBoxPos<posFmt>(p2);
+	Vec4F32 unused = BoundingBoxPos<posFmt>(p3);
+	Vec4F32::Transpose(objX, objY, objZ, unused);
+
+	const Vec4F32 x = (objX.MulLane<0>(c.col0) + objY.MulLane<0>(c.col1)) + (objZ.MulLane<0>(c.col2) + c.tx);
+	const Vec4F32 y = (objX.MulLane<1>(c.col0) + objY.MulLane<1>(c.col1)) + (objZ.MulLane<1>(c.col2) + c.ty);
+	const Vec4F32 z = (objX.MulLane<2>(c.col0) + objY.MulLane<2>(c.col1)) + (objZ.MulLane<2>(c.col2) + c.tz);
+	const Vec4F32 w = (objX.MulLane<3>(c.col0) + objY.MulLane<3>(c.col1)) + (objZ.MulLane<3>(c.col2) + c.tw);
+
+	const Vec4F32 zero = Vec4F32::Zero();
+	s.insideLeft |= (x + w).CompareGe(zero);
+	s.insideRight |= (w - x).CompareGe(zero);
+	s.insideTop |= (y + w).CompareGe(zero);
+	s.insideBottom |= (w - y).CompareGe(zero);
+	const Vec4F32 limit = w * 0.9999f;
+	// Written so that NaN counts as not inside.
+	notInside |= Vec4S32::Splat(-1).AndNot((limit - z).CompareGt(zero) & (limit + z).CompareGt(zero));
+}
+
+// Whether everything clearly between the Z planes lands strictly inside the depth range.
+static bool ViewportInsideDepthRange() {
+	const float center = gstate.getViewportZCenter();
+	const float scale = fabsf(gstate.getViewportZScale());
+	// A tiny scale could still round onto the limit.
+	return scale >= 256.0f && center - scale >= gstate.getDepthRangeMin() && center + scale <= gstate.getDepthRangeMax();
+}
+
 // Four vertices at a time, one per lane: the whole fours, then the rest as one more, with the last vertex filling
 // its lanes, which changes nothing. Clamping to the last vertex in every iteration instead cost more instructions
 // than the transform.
@@ -512,6 +545,36 @@ static void ScanBoundingBox(BoundingBoxState &result, const float *cullMatrix, c
 	// A local, so that it stays in registers.
 	BoundingBoxState s;
 	int i = 0;
+	if (vertexCount >= 32 && ViewportInsideDepthRange()) {
+		// A vertex clearly between the Z planes can't change any of the decisions that need screen Z, except whether
+		// the draw is flat, and the first four vertices usually show it isn't. So take the short step, which
+		// doesn't divide, for as long as the vertices allow.
+		BoundingBoxStep<posFmt, depthClip>(s, c,
+			BoundingBoxVertex<idxFmt>(srcdata, idata, stride, 0), BoundingBoxVertex<idxFmt>(srcdata, idata, stride, 1),
+			BoundingBoxVertex<idxFmt>(srcdata, idata, stride, 2), BoundingBoxVertex<idxFmt>(srcdata, idata, stride, 3));
+		i = 4;
+		// Vertices behind the near plane and NaN aren't in minZ and maxZ.
+		const float minZ = std::min(std::min(s.minZ[0], s.minZ[1]), std::min(s.minZ[2], s.minZ[3]));
+		const float maxZ = std::max(std::max(s.maxZ[0], s.maxZ[1]), std::max(s.maxZ[2], s.maxZ[3]));
+		if (minZ < maxZ) {
+			while (i + 16 <= vertexCount) {
+				Vec4S32 notInside = Vec4S32::Zero();
+				for (int j = i; j < i + 16; j += 4) {
+					BoundingBoxShortStep<posFmt>(s, notInside, c,
+						BoundingBoxVertex<idxFmt>(srcdata, idata, stride, j), BoundingBoxVertex<idxFmt>(srcdata, idata, stride, j + 1),
+						BoundingBoxVertex<idxFmt>(srcdata, idata, stride, j + 2), BoundingBoxVertex<idxFmt>(srcdata, idata, stride, j + 3));
+				}
+				if (AnyCompareBitsSet(notInside)) {
+					// Redo these with the full step, and stay with it.
+					break;
+				}
+				// Clearly inside both.
+				s.insideNear = Vec4S32::Splat(-1);
+				s.insideFar = Vec4S32::Splat(-1);
+				i += 16;
+			}
+		}
+	}
 	for (; i + 4 <= vertexCount; i += 4) {
 		BoundingBoxStep<posFmt, depthClip>(s, c,
 			BoundingBoxVertex<idxFmt>(srcdata, idata, stride, i), BoundingBoxVertex<idxFmt>(srcdata, idata, stride, i + 1),

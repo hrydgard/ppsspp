@@ -314,7 +314,7 @@ bool TestBoundingBoxFast() {
 	BoundingBoxRng rng;
 	VertexDecoderOptions opts{};
 	std::vector<u8> verts, inds;
-	int culled = 0, passed = 0, mismatches = 0;
+	int culled = 0, passed = 0, mismatches = 0, ordinaryDraws = 0;
 
 	for (int trial = 0; trial < 30000; trial++) {
 		const u32 vtype = posFormats[rng.Int(3)] | idxFormats[rng.Int(4)] | (rng.Int(2) ? GE_VTYPE_TC_16BIT | GE_VTYPE_COL_8888 : 0);
@@ -337,6 +337,17 @@ bool TestBoundingBoxFast() {
 		gstate.maxz = (GE_CMD_MAXZ << 24) | (rng.Int(2) ? 0xFFFF : 30000 + rng.Int(35535));
 		gstate.depthClipEnable = (GE_CMD_DEPTHCLIPENABLE << 24) | rng.Int(2);
 
+		if (trial % 16 == 0) {
+			// An ordinary large draw, mostly or entirely between the Z planes, which takes the short step.
+			const float zScale = rng.Float(0.0f, 0.5f);
+			const float ordinary[16] = { 1.0f, 0, 0, 0, 0, 1.0f, 0, 0, 0, 0, rng.Int(4) ? zScale : 0.0f, rng.Float(-0.2f, 0.2f), rng.Float(-1.0f, 1.0f), 0, rng.Float(-0.5f, 0.5f), 1.0f };
+			memcpy(matrix, ordinary, sizeof(matrix));
+			const float scale = rng.Float(100.0f, 32767.0f);
+			gstate.viewportzscale = (GE_CMD_VIEWPORTZSCALE << 24) | ToFloat24(rng.Int(2) ? scale : -scale);
+			gstate.viewportzcenter = (GE_CMD_VIEWPORTZCENTER << 24) | ToFloat24(rng.Int(2) ? scale : 32767.5f);
+			ordinaryDraws++;
+		}
+
 		ClipInfoFlags refFlags{}, flags{};
 		const bool refResult = RefBoundingBoxFunc(vtype)(matrix, verts.data(), inds.data(), count, &dec, &refFlags);
 		const bool result = DrawEngineCommon::TestBoundingBoxFast(matrix, verts.data(), inds.data(), count, &dec, vtype, &flags);
@@ -346,7 +357,7 @@ bool TestBoundingBoxFast() {
 		}
 		(refResult ? passed : culled)++;
 	}
-	printf("%d draws culled, %d passed\n", culled, passed);
+	printf("%d draws culled, %d passed, %d ordinary large ones\n", culled, passed, ordinaryDraws);
 	EXPECT_EQ_INT(mismatches, 0);
 	// Both outcomes need plenty of cases for the comparison to mean anything.
 	EXPECT_TRUE(culled > 3000 && passed > 3000);
@@ -359,21 +370,26 @@ bool TestBoundingBoxFast() {
 		const int count = 256;
 		MakeBoundingBoxDraw(rng, dec, vtype, count, count, verts, inds);
 		const float matrix[16] = { 1.2f, 0, 0, 0, 0, 1.5f, 0, 0, 0, 0, -1.0f, -1.0f, 0, 0, 0.9f, 1.1f };
+		// All of the draw is between the Z planes.
+		const float insideMatrix[16] = { 1.2f, 0, 0, 0, 0, 1.5f, 0, 0, 0, 0, 0.2f, 0.1f, 0, 0, 0.1f, 1.1f };
+		gstate.viewportzscale = (GE_CMD_VIEWPORTZSCALE << 24) | ToFloat24(-32767.0f);
+		gstate.viewportzcenter = (GE_CMD_VIEWPORTZCENTER << 24) | ToFloat24(32767.5f);
 		gstate.minz = (GE_CMD_MINZ << 24);
 		gstate.maxz = (GE_CMD_MAXZ << 24) | 0xFFFF;
 		const int reps = 20000;
-		for (int pass = 0; pass < 2; pass++) {
+		for (int pass = 0; pass < 4; pass++) {
+			const float *m = pass < 2 ? matrix : insideMatrix;
 			ClipInfoFlags flags{};
 			int sum = 0;
 			const double start = time_now_d();
 			for (int r = 0; r < reps; r++) {
-				if (pass == 0)
-					sum += RefTestBoundingBoxFast<GE_VTYPE_POS_16BIT, GE_VTYPE_IDX_NONE>(matrix, verts.data(), nullptr, count, &dec, &flags);
+				if ((pass & 1) == 0)
+					sum += RefTestBoundingBoxFast<GE_VTYPE_POS_16BIT, GE_VTYPE_IDX_NONE>(m, verts.data(), nullptr, count, &dec, &flags);
 				else
-					sum += DrawEngineCommon::TestBoundingBoxFast(matrix, verts.data(), nullptr, count, &dec, vtype, &flags);
+					sum += DrawEngineCommon::TestBoundingBoxFast(m, verts.data(), nullptr, count, &dec, vtype, &flags);
 			}
 			const double ns = (time_now_d() - start) * 1e9 / ((double)reps * count);
-			printf("%s: %.2f ns per vertex (%d)\n", pass == 0 ? "one at a time" : "four at a time", ns, sum);
+			printf("%s%s: %.2f ns per vertex (%d)\n", (pass & 1) == 0 ? "one at a time" : "four at a time", pass < 2 ? "" : ", between the Z planes", ns, sum);
 		}
 	}
 
