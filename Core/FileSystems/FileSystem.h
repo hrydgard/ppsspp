@@ -169,6 +169,8 @@ public:
 	virtual bool     ComputeRecursiveDirSizeIfFast(const std::string &path, int64_t *size) = 0;
 	virtual void     Describe(char *buf, size_t size) const = 0;
 	virtual std::shared_ptr<BlockDevice> GetBlockDevice() { return std::shared_ptr<BlockDevice>(); }
+	// The disc image on the host that a file stands in for, see DiscImageMemstickFileSystem. Empty if none.
+	virtual Path GetDiscImage(std::string_view path) { return Path(); }
 };
 
 

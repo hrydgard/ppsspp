@@ -74,6 +74,7 @@
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/FileSystems/ISOFileSystem.h"
 #include "Core/FileSystems/DirectoryFileSystem.h"
+#include "Core/FileSystems/DiscImageMemstickFileSystem.h"
 #include "Core/LuaContext.h"
 #include "Core/Loaders.h"
 #include "Core/PSPLoaders.h"
@@ -353,6 +354,19 @@ static void ShowCompatWarnings(const Compatibility &compat) {
 
 extern const std::string INDEX_FILENAME;
 
+// Whether the disc images in PPSSPP's current games folder go in the XMB's game list.
+static bool ShouldListDiscImagesInXMB() {
+	if (g_CoreParameter.fileToStart.GetFilename() != "vshmain.prx") {
+		return false;
+	}
+	if (g_Config.currentDirectory.empty() || !g_Config.currentDirectory.IsLocalType()) {
+		return false;
+	}
+	// With ARK installed, its vshctrl lists the ones in ms0:/ISO.
+	return !File::Exists(GetSysDirectory(DIRECTORY_SAVEDATA) / "ARK_01234/FLASH0.ARK") &&
+		!File::Exists(g_Config.nandRootDirectory / "flash0/kd/ark_vshctrl.prx");
+}
+
 static void MountFileSystems() {
 	FileSystemFlags memstickFlags = FileSystemFlags::SIMULATE_FAT32 | FileSystemFlags::CARD;
 
@@ -363,7 +377,12 @@ static void MountFileSystems() {
 		memstickFlags |= FileSystemFlags::STRIP_PSP;
 	}
 
-	auto memstickSystem = std::make_shared<DirectoryFileSystem>(&pspFileSystem, g_Config.memStickDirectory, memstickFlags);
+	std::shared_ptr<DirectoryFileSystem> memstickSystem;
+	if (ShouldListDiscImagesInXMB()) {
+		memstickSystem = std::make_shared<DiscImageMemstickFileSystem>(&pspFileSystem, g_Config.memStickDirectory, memstickFlags, g_Config.currentDirectory);
+	} else {
+		memstickSystem = std::make_shared<DirectoryFileSystem>(&pspFileSystem, g_Config.memStickDirectory, memstickFlags);
+	}
 
 	pspFileSystem.Mount("ms0:", memstickSystem);
 	pspFileSystem.Mount("fatms0:", memstickSystem);

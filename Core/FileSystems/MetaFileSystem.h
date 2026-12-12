@@ -147,6 +147,7 @@ public:
 	PSPDevType DevType(u32 handle) override;
 	FileSystemFlags Flags() const override { return FileSystemFlags::NONE; }
 	u64  FreeDiskSpace(const std::string &path) override;
+	Path GetDiscImage(std::string_view path) override;
 
 	// Convenience helper - returns < 0 on failure.
 	// Fails (without allocating) if the file is larger than maxSize.

@@ -470,6 +470,7 @@
     <ClCompile Include="EmuThread.cpp" />
     <ClCompile Include="FileLoaders\ZipFileLoader.cpp" />
     <ClCompile Include="FileSystems\BlobFileSystem.cpp" />
+    <ClCompile Include="FileSystems\DiscImageMemstickFileSystem.cpp" />
     <ClCompile Include="FrameTiming.cpp" />
     <ClCompile Include="HLE\AtracCtx.cpp" />
     <ClCompile Include="HLE\AtracCtx2.cpp" />
@@ -850,6 +851,7 @@
     <ClInclude Include="EmuThread.h" />
     <ClInclude Include="FileLoaders\ZipFileLoader.h" />
     <ClInclude Include="FileSystems\BlobFileSystem.h" />
+    <ClInclude Include="FileSystems\DiscImageMemstickFileSystem.h" />
     <ClInclude Include="FrameTiming.h" />
     <ClInclude Include="HLE\AtracBase.h" />
     <ClInclude Include="HLE\AtracCtx.h" />
