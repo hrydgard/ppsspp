@@ -88,7 +88,11 @@ Two separate things:
 
 - **Game**: the memory stick list shows PSP games, PS1 EBOOTs and homebrew with icons and info.
   Homebrew and PS1 games launch from it; PSN titles stop at "The copyright protection information
-  is invalid (8010850E)", since there's no licence (`PSP/LICENSE/*.RIF`). A game that exits goes
+  is invalid (8010850E)", since there's no licence (`PSP/LICENSE/*.RIF`). Converted PS1 EBOOTs
+  (popstation and similar) have no content ID at `DATA.PSP` + 0x560 or DRM type at +0x590, where the
+  XMB looks, only code. `ApplyVshConvertedPS1Patch()` makes game_plugin treat an EBOOT without an ID
+  as free, from 4.00 on; earlier versions still refuse them. PS1 games launch through `sceKernelLoadExecVSHMs5` (API type 0x144) from 6.00, and
+  `sceKernelLoadExecVSHMs4` (0x143) before that. A game that exits goes
   back to the XMB, as on a PSP. The Saved Data Utility lists saves: it needed the raw stick device
   `msstor0p1:/` (pspautotests `io/msstor/msstor`) and `sceSdGetLastIndex` without a key.
 - **Photo**: folders under `PICTURE/` list with thumbnails, and JPEG and PNG open full screen (R
