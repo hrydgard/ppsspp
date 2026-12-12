@@ -1089,6 +1089,7 @@ static constexpr ConfigSetting graphicsSettings[] = {
 
 	ConfigSetting("DisplayRefreshRate", SETTING(g_Config, iDisplayRefreshRate), 60, CfgFlag::PER_GAME)
 		.Label(I18NCat::DEVELOPER, "Display refresh rate").Range(60, 1000).Units("Hz"),
+	ConfigSetting("DisplayRefreshRateToggle", SETTING(g_Config, sDisplayRefreshRateToggle), "60,90,120", CfgFlag::PER_GAME),
 };
 
 static int LegacyVolumeToNewVolume(int legacy, int max) {

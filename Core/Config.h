@@ -327,6 +327,8 @@ public:
 	bool bCameraMirrorHorizontal;
 	int iDisplayFramerateMode;  // enum DisplayFramerateMode. Android-only.
 	int iDisplayRefreshRate = 60;
+	// Comma-separated list of emulated refresh rates that the "Refresh rate toggle" key cycles through.
+	std::string sDisplayRefreshRateToggle;
 
 	// These two combined choose the presentation mode.
 	// vsync = false: Immediate

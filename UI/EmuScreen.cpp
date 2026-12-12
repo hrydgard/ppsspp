@@ -17,6 +17,7 @@
 
 #include "ppsspp_config.h"
 
+#include <algorithm>
 #include <functional>
 
 using namespace std::placeholders;
@@ -815,6 +816,49 @@ static void ShowFpsLimitNotice() {
 	g_OSD.SetFlags("altspeed", OSDMessageFlags::Transparent);
 }
 
+// Cycles the emulated PSP display refresh rate (vblanks per second) through the comma-separated list in
+// g_Config.sDisplayRefreshRateToggle. Emulated time keeps running in real time, so audio (which is clocked
+// by emulated time, not by vblanks) is unaffected. Games that pace themselves by vblanks run faster or
+// smoother, depending on whether their logic is tied to frames.
+static void CycleDisplayRefreshRate() {
+	std::vector<std::string_view> parts;
+	SplitString(g_Config.sDisplayRefreshRateToggle, ',', parts);
+	std::vector<int> rates;
+	for (std::string_view part : parts) {
+		int rate = atoi(std::string(StripSpaces(part)).c_str());
+		// Same range as the Display refresh rate setting.
+		if (rate >= 60 && rate <= 1000) {
+			rates.push_back(rate);
+		}
+	}
+	if (rates.empty()) {
+		rates = { 60, 90, 120 };
+	}
+
+	const int current = g_Config.iDisplayRefreshRate;
+	int next = rates[0];
+	auto iter = std::find(rates.begin(), rates.end(), current);
+	if (iter != rates.end()) {
+		++iter;
+		next = iter != rates.end() ? *iter : rates[0];
+	} else {
+		// The current rate isn't in the list (set in developer settings?), go to the next higher one.
+		for (int rate : rates) {
+			if (rate > current) {
+				next = rate;
+				break;
+			}
+		}
+	}
+	g_Config.iDisplayRefreshRate = next;
+
+	auto dev = GetI18NCategory(I18NCat::DEVELOPER);
+	char temp[128];
+	snprintf(temp, sizeof(temp), "%s: %d Hz", dev->T_cstr("Display refresh rate"), next);
+	g_OSD.Show(OSDType::STATUS_ICON, temp, "", "I_FAST_FORWARD", 1.5f, "refreshrate");
+	g_OSD.SetFlags("refreshrate", OSDMessageFlags::Transparent);
+}
+
 // NOTE: This is unsynchronized! We should have as little as possible in here.
 void EmuScreen::OnVKey(VirtKey virtualKeyCode, bool down) {
 	if (!IsOnTop())
@@ -1176,6 +1220,12 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 			PSP_CoreParameter().fastForward = true;
 		} else {
 			PSP_CoreParameter().fastForward = false;
+		}
+		break;
+
+	case VIRTKEY_REFRESH_RATE_TOGGLE:
+		if (down && !NetworkWarnUserIfOnlineAndCantSpeed()) {
+			CycleDisplayRefreshRate();
 		}
 		break;
 
