@@ -320,6 +320,7 @@ struct GLRStep {
 			GLRRenderPassAction color;
 			GLRRenderPassAction depth;
 			GLRRenderPassAction stencil;
+			int numDraws;  // Includes clears.
 		} render;
 		struct {
 			GLRFramebuffer *src;
