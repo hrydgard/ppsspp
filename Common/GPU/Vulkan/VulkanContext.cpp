@@ -988,6 +988,13 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		break;
 
 	case VULKAN_VENDOR_ARM:
+		// The name heuristic below reads Mali-G1-Ultra as G1. On Arm's driver,
+		// match the architecture and product major fields of the GPU ID instead.
+		if (props.apiVersion >= VK_API_VERSION_1_2 && GetPhysicalDeviceProperties().driverID == VK_DRIVER_ID_ARM_PROPRIETARY &&
+			((props.deviceID >> 16) & 0xF00F) == 0xE000) {
+			devicePerfClass_ = PerfClass::FAST;
+			break;
+		}
 		devicePerfClass_ = PerfClass::SLOW;
 		{
 			// Parse the device name as an ultra rough heuristic.
