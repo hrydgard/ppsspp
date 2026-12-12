@@ -1894,6 +1894,73 @@ static void ApplyVshHomebrewPatches(u32 start, u32 end) {
 		discId ? "patched" : "not found", headerType ? "patched" : "not found", headerBytesRetargeted ? "patched" : "not found");
 }
 
+// Lets the XMB launch PS1 EBOOTs made by converters like popstation, which it otherwise refuses with
+// "The copyright protection information is invalid (8010850E)". game_plugin reads a 48-byte content ID
+// at DATA.PSP + 0x560 and a DRM type after it, and unless the type has 0x01000000 (free) set, it wants
+// a licence file. Converted EBOOTs have a plain ELF as DATA.PSP, with code at that offset.
+//
+// This sets the free bit if the ID doesn't start with a letter. PSN titles always have an ID there
+// ("UP9000-..."), so they still need their licence.
+//
+// The function is the same in every game_plugin.prx from 4.00 to 6.61 up to the end of the pattern.
+// Before 4.00 there's no DRM type.
+static void ApplyVshConvertedPS1Patch(u32 start, u32 end) {
+	static const u32 pattern[] = {
+		0x24C60560,  // addiu a2, a2, 0x560
+		0x0C000000,  // jal sceIoLseek
+		0x00000000,  // li a3, 0
+		0x04600000,  // bltz v1, fail
+		0x00000000,  // (start of loading an error code)
+		0x02602821,  // move a1, s3
+		0x02402021,  // move a0, s2
+		0x0C000000,  // jal sceIoRead
+		0x24060030,  // li a2, 0x30
+		0x04400000,  // bltz v0, fail
+		0x02802821,  // move a1, s4
+		0x02402021,  // move a0, s2
+		0x0C000000,  // jal sceIoRead
+		0x24060004,  // li a2, 4
+	};
+	static const u32 mask[] = {
+		0xFFFFFFFF, 0xFC000000, 0x00000000, 0xFFFF0000, 0x00000000, 0xFFFFFFFF, 0xFFFFFFFF,
+		0xFC000000, 0xFFFFFFFF, 0xFFFF0000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFC000000, 0xFFFFFFFF,
+	};
+	const int count = ARRAY_SIZE(pattern);
+
+	// What follows turns the read's result into the return value in s0, and jumps to the cleanup.
+	const u32 func = FindUniqueCode(start, end, pattern, mask, count);
+	u32 jump = 0;
+	for (u32 addr = func + (count + 2) * 4; func && addr <= func + (count + 4) * 4 && addr + 8 <= end; addr += 4) {
+		if ((Memory::ReadUnchecked_U32(addr) >> 26) == 2) {
+			jump = addr;
+			break;
+		}
+	}
+	if (!jump) {
+		INFO_LOG(Log::sceModule, "game_plugin converted PS1 EBOOT patch: not found");
+		return;
+	}
+
+	// Dropping the check that the seek worked makes room between the reads. The callers only check
+	// the return value for errors (negative), so s0 can be the 0 or 1 from the comparison.
+	const u32 readIDCall = Memory::ReadUnchecked_U32(func + 7 * 4);
+	const u32 failBranch = Memory::ReadUnchecked_U32(func + 9 * 4);
+	Memory::WriteUnchecked_U32(0x02602821, func + 3 * 4);  // move a1, s3
+	Memory::WriteUnchecked_U32(0x02402021, func + 4 * 4);  // move a0, s2
+	Memory::WriteUnchecked_U32(readIDCall, func + 5 * 4);  // jal sceIoRead
+	Memory::WriteUnchecked_U32(0x24060030, func + 6 * 4);  // li a2, 0x30
+	Memory::WriteUnchecked_U32(0x04400000 | ((failBranch + 2) & 0xFFFF), func + 7 * 4);  // bltz v0, fail (moved up by two)
+	Memory::WriteUnchecked_U32(0x92700000, func + 8 * 4);  // lbu s0, 0(s3)
+	Memory::WriteUnchecked_U32(0x2E100041, func + 9 * 4);  // sltiu s0, s0, 'A'
+	Memory::WriteUnchecked_U32(0x92830000, func + count * 4);  // lbu v1, 0(s4)
+	Memory::WriteUnchecked_U32(0x00701825, func + (count + 1) * 4);  // or v1, v1, s0
+	for (u32 addr = func + (count + 2) * 4; addr < jump; addr += 4) {
+		Memory::WriteUnchecked_U32(0, addr);
+	}
+	Memory::WriteUnchecked_U32(0xA2830000, jump + 4);  // sb v1, 0(s4)
+	INFO_LOG(Log::sceModule, "game_plugin converted PS1 EBOOT patch: patched at %08x", func);
+}
+
 static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 loadAddress, bool fromTop, std::string *error_string, u32 *magic, std::string_view filename, u32 &error, const u8 *prxSeed = nullptr, const u32 *fuseId = nullptr) {
 	// The magic reads below need four bytes, and the ~SCE branch another four after that. Everything
 	// downstream checks its own sizes; this is just so we can look at the magic at all. The PBP path
@@ -2263,6 +2330,8 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 
 	if (equals(module->nm.name, "vsh_module")) {
 		ApplyVshHomebrewPatches(module->memoryBlockAddr, module->memoryBlockAddr + module->memoryBlockSize);
+	} else if (equals(module->nm.name, "game_plugin_module")) {
+		ApplyVshConvertedPS1Patch(module->memoryBlockAddr, module->memoryBlockAddr + module->memoryBlockSize);
 	}
 
 	// Let's also get a truncated version.
