@@ -1025,8 +1025,7 @@ struct JitMismatch {
 				}
 			}
 		}
-		// TODO: Only the steps track bounds for float UVs in through mode. Undecided which way to go.
-		if (tcStep != &VertexDecoder::Step_TcFloatThrough && memcmp(&refBounds, &jitBounds, sizeof(refBounds)) != 0) {
+		if (memcmp(&refBounds, &jitBounds, sizeof(refBounds)) != 0) {
 			record("bounds", tcStep, 0, StringFromFormat("steps %d,%d-%d,%d vs jit %d,%d-%d,%d",
 				refBounds.minU, refBounds.minV, refBounds.maxU, refBounds.maxV, jitBounds.minU, jitBounds.minV, jitBounds.maxU, jitBounds.maxV));
 		}
