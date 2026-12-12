@@ -189,6 +189,11 @@ void FirmwareScreen::CreateSettingsViews(UI::ViewGroup *parent, bool inPopup) {
 		LaunchVSH();
 	});
 	launch->SetEnabled(!gameRunning && info_.hasVsh && FirmwareVersionSupportsVSH(info_.version));
+	if (info_.hasVsh) {
+		// XmbDiscImageSource
+		static const char *discImageSources[] = { "Current games folder", "ISO folder on the memory stick" };
+		launchGroup->Add(new PopupMultiChoice(&g_Config.iXmbDiscImageSource, sy->T("Show ISOs in the XMB from"), discImageSources, 0, ARRAY_SIZE(discImageSources), I18NCat::SYSTEM, screenManager()));
+	}
 
 	if (System_GetPropertyBool(SYSPROP_HAS_FILE_BROWSER)) {
 		Choice *install = actions->Add(new Choice(iz->T("Install PSP firmware update"), ImageID("I_FOLDER_UPLOAD")));

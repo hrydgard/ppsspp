@@ -354,17 +354,22 @@ static void ShowCompatWarnings(const Compatibility &compat) {
 
 extern const std::string INDEX_FILENAME;
 
-// Whether the disc images in PPSSPP's current games folder go in the XMB's game list.
-static bool ShouldListDiscImagesInXMB() {
+// The folder whose disc images go in the XMB's game list. Empty for none, or if it's not the XMB we boot.
+static Path GetXMBDiscImageFolder() {
 	if (g_CoreParameter.fileToStart.GetFilename() != "vshmain.prx") {
-		return false;
+		return Path();
 	}
-	if (g_Config.currentDirectory.empty() || !g_Config.currentDirectory.IsLocalType()) {
-		return false;
+	const Path memstickISO = g_Config.memStickDirectory / "ISO";
+	const Path folder = g_Config.iXmbDiscImageSource == (int)XmbDiscImageSource::MEMSTICK_ISO ? memstickISO : g_Config.currentDirectory;
+	if (folder.empty() || !folder.IsLocalType()) {
+		return Path();
 	}
-	// With ARK installed, its vshctrl lists the ones in ms0:/ISO.
-	return !File::Exists(GetSysDirectory(DIRECTORY_SAVEDATA) / "ARK_01234/FLASH0.ARK") &&
-		!File::Exists(g_Config.nandRootDirectory / "flash0/kd/ark_vshctrl.prx");
+	// With ARK installed, its vshctrl already lists the ones in ms0:/ISO.
+	if (folder == memstickISO && (File::Exists(GetSysDirectory(DIRECTORY_SAVEDATA) / "ARK_01234/FLASH0.ARK") ||
+		File::Exists(g_Config.nandRootDirectory / "flash0/kd/ark_vshctrl.prx"))) {
+		return Path();
+	}
+	return folder;
 }
 
 static void MountFileSystems() {
@@ -378,8 +383,9 @@ static void MountFileSystems() {
 	}
 
 	std::shared_ptr<DirectoryFileSystem> memstickSystem;
-	if (ShouldListDiscImagesInXMB()) {
-		memstickSystem = std::make_shared<DiscImageMemstickFileSystem>(&pspFileSystem, g_Config.memStickDirectory, memstickFlags, g_Config.currentDirectory);
+	const Path discImageFolder = GetXMBDiscImageFolder();
+	if (!discImageFolder.empty()) {
+		memstickSystem = std::make_shared<DiscImageMemstickFileSystem>(&pspFileSystem, g_Config.memStickDirectory, memstickFlags, discImageFolder);
 	} else {
 		memstickSystem = std::make_shared<DirectoryFileSystem>(&pspFileSystem, g_Config.memStickDirectory, memstickFlags);
 	}
