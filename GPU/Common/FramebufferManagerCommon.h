@@ -157,6 +157,10 @@ struct VirtualFramebuffer {
 	int colorBindSeq;
 	int depthBindSeq;
 
+	// Set when a texture read made this from another framebuffer in a different format: that one's colorBindSeq
+	// then. While nothing has written to this one since, there's nothing in it to copy back.
+	int convertedFromSeq = -1;
+
 	// These are mainly used for garbage collection purposes and similar.
 	// Cannot be used to determine new-ness against a similar other buffer, since they are
 	// only at frame granularity. Although, can be used to check for -1 to see if they have ever
