@@ -287,10 +287,7 @@ inline bool SpongebobDepthInverseConditions(const GenericStencilFuncState &stenc
 	return false;
 }
 
-// TolerantDepthEqual (see compat.ini) does EQUAL as GEQUAL, with the draw's Z raised by this much.
-constexpr float tolerantDepthEqualOffset = 0.25f;
-
 // The depth test to set up for the draw.
 inline GEComparison DepthTestFunctionForDraw() {
-	return (gstate_c.tolerantDepthEqual || gstate_c.shaderDepthEqual) ? GE_COMP_GEQUAL : gstate.getDepthTestFunction();
+	return gstate_c.shaderDepthEqual ? GE_COMP_GEQUAL : gstate.getDepthTestFunction();
 }

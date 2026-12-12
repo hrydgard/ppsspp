@@ -174,7 +174,6 @@ void Compatibility::CheckSettings(IniFile &iniFile, const std::string &gameID) {
 	CheckSetting(iniFile, gameID, "SelfTextureShareCopy", &flags_.SelfTextureShareCopy);
 	// It can't tell where the copy is still good without this.
 	flags_.SelfTextureCopyTracksDraws |= flags_.SelfTextureShareCopy;
-	CheckSetting(iniFile, gameID, "TolerantDepthEqual", &flags_.TolerantDepthEqual);
 	CheckSetting(iniFile, gameID, "SnapVertexXY", &flags_.SnapVertexXY);
 	CheckSetting(iniFile, gameID, "TruncateBilinear", &flags_.TruncateBilinear);
 	CheckSetting(iniFile, gameID, "DepthCLUTIntoHalves", &flags_.DepthCLUTIntoHalves);
