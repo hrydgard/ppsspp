@@ -1135,6 +1135,8 @@ static void RedirectLoadExecVSHExport(const FuncSymbolExport &func) {
 	} redirects[] = {
 		{ 0x120, 0xD8320A28 },  // sceKernelLoadExecVSHDisc
 		{ 0x141, 0xD940C83C },  // sceKernelLoadExecVSHMs2
+		{ 0x143, 0x00745486 },  // sceKernelLoadExecVSHMs4 (PS1 games before 6.00)
+		{ 0x144, 0x7CABED9B },  // sceKernelLoadExecVSHMs5 (PS1 games from 6.00)
 	};
 	const u32 addr = func.symAddr;
 	if (!Memory::IsValidRange(addr, 10 * 4)) {

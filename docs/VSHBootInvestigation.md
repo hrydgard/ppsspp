@@ -88,7 +88,11 @@ Two separate things:
 
 - **Game**: the memory stick list shows PSP games, PS1 EBOOTs and homebrew with icons and info.
   Homebrew and PS1 games launch from it; PSN titles stop at "The copyright protection information
-  is invalid (8010850E)", since there's no licence (`PSP/LICENSE/*.RIF`). A game that exits goes
+  is invalid (8010850E)", since there's no licence (`PSP/LICENSE/*.RIF`). So do converted PS1 EBOOTs
+  (popstation and similar): the XMB reads a content ID at `DATA.PSP` + 0x560 and a DRM type at +0x590,
+  which are code in theirs. With an ID and a type of 3 (free) there, it launches without a licence.
+  PS1 games launch through `sceKernelLoadExecVSHMs5` (API type 0x144) from 6.00, and
+  `sceKernelLoadExecVSHMs4` (0x143) before that. A game that exits goes
   back to the XMB, as on a PSP. The Saved Data Utility lists saves: it needed the raw stick device
   `msstor0p1:/` (pspautotests `io/msstor/msstor`) and `sceSdGetLastIndex` without a key.
 - **Photo**: folders under `PICTURE/` list with thumbnails, and JPEG and PNG open full screen (R
