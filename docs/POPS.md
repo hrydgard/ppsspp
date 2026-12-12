@@ -61,6 +61,11 @@ A converted EBOOT (popstation and similar) has a plain disc image of DEFLATE blo
 does, the emulator's decoder calls go to an inflate, its CD audio index check takes the full-length branch,
 and the two MAC checks (+0A28, +0AB8) pass.
 
+The emulator also wipes its settings for the game if `DATA.PSP` is a plain ELF, as in a converted EBOOT. The
+manager returns the file's first word xored with `0x4A08B53F` when it opens the disc, and the emulator
+compares that with what an ELF gives. Up to 5.05, the wiped settings hang a game when it streams CD audio.
+The constant is changed, so that an ELF gives what `~PSP` would.
+
 ## Disc images
 
 A PS1 disc image boots as the converted EBOOT it would make (`Core/FileLoaders/PS1EbootFileLoader.cpp`),
