@@ -179,7 +179,8 @@ framebuffer readback then measures at half its real speed, for a reason the app 
   disconnects (`adb reverse --list`).
 
 `--frame-stats` prints the flips per emulated second and the wall time since the state loaded, which
-gives the speed without the startup. For counts that repeat to 0.1%, wrap the run in
+gives the speed without the startup. Builds from before December 13, 2026 left the last, unfinished second out of the
+flips but counted the startup in the wall time, so don't compare their numbers with newer ones. For counts that repeat to 0.1%, wrap the run in
 `simpleperf stat -e cpu-cycles,instructions` (push `simpleperf` from the NDK's
 `simpleperf/bin/android/arm64/`; NDK 29's doesn't start on Android 7, NDK 26's does). Hardware counters
 aren't available to the shell on every device: where `cpu-cycles` is "not supported", only wall time

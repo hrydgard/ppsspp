@@ -64,7 +64,7 @@ branch against a build of `master` from the same commit the branch starts from, 
 `--frame-stats` prints, at the end of the run:
 
 ```
-Frame stats: 422 flips in 14 emulated seconds, wall 15.1s, per second: 32 30 30 ...
+Frame stats: 452 flips in 15.0 emulated seconds, wall 15.105s, 33.42 ms per flip, per second: 32 30 30 ...
 Lag sync: 5092 sleeps, 12.63s slept, 1us late on average, 4 syncs over 3ms behind (54.0ms at most), 0 resets, 1 fallbacks to bursting (bursting now)
 ```
 
