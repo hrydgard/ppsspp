@@ -810,7 +810,7 @@ void GLQueueRunner::PerformBlit(const GLRStep &step) {
 static void EnableDisableVertexArrays(uint32_t prevAttr, uint32_t newAttr) {
 	int enable = (~prevAttr) & newAttr;
 	int disable = prevAttr & (~newAttr);
-	for (int i = 0; i < 7; i++) {  // SEM_MAX
+	for (int i = 0; i < 8; i++) {  // ATTR_COUNT
 		if (enable & (1 << i)) {
 			glEnableVertexAttribArray(i);
 		}
@@ -1432,7 +1432,7 @@ void GLQueueRunner::PerformRenderPass(const GLRStep &step, bool first, bool last
 		}
 	}
 
-	for (int i = 0; i < 7; i++) {
+	for (int i = 0; i < 8; i++) {  // ATTR_COUNT
 		if (attrMask & (1 << i)) {
 			glDisableVertexAttribArray(i);
 		}

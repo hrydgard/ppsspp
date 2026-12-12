@@ -156,6 +156,8 @@ enum class PspAttributeLocation {
 	CPU_LIT1 = 4,
 	COLOR0 = 5,
 	COLOR1 = 6,
+	// Software transform only: TransformedVertex::texclamp.
+	TEXCLAMP = 7,
 
 	COUNT
 };
@@ -169,6 +171,7 @@ enum {
 	ATTR_CPU_LIT1 = 4,
 	ATTR_COLOR0 = 5,
 	ATTR_COLOR1 = 6,
+	ATTR_TEXCLAMP = 7,
 
 	ATTR_COUNT,
 };
