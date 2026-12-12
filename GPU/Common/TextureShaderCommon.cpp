@@ -215,7 +215,11 @@ ClutTexture ClutTextureCache::GetClutTexture(GEPaletteFormat clutFormat, const u
 		tex->rampStarts[i] = 0;
 	}
 	// Quick check for how many continuously growing entries we have at the start.
-	// Bilinearly filtering CLUTs only really makes sense for this kind of ramp.
+	// Bilinearly filtering CLUTs only really makes sense for this kind of ramp. Smooth depal filters the index and
+	// looks it up once, which only matches looking up and then filtering where the ramp is close to linear, so a
+	// big jump ends it too. Dream Club's outline mask (entry 0 transparent, the rest opaque white) otherwise came
+	// out too wide.
+	const int maxRampStep = 64;
 	int i = 0;
 	for (int j = 0; j < ClutTexture::MAX_RAMPS; j++) {
 		tex->rampStarts[j] = i;
@@ -228,7 +232,8 @@ ClutTexture ClutTextureCache::GetClutTexture(GEPaletteFormat clutFormat, const u
 			int g = desc.initData[0][i * 4 + 1];
 			int b = desc.initData[0][i * 4 + 2];
 			int a = desc.initData[0][i * 4 + 3];
-			if (r < lastR || g < lastG || b < lastB || a < lastA) {
+			const bool jump = i > tex->rampStarts[j] && (r - lastR > maxRampStep || g - lastG > maxRampStep || b - lastB > maxRampStep || a - lastA > maxRampStep);
+			if (r < lastR || g < lastG || b < lastB || a < lastA || jump) {
 				lastR = r; lastG = g; lastB = b; lastA = a;
 				break;
 			} else {
