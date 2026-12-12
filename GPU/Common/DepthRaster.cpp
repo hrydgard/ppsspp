@@ -644,7 +644,9 @@ DepthRasterWorker::DepthRasterWorker(int maxVerts, int maxIndices) : maxVerts_(m
 	// x, y and z, each with room for a group of four triangles past the end.
 	screenVerts_ = (int *)AllocateMemoryPages((maxVerts_ * sizeof(int) + 384) * 3, MEM_PROT_READ | MEM_PROT_WRITE);
 	current_ = NewBatch();
-	thread_ = std::thread([this] { Run(); });
+	if (threaded_) {
+		thread_ = std::thread([this] { Run(); });
+	}
 }
 
 DepthRasterWorker::~DepthRasterWorker() {
@@ -654,7 +656,9 @@ DepthRasterWorker::~DepthRasterWorker() {
 		quit_ = true;
 	}
 	work_.notify_one();
-	thread_.join();
+	if (threaded_) {
+		thread_.join();
+	}
 	for (DepthBatch *batch : all_) {
 		FreeBatch(batch);
 	}
@@ -702,6 +706,17 @@ void DepthRasterWorker::Reserve(int vertices, int indices) {
 
 void DepthRasterWorker::Submit() {
 	if (current_->draws.empty()) {
+		return;
+	}
+	if (!threaded_) {
+		double cull = 0.0, raster = 0.0;
+		Rasterize(*current_, &cull, &raster);
+		std::lock_guard<std::mutex> guard(mutex_);
+		cullTime_ += cull;
+		rasterTime_ += raster;
+		current_->draws.clear();
+		current_->vertexCount = 0;
+		current_->indexCount = 0;
 		return;
 	}
 	// Wipeout submits about 40 a frame. Past this many, wait for one to come back.

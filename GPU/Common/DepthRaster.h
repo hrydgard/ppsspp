@@ -6,6 +6,7 @@
 #include <thread>
 #include <vector>
 
+#include "ppsspp_config.h"
 #include "Common/CommonTypes.h"
 #include "GPU/ge_constants.h"
 
@@ -81,6 +82,7 @@ struct DepthBatch {
 // Rasterizes batches of depth draws on a thread of its own, in the order they're submitted, so
 // that it overlaps with emulating the CPU and the rest of the GE. The PSP memory it writes is only
 // the depth buffers of the draws, so anything reading those has to Wait() first (or WaitIfWriting).
+// On Android and iOS, Submit rasterizes right away on the calling thread instead.
 class DepthRasterWorker {
 public:
 	DepthRasterWorker(int maxVerts, int maxIndices);
@@ -134,4 +136,11 @@ private:
 	std::condition_variable work_;
 	std::condition_variable done_;
 	std::thread thread_;
+	// On phones the OS picks the cores, and puts the worker on a slow one: Wipeout Pure at 3x took 37%
+	// longer on a POCO F1 and 12% on a Mali-G57 phone than rasterizing on the emulator thread.
+#if PPSSPP_PLATFORM(ANDROID) || PPSSPP_PLATFORM(IOS)
+	static constexpr bool threaded_ = false;
+#else
+	static constexpr bool threaded_ = true;
+#endif
 };
