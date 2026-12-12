@@ -722,7 +722,7 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 		}
 		break;
 	case IdentifiedFileType::PPSSPP_SAVESTATE:
-		// Headless loads the state itself, as with --state.
+		// The frontend loads the state itself once booted, see bootFromState.
 		if (!Load_PSP_StateBoot(errorString)) {
 			return false;
 		}
