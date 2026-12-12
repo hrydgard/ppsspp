@@ -158,6 +158,7 @@
 #include "Common/Render/Text/draw_text_win.h"
 #endif
 #include "Common/Net/Resolve.h"
+#include "Common/Net/HTTPServer.h"
 
 #include "unittest/JitHarness.h"
 #include "unittest/TestVertexJit.h"
@@ -414,6 +415,74 @@ bool TestInetPton() {
 	EXPECT_EQ_INT(net::inet_pton(AF_INET6, "1:2:3:4:5:6:7", ip6), 0);
 	EXPECT_EQ_INT(net::inet_pton(AF_INET6, "::ffff:1.2.3.4", ip6), 0);
 	EXPECT_EQ_INT(net::inet_pton(AF_INET6, "", ip6), 0);
+	return true;
+}
+
+// Feeds raw bytes to an http::ServerRequest over a loopback connection, and collects what it answers.
+static bool RunServerRequest(const std::string &raw, bool *requestOK, std::string *resource, std::string *response) {
+	net::Init();
+	SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	sockaddr_in addr{};
+	addr.sin_family = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	socklen_t addrLen = sizeof(addr);
+	if (listener == INVALID_SOCKET || bind(listener, (sockaddr *)&addr, sizeof(addr)) != 0 || listen(listener, 1) != 0 || getsockname(listener, (sockaddr *)&addr, &addrLen) != 0) {
+		printf("RunServerRequest: can't listen on loopback\n");
+		return false;
+	}
+	SOCKET client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	if (client == INVALID_SOCKET || connect(client, (sockaddr *)&addr, sizeof(addr)) != 0) {
+		printf("RunServerRequest: can't connect\n");
+		closesocket(listener);
+		return false;
+	}
+	SOCKET conn = accept(listener, nullptr, nullptr);
+	closesocket(listener);
+	send(client, raw.data(), (int)raw.size(), 0);
+	{
+		http::ServerRequest request((int)conn);
+		*requestOK = request.IsOK();
+		*resource = request.IsOK() ? std::string(request.resource()) : "";
+	}
+	// The request has closed its socket by now, so this reads up to the end.
+	response->clear();
+	char buf[1024];
+	int n;
+	while ((n = recv(client, buf, sizeof(buf), 0)) > 0) {
+		response->append(buf, n);
+	}
+	closesocket(client);
+	return true;
+}
+
+bool TestHTTPServerRequest() {
+	bool ok = false;
+	std::string resource, response;
+
+	EXPECT_TRUE(RunServerRequest("GET /foo?a=b HTTP/1.1\r\nHost: x\r\n\r\n", &ok, &resource, &response));
+	EXPECT_TRUE(ok);
+	EXPECT_EQ_STR(resource, std::string("/foo"));
+
+	// A request line with no header lines is a valid HTTP/1.0 request.
+	EXPECT_TRUE(RunServerRequest("GET /foo HTTP/1.0\r\n\r\n", &ok, &resource, &response));
+	EXPECT_TRUE(ok);
+	EXPECT_EQ_STR(resource, std::string("/foo"));
+
+	// Malformed requests get an error status instead of a silent close, or being served.
+	const std::pair<const char *, const char *> bad[] = {
+		{ "GET / ?HTTP/\r\na\r\n\r\n", "HTTP/1.0 400 " },  // The '?' is past the target.
+		{ "GET /foo HTTP/1.1\r\nno colon here\r\n\r\n", "HTTP/1.0 400 " },
+		{ "GET /\r\n\r\n", "HTTP/1.0 400 " },  // HTTP/0.9.
+		{ "DELETE / HTTP/1.1\r\nHost: x\r\n\r\n", "HTTP/1.0 405 " },
+	};
+	for (const auto &[req, status] : bad) {
+		EXPECT_TRUE(RunServerRequest(req, &ok, &resource, &response));
+		EXPECT_FALSE(ok);
+		if (!startsWith(response, status)) {
+			printf("Request %s answered: '%s'\n", req, response.c_str());
+			return false;
+		}
+	}
 	return true;
 }
 
@@ -5422,6 +5491,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(RequestManager),
 	TEST_ITEM(StackWalk),
 	TEST_ITEM(InetPton),
+	TEST_ITEM(HTTPServerRequest),
 	TEST_ITEM(SaveStateMounts),
 	TEST_ITEM(SaveStatePeek),
 	TEST_ITEM(StereoResamplerExcessDrop),
