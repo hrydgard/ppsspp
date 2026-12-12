@@ -899,7 +899,6 @@ static int sysclib_strcmp(u32 dst, u32 src) {
 }
 
 static u32 sysclib_strcpy(u32 dst, u32 src) {
-	ERROR_LOG(Log::sceKernel, "Untested sysclib_strcpy(dest=%08x, src=%08x)", dst, src);
 	if (Memory::IsValidNullTerminatedString(src)) {
 		const char *srcp = Memory::GetCharPointerUnchecked(src);
 		// Note: the destination has to fit the whole string. IsValidAddress would only check one byte.
