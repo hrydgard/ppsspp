@@ -666,9 +666,6 @@ public:
 	DrawnBounds queuedSelfTextureDraws;
 	// What's been drawn over the render target since the self-texturing copy was taken, not counting queued draws.
 	DrawnBounds drawnSinceSelfTextureCopy;
-	// TolerantDepthEqual: the current draw's EQUAL depth test is done as GEQUAL, with its Z raised by
-	// tolerantDepthEqualOffset (in the viewport Z offset uniform). See DepthTestFunctionForDraw.
-	bool tolerantDepthEqual;
 	// For Bugs::EQUAL_DEPTH_TEST_BROKEN: the current draw tests EQUAL, which the backend may then do with
 	// shaderDepthEqual.
 	bool depthEqualNeedsShader;

@@ -138,7 +138,6 @@ struct CompatFlags {
 	bool BlockTransferReadbackSmall;
 	bool SelfTextureCopyTracksDraws;
 	bool SelfTextureShareCopy;
-	bool TolerantDepthEqual;
 	bool SnapVertexXY;
 	bool TruncateBilinear;
 	bool DepthCLUTIntoHalves;

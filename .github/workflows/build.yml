@@ -196,7 +196,7 @@ jobs:
         make -C libretro -f Makefile -j4 platform=${{ matrix.platform }} VsInstallRoot="$(cygpath -u "$VS_PATH")"
 
   build-msys2-clang64:
-    name: build (MSYS2 CLANG64)
+    name: test-msys2
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
     runs-on: windows-latest
     timeout-minutes: 90
@@ -240,6 +240,10 @@ jobs:
     - name: Execute unit tests
       shell: msys2 {0}
       run: ./build/PPSSPPUnitTest.exe all
+
+    - name: Execute headless tests
+      shell: msys2 {0}
+      run: python test.py -g --graphics=software
 
   test-windows:
     runs-on: windows-latest

@@ -180,7 +180,9 @@ void __SasInit() {
 
 	sasMixEvent = CoreTiming::RegisterEvent("SasMix", sasMixFinish);
 
-	if (g_Config.bSeparateSASThread) {
+	// Off by default. The mix is short, and the game soon waits for it, so it's usually faster on the emulation thread:
+	// phones tend to run this thread on a slow core.
+	if (g_Config.bSASMixingThread) {
 		sasThreadState = SasThreadState::READY;
 		g_sasThread = std::thread(__SasThread);
 	} else {

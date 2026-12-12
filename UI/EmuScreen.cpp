@@ -351,7 +351,7 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 	// plays it itself), not the XMB itself, and not on a reset.
 	if (g_Config.bGameBootAnimation && !bootIsReset_ && !launchedFromVSH_ && vshmainArgs_.empty() &&
 		!equalsNoCase(filename.GetFilename(), "vshmain.prx") && filename.GetFileExtension() != ".ppdmp" &&
-		GameBootAnimation::Available()) {
+		filename.GetFileExtension() != ".ppst" && GameBootAnimation::Available()) {
 		if (!gameBoot_) {
 			gameBoot_ = std::make_unique<GameBootAnimation>();
 		}
@@ -393,6 +393,14 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 	coreParam.startBreak = !g_Config.bAutoRun;
 	coreParam.updateRecent = !g_emuScreenAutomation.noRecent;
 	coreParam.headLess = false;
+#ifdef _DEBUG
+	if (filename.GetFileExtension() == ".ppst") {
+		// Runs without the game, for debugging graphics in games we don't have. See docs/debugging.md.
+		coreParam.bootFromState = true;
+		// Release builds can't boot it, and share the list.
+		coreParam.updateRecent = false;
+	}
+#endif
 
 	if (g_Config.iInternalResolution == 0) {
 		coreParam.renderWidth = g_display.pixel_xres;
@@ -461,7 +469,13 @@ void EmuScreen::bootComplete() {
 
 	NOTICE_LOG(Log::Boot, "Booted %s...", PSP_CoreParameter().fileToStart.c_str());
 	bool stateLoadStarted = false;
-	if (!Achievements::HardcoreModeActive() && !bootIsReset_) {
+	if (PSP_CoreParameter().bootFromState) {
+		// On a reset too, there's nothing else to run.
+		stateLoadStarted = SaveState::Load(PSP_CoreParameter().fileToStart, -1, [this](SaveState::Status status, std::string_view message, std::string_view metadata) {
+			SetAutomationReady();
+			ShowMessageAfterSaveStateAction(status, message, metadata);
+		});
+	} else if (!Achievements::HardcoreModeActive() && !bootIsReset_) {
 		// Don't auto-load savestates in hardcore mode.
 		stateLoadStarted = AutoLoadSaveState();
 	}
@@ -694,7 +708,8 @@ void EmuScreen::sendMessage(UIMessage message, const char *value) {
 		// TODO: Create a path first and
 		Path newGamePath(value);
 
-		if (newGamePath.GetFileExtension() == ".ppst") {
+		// When running from a state without its game, another state is likely from another game, so boot that one.
+		if (newGamePath.GetFileExtension() == ".ppst" && !PSP_CoreParameter().bootFromState) {
 			// TODO: Should verify that it's for the correct game....
 			INFO_LOG(Log::Loader, "New game is a save state - just load it.");
 			SaveState::Load(newGamePath, -1, [](SaveState::Status status, std::string_view message, std::string_view metadata) {
