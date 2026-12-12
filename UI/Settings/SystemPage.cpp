@@ -236,6 +236,7 @@ static void BuildPSPSettingsPage(SettingsPage *page) {
 	page->Setting(&g_Config.iHomeScreenStyle).EnabledFunc([firmwareArtAvailable] {
 		return firmwareArtAvailable;
 	});
+	page->Setting(&g_Config.iVolumeBarStyle);
 	page->Setting(&g_Config.bGameBootAnimation).EnabledFunc([gameBootAvailable] {
 		return gameBootAvailable;
 	});
