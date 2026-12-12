@@ -96,6 +96,13 @@ z-fighting. 19 failures are its own, the large ones Monster Hunter Portable 3rd 
 Metal Gear Solid: Peace Walker (six dumps, about 130-150) and Fate/Extra (150). Not investigated: the 4xx is too
 old to spend time on.
 
+**PowerVR on OpenGL: Dragon Ball Z: Tenkaichi Tag Team's blur covers the characters.** The blur passes should leave
+the characters sharp, but draw over them since they look up the palette in a separate pass (`depalPass` in
+`TextureCacheCommon::ApplyTextureFramebuffer`). Seen on a Moto G54 (BXM-8-256, build 1.15) in the dumps 13517,
+15005 and 18561, always the same way. The same phone is right in Vulkan, and so are the Mali-G57, Adreno 630 and
+Adreno 615 in OpenGL. It isn't framebuffer fetch or clip distances, and neither skipping the render pass left without
+draws nor a glFlush before each pass helps. It may be our bug rather than the driver's.
+
 ## Test devices
 
 | Device | GPU | Driver |
