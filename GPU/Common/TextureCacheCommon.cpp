@@ -2571,6 +2571,15 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 		!gstate_c.curTextureIs3D &&
 		draw_->GetShaderLanguageDesc().bitwiseOps;
 
+	// With filtering, the shader filters by hand: four texel and four palette lookups per pixel. A separate pass
+	// converts each pixel once and lets the hardware filter the result, which is what the GE does too (look up,
+	// then filter). DBZ Tenkaichi Tag Team's full-screen blur passes at 3x on an Adreno 615: 10.3s against 7.0s
+	// for 15 emulated seconds. Only where the render pass has no draws yet, so that on tiled GPUs the extra pass
+	// doesn't cost a store and reload of the current target.
+	if (useShaderDepal && texFormat != GE_TFMT_CLUT8 && gstate.isMagnifyFilteringEnabled() && draw_->GetCurrentPassDrawCount() == 0) {
+		useShaderDepal = false;
+	}
+
 	switch (draw_->GetShaderLanguageDesc().shaderLanguage) {
 	case ShaderLanguage::GLSL_1xx:
 		// Force off for now, in case <= GLSL 1.20 or GLES 2, which don't support switch-case.
