@@ -158,6 +158,25 @@ int DefaultDepthRaster() {
 #endif
 }
 
+// Returns the shift, so 4 is 16x and 0 is off.
+static int DefaultAnisotropyLevel() {
+#if PPSSPP_PLATFORM(ANDROID)
+	// Only on fast phones. The GPU isn't known yet when the config loads, so go by the top CPU clock: from 2.9 GHz, it's
+	// mostly recent high-end chips.
+	constexpr int FAST_CPU_KHZ = 2900000;
+	for (int i = 0; i < cpu_info.num_cores; i++) {
+		std::string freq;
+		const Path path(StringFromFormat("/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", i));
+		if (File::ReadSysTextFileToString(path, &freq) && atoi(freq.c_str()) >= FAST_CPU_KHZ) {
+			return 4;
+		}
+	}
+	return 0;
+#else
+	return 4;
+#endif
+}
+
 std::string CreateRandMAC() {
 	std::stringstream randStream;
 	srand(time(nullptr));
@@ -1010,8 +1029,7 @@ static constexpr ConfigSetting graphicsSettings[] = {
 	ConfigSetting("RestartRequired", SETTING(g_Config, bRestartRequired), false, CfgFlag::DONT_SAVE),
 #endif
 
-	// Most low-performance (and many high performance) mobile GPUs do not support aniso anyway so defaulting to 4 is fine.
-	ConfigSetting("AnisotropyLevel", SETTING(g_Config, iAnisotropyLevel), 4, CfgFlag::PER_GAME)
+	ConfigSetting("AnisotropyLevel", SETTING(g_Config, iAnisotropyLevel), &DefaultAnisotropyLevel, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Anisotropic Filtering").Choices(anisotropyLevelNames).OnChanged(&OnGPUConfigChanged),
 	ConfigSetting("MultiSampleLevel", SETTING(g_Config, iMultiSampleLevel), 0, CfgFlag::PER_GAME)  // Number of samples is 1 << iMultiSampleLevel
 		.Label(I18NCat::GRAPHICS, "Antialiasing (MSAA)").Choices(msaaLevelNames).OnChanged(&OnRenderResizingChanged),
