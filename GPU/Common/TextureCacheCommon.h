@@ -434,6 +434,8 @@ public:
 	const TextureShaderCache &GetTextureShaderCache() const { return textureShaderCache_; }
 
 	virtual void ForgetLastTexture() = 0;
+	// Call when something other than a draw writes to the framebuffer's color or alpha.
+	void InvalidateDepalPasses(const VirtualFramebuffer *source);
 	virtual void Clear(bool delete_them);
 	// After a savestate load, which may have changed any texture's memory (and destroyed the
 	// framebuffers). Textures are kept, but hashed again before they're used.
@@ -487,6 +489,22 @@ protected:
 	void LimitSecondCache();
 
 	void ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer, GETextureFormat texFormat, RasterChannel channel);
+
+	// A framebuffer depalettized in a separate pass, kept so that later draws in the frame reading the same
+	// framebuffer with the same CLUT use it too (see ApplyTextureFramebuffer).
+	struct DepalPassEntry {
+		const VirtualFramebuffer *source;  // nullptr if the source has been written to since.
+		u32 address;
+		int bindSeq;
+		u32 clutHash;
+		u32 clutMode;
+		GETextureFormat texFormat;
+		Draw::Framebuffer *fbo;
+		int frame;  // The frame it was made in.
+	};
+	DepalPassEntry *FindDepalPass(const VirtualFramebuffer *source, GETextureFormat texFormat, u32 clutMode);
+	DepalPassEntry *NewDepalPass(const VirtualFramebuffer *source, GETextureFormat texFormat, u32 clutMode, int width, int height);
+	void ClearDepalPasses();
 	void ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *const entry);
 	virtual void ApplySamplerByKey(const SamplerCacheKey &key) = 0;
 
@@ -558,6 +576,8 @@ protected:
 	AlignedVector<u32, 16> tmpTexBufRearrange_;
 
 	u32 clutHash_ = 0;
+	std::vector<DepalPassEntry> depalPasses_;
+	int depalPassFrame_ = 0;
 
 	// Raw is where we keep the original bytes.  Converted is where we swap colors if necessary.
 	u32 *clutBufRaw_ = nullptr;

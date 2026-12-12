@@ -803,6 +803,7 @@ public:
 		data.clear.scissorY = scissorY;
 		data.clear.scissorW = scissorW;
 		data.clear.scissorH = scissorH;
+		curRenderStep_->render.numDraws++;
 	}
 
 	// vertexBuffer1 is for the input layout's stream 1 entries, if it has any.
@@ -820,6 +821,7 @@ public:
 		data.draw.first = first;
 		data.draw.count = count;
 		data.draw.indexType = 0;
+		curRenderStep_->render.numDraws++;
 	}
 
 	// Would really love to have a basevertex parameter, but impossible in unextended GLES, without glDrawElementsBaseVertex, unfortunately.
@@ -841,6 +843,12 @@ public:
 		data.draw.indexType = indexType;
 		data.draw.instances = instances;
 		data.draw.maxIndex = maxIndex;
+		curRenderStep_->render.numDraws++;
+	}
+
+	// Counts clears too. Unlike in Vulkan, where they merge into the pass's load action, they're commands here.
+	int GetCurrentPassDrawCount() const {
+		return curRenderStep_ && curRenderStep_->stepType == GLRStepType::RENDER ? curRenderStep_->render.numDraws : -1;
 	}
 
 	enum { MAX_INFLIGHT_FRAMES = 3 };

@@ -537,6 +537,10 @@ public:
 		return frameCount_;
 	}
 
+	int GetCurrentPassDrawCount() const override {
+		return renderManager_.GetCurrentPassDrawCount();
+	}
+
 	void FlushState() override {}
 
 	void ResetStats() override {

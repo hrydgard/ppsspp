@@ -901,6 +901,10 @@ public:
 	// channels is a bitwise combination of Aspect::COLOR, DEPTH and STENCIL.
 	virtual void InvalidateFramebuffer(FBInvalidationStage stage, Aspect aspects) {}
 
+	// Draws so far in the current render pass, or -1 if the backend doesn't know. Zero means starting another
+	// pass here costs no store and reload of the current target on a tiled GPU.
+	virtual int GetCurrentPassDrawCount() const { return -1; }
+
 	// Dynamic state
 	virtual void SetScissorRect(int left, int top, int width, int height) = 0;
 	virtual void SetViewport(const Viewport &viewport) = 0;
