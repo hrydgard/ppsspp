@@ -35,15 +35,17 @@ void UpdateRotation(float rotMatrix[4], bool useBufferedRendering) {
 	}
 }
 
-// The part of a video texture the frame fills: as much as was written there (see
-// TextureCacheCommon::ApplyTextureFinish), or 480x272 if that isn't known. The VSH's UMD Video
-// player converts 480 rows, and its strips wrap around a texture they fill the width of.
+// The part of a video texture the frame fills: 480x272, or more where more was written there (see
+// TextureCacheCommon::ApplyTextureFinish). The VSH's UMD Video player converts 480 rows, and its
+// strips wrap around a texture they fill the width of. A smaller frame doesn't shrink it: Judie
+// no Atelier draws more of the texture than its 368-wide video, and what's in memory past the frame (black)
+// is what should show there, not the frame's last column stretched.
 int VideoFrameWidth() {
-	return gstate_c.videoColumns > 0 ? gstate_c.videoColumns : 480;
+	return std::max(gstate_c.videoColumns, 480);
 }
 
 int VideoFrameHeight() {
-	return gstate_c.videoRows > 0 ? gstate_c.videoRows : 272;
+	return std::max(gstate_c.videoRows, 272);
 }
 
 bool VideoClampsS() {
