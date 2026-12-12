@@ -23,6 +23,7 @@
 #include "GPU/ge_constants.h"
 #include "GPU/Common/GPUStateUtils.h"
 #include "Core/Config.h"
+#include "Core/System.h"
 #include "GPU/Vulkan/FramebufferManagerVulkan.h"
 #include "GPU/Vulkan/ShaderManagerVulkan.h"
 #include "GPU/Vulkan/DrawEngineVulkan.h"
@@ -213,7 +214,11 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 		}
 
 		// Not when the shader reads the framebuffer, which takes the binding. Then the EQUAL test stays as it is.
-		const bool shaderDepthEqual = gstate_c.depthEqualNeedsShader && !gstate.isModeClear() && !(pipelineState_.FramebufferRead() && useBufferedRendering);
+		// Also not when this render pass has written depth: the hardware only gets EQUAL wrong against depth from an
+		// earlier pass, and games mostly use it to draw over something they just drew. Copying the depth ends the pass,
+		// which Split/Second did 37 times a frame. A new pass dirties the blend state, so this is checked again then.
+		const bool testsOwnPass = framebufferManager_->DepthWrittenInPass() && !PSP_CoreParameter().compat.flags().TolerantDepthEqual;
+		const bool shaderDepthEqual = gstate_c.depthEqualNeedsShader && !testsOwnPass && !gstate.isModeClear() && !(pipelineState_.FramebufferRead() && useBufferedRendering);
 		if (shaderDepthEqual != gstate_c.shaderDepthEqual) {
 			gstate_c.shaderDepthEqual = shaderDepthEqual;
 			gstate_c.Dirty(DIRTY_DEPTHSTENCIL_STATE | DIRTY_FRAGMENTSHADER_STATE);
@@ -381,6 +386,9 @@ void DrawEngineVulkan::BindShaderBlendTex() {
 	boundSecondary_ = VK_NULL_HANDLE;
 	// Any other draw may change the depth.
 	framebufferManager_->DiscardDepthCopy();
+	if (!gstate.isModeClear() && gstate.isDepthTestEnabled() && gstate.isDepthWriteEnabled() && gstate.getDepthTestFunction() != GE_COMP_EQUAL) {
+		framebufferManager_->NotifyDepthWritten();
+	}
 }
 
 void DrawEngineVulkan::ApplyDrawStateLate(VulkanRenderManager *renderManager, bool applyStencilRef, uint8_t stencilRef, bool useBlendConstant) {

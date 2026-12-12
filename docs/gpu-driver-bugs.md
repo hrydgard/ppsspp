@@ -63,6 +63,9 @@ out to be wrong:
 - Vulkan PowerVR: `EQUAL_DEPTH_TEST_BROKEN` and `RASTER_DEPTH_COPY_INEXACT` on Rogue only (seen on GE8320). A
   BXM-8-256 (driver 1.15) renders the dumps that show them the same without them. Older drivers (1.437, 1.473)
   call B-Series GPUs Rogue ("PowerVR Rogue BXE-4-32"), so a B, C or D-Series name rules Rogue out first.
+  EQUAL only goes wrong against depth from an earlier render pass: forcing a pass break before those draws breaks
+  Split/Second and F1 2009 on a Galaxy A21, which are fine otherwise. So the workaround, which copies the depth and
+  ends the pass, is left out once the pass has written depth. Of the 133 dumps that test EQUAL, none lost anything by it.
 
 ## Set but never read
 
