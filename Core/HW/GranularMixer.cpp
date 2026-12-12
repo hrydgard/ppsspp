@@ -96,7 +96,8 @@ void GranularMixer::Mix(s16 *samples, u32 num_samples, int outSampleRate, float 
 	const double out_sample_rate = outSampleRate;
 	double inSampleRate = 44100;
 
-	const double emulation_speed = 1.0f;  // TODO: Change when we're in slow-motion mode etc.
+	// TODO: Change when we're in slow-motion mode etc.
+	const double emulation_speed = __DisplayGetHostSpeedRatio();
 	if (0 < emulation_speed && emulation_speed != 1.0)
 		inSampleRate *= emulation_speed;
 

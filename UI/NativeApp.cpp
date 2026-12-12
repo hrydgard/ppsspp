@@ -1140,6 +1140,10 @@ bool NativeInitGraphics(GraphicsContext *graphicsContext) {
 
 	_assert_(g_draw);
 
+	g_draw->SetPresentFeedbackFunc([](const PresentFeedback &feedback) {
+		g_frameTiming.NotifyPresentFeedback(feedback);
+	});
+
 	if (!CreateGlobalPipelines()) {
 		ERROR_LOG(Log::G3D, "Failed to create global pipelines");
 		return false;

@@ -113,6 +113,9 @@ static int lagSyncEvent = -1;
 static double lagSyncRealBase = 0.0;
 static u64 lagSyncEmuBase = 0;
 static float lagSyncScale = 1.0f;
+// Added to lag sync's goals so that flips land at a fixed phase of the host's vblanks (see
+// AlignLagSyncToHostVblank).
+static double lagSyncAlignOffset = 0.0;
 // Take the base at the next sync. Set where host time passes before emulation runs again (the rest
 // of a boot or of a state load), which isn't emulation falling behind and mustn't be caught up.
 static bool lagSyncRebase = false;
@@ -163,7 +166,11 @@ static bool flippedThisFrame;
 static int framerate;
 
 // 1.001f to compensate for the classic 59.94 NTSC framerate that the PSP seems to have.
+// Host time, so with "Run at the display's 60 Hz" it's the display's refresh period instead.
 static double timePerVblank;
+// How much faster than the PSP emulation runs at normal speed: above 1 with "Run at the display's
+// 60 Hz". Read by the audio mixers, on the audio thread.
+static std::atomic<double> hostSpeedRatio{ 1.0 };
 
 // Don't include this in the state, time increases regardless of state.
 static double curFrameTime;
@@ -249,6 +256,31 @@ static bool WantLagSyncPacing() {
 static void ResetLagSyncBase() {
 	lagSyncRealBase = time_now_d();
 	lagSyncEmuBase = CoreTiming::GetGlobalTimeUs();
+	lagSyncAlignOffset = 0.0;
+	g_frameTiming.ResetVblankAlignment();
+}
+
+// Where in the host's refresh period the frame throttle wakes up to present, as a fraction of the
+// period after a vblank (see FrameTiming::AlignToHostVblank). Shortly after a vblank leaves the most
+// room before the next one.
+constexpr double VBLANK_PHASE = 0.15;
+// The same for lag sync. A flip there can come up to LAG_SYNC_MIN_SLEEP plus a sync interval (3 ms)
+// before its goal, so the goal is later in the period, to keep the flip after the vblank: at least
+// LAG_SYNC_MIN_VBLANK_PHASE (seconds), which matters at 120 Hz.
+constexpr double LAG_SYNC_VBLANK_PHASE = 0.3;
+constexpr double LAG_SYNC_MIN_VBLANK_PHASE = 0.0035;
+
+// Called at a flip while lag sync paces: moves its schedule so the flip's goal lands at a fixed phase
+// of the host's vblanks, like the frame throttle's wait. The offset changes slowly as the rates
+// drift apart, and by a whole period when the alignment moves.
+static void AlignLagSyncToHostVblank() {
+	if (lagSyncRebase) {
+		// The base is about to be set again.
+		return;
+	}
+	const double emulated = (double)(CoreTiming::GetGlobalTimeUs() - lagSyncEmuBase) / 1000000.0;
+	const double goal = lagSyncRealBase + emulated * lagSyncScale;
+	lagSyncAlignOffset = g_frameTiming.AlignToHostVblank(goal, timePerVblank, LAG_SYNC_VBLANK_PHASE, LAG_SYNC_MIN_VBLANK_PHASE) - goal;
 }
 
 static void UpdateLagSyncBehind(double behind, double now) {
@@ -597,6 +629,7 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 		return;
 
 	if (lastFrameTime == 0.0 || wasPaused) {
+		g_frameTiming.ResetVblankAlignment();
 		nextFrameTime = time_now_d() + scaledTimestep;
 	} else {
 		// Advance lastFrameTime by a constant amount each frame,
@@ -631,19 +664,44 @@ static void DoFrameTiming(bool throttle, bool *skipFrame, float scaledTimestep, 
 
 	// Lag sync paces emulation already. A wait here too would be out of phase with it, and it would race
 	// to catch up afterwards.
-	if (curFrameTime < nextFrameTime && throttle && !lagSyncScheduled) {
+	// With vsync, wake at a fixed phase of the host's vblanks (see AlignToHostVblank), or with lag sync,
+	// move its schedule there. Only at the normal speed, where the emulated vblank rate is close to the
+	// host's.
+	double waitTarget = nextFrameTime;
+	const int fpsLimit = FrameTimingLimit();
+	const bool alignToHost = throttle && fpsLimit == framerate && g_frameTiming.PresentMode() != Draw::PresentMode::IMMEDIATE;
+	if (g_frameTiming.TakeQueueDrainRequest() && alignToHost) {
+		// Frames wait in the presentation queue a refresh or more longer than they need to (see
+		// NotifyPresentFeedback). Producing one a refresh later, once, drains one.
+		if (lagSyncScheduled) {
+			lagSyncRealBase += timePerVblank;
+		} else {
+			nextFrameTime += timePerVblank;
+		}
+	}
+	if (alignToHost && lagSyncScheduled) {
+		AlignLagSyncToHostVblank();
+	} else if (alignToHost) {
+		waitTarget = g_frameTiming.AlignToHostVblank(nextFrameTime, timePerVblank, VBLANK_PHASE);
+	} else {
+		g_frameTiming.ResetVblankAlignment();
+		lagSyncAlignOffset = 0.0;
+	}
+
+	if (curFrameTime < waitTarget && throttle && !lagSyncScheduled) {
 		// If time gap is huge just jump (somebody fast-forwarded)
 		if (nextFrameTime - curFrameTime > 2*scaledTimestep) {
 			nextFrameTime = curFrameTime;
+			g_frameTiming.ResetVblankAlignment();
 		} else {
-			lagSyncWindowIdle += nextFrameTime - curFrameTime;
+			lagSyncWindowIdle += waitTarget - curFrameTime;
 			// Wait until we've caught up.
 			// If we're ending the frame here, we'll defer the sleep until after the command buffers
 			// have been handed off to the render thread, for some more overlap.
 			if (endOfFrame) {
-				g_frameTiming.DeferWaitUntil(nextFrameTime, &curFrameTime);
+				g_frameTiming.DeferWaitUntil(waitTarget, &curFrameTime);
 			} else {
-				WaitUntil(curFrameTime, nextFrameTime, "display-wait");
+				WaitUntil(curFrameTime, waitTarget, "display-wait");
 				curFrameTime = time_now_d();  // I guess we could also just set it to nextFrameTime...
 			}
 		}
@@ -678,17 +736,9 @@ static void DoFrameIdleTiming() {
 	// Give a little extra wiggle room in case the next vblank does more work.
 	const double goal = lastFrameTime + (numVBlanksSinceFlip - 1) * scaledVblank - 0.001;
 	if (numVBlanksSinceFlip >= 2 && before < goal) {
-		double cur_time;
-		while ((cur_time = time_now_d()) < goal) {
-#ifdef _WIN32
-			sleep_ms(1, "frame-idle");
-#else
-			const double left = goal - cur_time;
-			if (left > 0.0f && left < 1.0f) {  // Sanity check
-				sleep_us((int)(left * 1000000), "frame-idle");
-			}
-#endif
-		}
+		// Precise, like the frame wait. sleep_ms(1) in a loop could oversleep by a millisecond or more
+		// on Windows.
+		WaitUntil(before, goal, "frame-idle");
 		lagSyncWindowIdle += time_now_d() - before;
 
 		if ((DebugOverlay)g_Config.iDebugOverlay == DebugOverlay::FRAME_GRAPH || g_coreCollectDebugStats) {
@@ -1035,9 +1085,13 @@ void hleLagSync(u64 userdata, int cyclesLate) {
 	if (fpsLimit != 0 && fpsLimit != framerate) {
 		// 0 is handled in FrameTimingThrottled().
 		scale = (float)framerate / fpsLimit;
+	} else {
+		scale = (float)(1.0 / __DisplayGetHostSpeedRatio());
 	}
 
-	if (scale != lagSyncScale || lagSyncRebase) {
+	// The display's measured refresh period moves a little all the time, which shouldn't restart
+	// the clock every time.
+	if (fabsf(scale - lagSyncScale) > 2e-5f * lagSyncScale || lagSyncRebase) {
 		lagSyncScale = scale;
 		lagSyncRebase = false;
 		ResetLagSyncBase();
@@ -1045,7 +1099,7 @@ void hleLagSync(u64 userdata, int cyclesLate) {
 
 	// Measured from a fixed base rather than from the previous sync, so oversleeping doesn't add up.
 	const double emulated = (double)(CoreTiming::GetGlobalTimeUs() - lagSyncEmuBase) / 1000000.0;
-	const double goal = lagSyncRealBase + emulated * scale;
+	const double goal = lagSyncRealBase + emulated * scale + lagSyncAlignOffset;
 	const double before = time_now_d();
 	double now = before;
 	if (before > goal + LAG_SYNC_MAX_BEHIND || goal > before + LAG_SYNC_MAX_BEHIND) {
@@ -1509,12 +1563,45 @@ void Register_sceDisplay_driver() {
 	RegisterHLEModule("sceDisplay_driver", ARRAY_SIZE(sceDisplay), sceDisplay);
 }
 
+// For "Run at the display's 60 Hz": the host display's refresh period, when it's close to 60Hz.
+// 0 when the setting doesn't apply. It's off while online, where other players run at 59.94.
+static double DisplaySyncedVblankPeriod() {
+	if (!g_Config.bSyncToDisplayRefresh || !g_Config.bVSync || framerate != 60 || IsNetworkConnected()) {
+		return 0.0;
+	}
+	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR) {
+		return 0.0;
+	}
+	// 59.4 to 60.6 Hz, or twice that (two refreshes per frame) where allowed.
+	const double framePeriod = 1.0 / 60.0;
+	double period = 0.0;
+	if (g_frameTiming.GetHostFramePeriod(framePeriod, 0.01, &period)) {
+		return period;
+	}
+	if (g_frameTiming.GetHostRefreshPeriod(&period)) {
+		// Measured, and doesn't fit.
+		return 0.0;
+	}
+	const float hz = System_GetPropertyFloat(SYSPROP_DISPLAY_REFRESH_RATE);
+	if (hz <= 0.0f) {
+		return 0.0;
+	}
+	return FrameTiming::RefreshesPerFrame(1.0 / hz, framePeriod, 0.01, g_frameTiming.HalfRefreshAllowed()) / (double)hz;
+}
+
 static void __DisplaySetFramerate(void) {
 	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR)
 		framerate = g_Config.bForce72Hz ? 72 : 60;
 	else
 		framerate = g_Config.iDisplayRefreshRate;
 
-	timePerVblank = 1.001 / (double)framerate;
 	frameMs = 1001.0 / (double)framerate;
+	const double pspVblank = 1.001 / (double)framerate;
+	const double displayVblank = DisplaySyncedVblankPeriod();
+	timePerVblank = displayVblank > 0.0 ? displayVblank : pspVblank;
+	hostSpeedRatio.store(pspVblank / timePerVblank, std::memory_order_relaxed);
+}
+
+double __DisplayGetHostSpeedRatio() {
+	return hostSpeedRatio.load(std::memory_order_relaxed);
 }

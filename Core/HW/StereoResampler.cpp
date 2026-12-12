@@ -261,7 +261,10 @@ int StereoResampler::Mix(s16 *samples, unsigned int numSamples, bool consider_fr
 	if (offset > MAX_FREQ_SHIFT) offset = MAX_FREQ_SHIFT;
 	if (offset < -MAX_FREQ_SHIFT) offset = -MAX_FREQ_SHIFT;
 
-	outputSampleRateHz_ = (float)(inputSampleRateHz_ + offset);
+	// Running at the display's refresh rate makes audio come in that much faster.
+	const double speedRatio = __DisplayGetHostSpeedRatio();
+	const double inputRate = speedRatio != 1.0 ? 44100.0 * speedRatio : (double)inputSampleRateHz_;
+	outputSampleRateHz_ = (float)(inputRate + offset);
 	const u32 ratio = (u32)(65536.0 * outputSampleRateHz_ / (double)sample_rate);
 	ratio_ = ratio;
 	// TODO: consider a higher-quality resampling algorithm.

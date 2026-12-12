@@ -27,6 +27,8 @@
 #include "Core/EmuThread.h"
 #include "Core/System.h"
 #include "Core/Config.h"
+#include "Core/FrameTiming.h"
+#include "Common/TimeUtil.h"
 
 // ViewController lifecycle:
 // https://www.progressconcepts.com/blog/ios-appdelegate-viewcontroller-method-order/
@@ -176,6 +178,28 @@ static void RenderLoop(GraphicsContext *graphicsContext, CAMetalLayer *metalLaye
 #endif
 	CGSize lastLayoutSize_;
 	KeyboardInputView *keyboardInputView_;
+	// Reports each vsync to FrameTiming, for frame pacing. Runs while the app is active.
+	CADisplayLink *vsyncLink_;
+}
+
+- (void)startVsyncLink {
+	if (vsyncLink_) {
+		return;
+	}
+	vsyncLink_ = [CADisplayLink displayLinkWithTarget:self selector:@selector(onVsync:)];
+	vsyncLink_.preferredFramesPerSecond = 60;
+	[vsyncLink_ addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+}
+
+- (void)stopVsyncLink {
+	// The link retains its target, so it has to be invalidated.
+	[vsyncLink_ invalidate];
+	vsyncLink_ = nil;
+}
+
+- (void)onVsync:(CADisplayLink *)link {
+	// The timestamp is in mach host time, like CLOCK_UPTIME_RAW that time_now_raw() reads.
+	g_frameTiming.NotifyHostVblank(from_time_raw((uint64_t)llround(link.timestamp * 1e9)));
 }
 
 #if !PPSSPP_PLATFORM(TVOS)
@@ -251,6 +275,7 @@ static bool WritePickedImageData(NSData *data, NSString *targetFilename) {
 
 - (void)shutdown {
 	self.gameController = nil;
+	[self stopVsyncLink];
 #if !PPSSPP_PLATFORM(TVOS)
 	// After a restart, the game's later stop commands go to the new view controller.
 	[cameraHelper stopVideo];
@@ -372,12 +397,15 @@ static bool WritePickedImageData(NSData *data, NSString *targetFilename) {
 	}
 #endif
 
+	[self startVsyncLink];
+
 	// Spin up the render thread, which in turn starts the emu thread.
 	[self updateResolutionWithView:self.view];
 	[self runRenderLoop];
 }
 
 - (void)willResignActive {
+	[self stopVsyncLink];
 	[self requestExitRenderLoop];
 
 	ReleaseControllerInputs();

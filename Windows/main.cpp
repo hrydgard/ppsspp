@@ -23,11 +23,13 @@
 #include <cmath>
 #include <functional>
 #include <optional>
+#include <vector>
 #include <mmsystem.h>
 #include <shellapi.h>
 #include <Wbemidl.h>
 #include <ShlObj.h>
 #include <wrl/client.h>
+#include <dwmapi.h>
 
 #include "Common/CommonWindows.h"
 #include "Common/File/FileUtil.h"
@@ -56,6 +58,7 @@
 #include "Core/HLE/Plugins.h"
 #include "Core/RetroAchievements.h"
 #include "Core/EmuThread.h"
+#include "Core/FrameTiming.h"
 #include "Core/Reporting.h"
 #include "Windows/WindowsAudio.h"
 #include "ext/disarm.h"
@@ -355,6 +358,98 @@ static float ScreenDPI() {
 #endif
 #endif
 
+#if !PPSSPP_PLATFORM(UWP)
+// The exact refresh rate of the monitor the main window is on, or 0 if it can't be found.
+// EnumDisplaySettings only gives the primary monitor's, in whole Hz.
+static double WindowMonitorRefreshRateHz() {
+	HWND hwnd = MainWindow::GetHWND();
+	HMONITOR monitor = MonitorFromWindow(hwnd ? hwnd : GetDesktopWindow(), MONITOR_DEFAULTTOPRIMARY);
+	MONITORINFOEXW monitorInfo{};
+	monitorInfo.cbSize = sizeof(monitorInfo);
+	if (!monitor || !GetMonitorInfoW(monitor, &monitorInfo)) {
+		return 0.0;
+	}
+
+	UINT32 numPaths = 0;
+	UINT32 numModes = 0;
+	if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &numPaths, &numModes) != ERROR_SUCCESS || numPaths == 0) {
+		return 0.0;
+	}
+	std::vector<DISPLAYCONFIG_PATH_INFO> paths(numPaths);
+	std::vector<DISPLAYCONFIG_MODE_INFO> modes(numModes);
+	if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &numPaths, paths.data(), &numModes, modes.data(), nullptr) != ERROR_SUCCESS) {
+		return 0.0;
+	}
+
+	for (UINT32 i = 0; i < numPaths; i++) {
+		const DISPLAYCONFIG_PATH_INFO &path = paths[i];
+		DISPLAYCONFIG_SOURCE_DEVICE_NAME sourceName{};
+		sourceName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+		sourceName.header.size = sizeof(sourceName);
+		sourceName.header.adapterId = path.sourceInfo.adapterId;
+		sourceName.header.id = path.sourceInfo.id;
+		if (DisplayConfigGetDeviceInfo(&sourceName.header) != ERROR_SUCCESS) {
+			continue;
+		}
+		if (wcscmp(sourceName.viewGdiDeviceName, monitorInfo.szDevice) != 0) {
+			continue;
+		}
+		const DISPLAYCONFIG_RATIONAL &refresh = path.targetInfo.refreshRate;
+		if (refresh.Denominator == 0 || refresh.Numerator == 0) {
+			return 0.0;
+		}
+		return (double)refresh.Numerator / (double)refresh.Denominator;
+	}
+	return 0.0;
+}
+
+// WindowMonitorRefreshRateHz, checked again every couple of seconds, as the window can move to
+// another monitor.
+static double CachedWindowMonitorRefreshRateHz() {
+	static double rate = 0.0;
+	static double lastCheck = -100.0;
+	const double now = time_now_d();
+	if (lastCheck < now - 2.0) {
+		lastCheck = now;
+		rate = WindowMonitorRefreshRateHz();
+	}
+	return rate;
+}
+
+// For FrameTiming. DWM's timing info is for the primary monitor, so on another monitor this only
+// gives the refresh period.
+static bool HostVblankTiming(double *vblankTime, double *period) {
+	HWND hwnd = MainWindow::GetHWND();
+	if (!hwnd) {
+		return false;
+	}
+	const POINT origin{ 0, 0 };
+	DWM_TIMING_INFO info{};
+	info.cbSize = sizeof(info);
+	if (MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY) ||
+		FAILED(DwmGetCompositionTimingInfo(nullptr, &info)) || info.qpcRefreshPeriod == 0 || info.qpcVBlank == 0) {
+		const double hz = CachedWindowMonitorRefreshRateHz();
+		*vblankTime = -1.0;
+		*period = hz > 0.0 ? 1.0 / hz : 0.0;
+		return hz > 20.0 && hz < 500.0;
+	}
+
+	LARGE_INTEGER frequency;
+	LARGE_INTEGER now;
+	QueryPerformanceFrequency(&frequency);
+	QueryPerformanceCounter(&now);
+	const double nowSeconds = time_now_d();
+	*period = (double)info.qpcRefreshPeriod / (double)frequency.QuadPart;
+	*vblankTime = nowSeconds - (double)((int64_t)now.QuadPart - (int64_t)info.qpcVBlank) / (double)frequency.QuadPart;
+	// Something is off if this isn't a display refresh rate.
+	return *period > 1.0 / 500.0 && *period < 1.0 / 20.0;
+}
+#else
+static double CachedWindowMonitorRefreshRateHz() {
+	return 0.0;
+}
+#endif
+
 static float ScreenRefreshRateHz() {
 	static float rate = 0.0f;
 	static double lastCheck = 0.0;
@@ -365,9 +460,12 @@ static float ScreenRefreshRateHz() {
 		lpDevMode.dmSize = sizeof(DEVMODE);
 		lpDevMode.dmDriverExtra = 0;
 
-		// TODO: Use QueryDisplayConfig instead (Win7+) so we can get fractional refresh rates correctly.
-
-		if (EnumDisplaySettings(NULL, ENUM_CURRENT_SETTINGS, &lpDevMode) == 0) {
+		const double exactRate = CachedWindowMonitorRefreshRateHz();
+		if (exactRate > 0.0) {
+			// Below 60 is reported as 60, as before: emulation runs at 59.94 regardless, and the
+			// audio resampler would otherwise retarget for a 59.94Hz display.
+			rate = (float)std::max(exactRate, 60.0);
+		} else if (EnumDisplaySettings(NULL, ENUM_CURRENT_SETTINGS, &lpDevMode) == 0) {
 			rate = 60.0f;  // default value
 		} else {
 			if (lpDevMode.dmFields & DM_DISPLAYFREQUENCY) {
@@ -1331,6 +1429,7 @@ int WINAPI WinMain(HINSTANCE _hInstance, HINSTANCE hPrevInstance, LPSTR szCmdLin
 	ContextMenuInit(_hInstance);
 	MainWindow::Init(_hInstance);
 	MainWindow::Show(_hInstance);
+	g_frameTiming.SetHostVblankFunc(&HostVblankTiming);
 
 	HWND hwndMain = MainWindow::GetHWND();
 	Achievements::InitializeRAIntegration(hwndMain);

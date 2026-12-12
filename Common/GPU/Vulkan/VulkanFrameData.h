@@ -104,11 +104,13 @@ struct FrameDataShared {
 	VkFence readbackFence = VK_NULL_HANDLE;
 	bool useMultiThreading = false;
 	bool measurePresentTime = false;
+	// Gives presents IDs for VK_GOOGLE_display_timing's feedback.
+	bool presentFeedback = false;
 
 	std::vector<SwapchainImageData> swapchainImages_;
 	uint32_t swapchainImageCount_ = 0;
 
-	void Init(VulkanContext *vulkan, bool useMultiThreading, bool measurePresentTime);
+	void Init(VulkanContext *vulkan, bool useMultiThreading, bool measurePresentTime, bool presentFeedback);
 	void Destroy(VulkanContext *vulkan);
 };
 
@@ -154,6 +156,8 @@ struct FrameData {
 	// Frames need unique IDs to wait for present on, let's keep them here.
 	// Also used for indexing into the frame timing history buffer.
 	uint64_t frameId = 0;
+	// Ask VK_EXT_present_timing when this frame's present is displayed.
+	bool requestPresentTiming = false;
 
 	// Profiling.
 	QueueProfileContext profile{};

@@ -16,6 +16,10 @@
 #include "Common/LogReporting.h"
 #include "Common/Thread/ThreadUtil.h"
 
+#if PPSSPP_PLATFORM(WINDOWS)
+#include "Common/CommonWindows.h"
+#endif
+
 #if 0 // def _DEBUG
 #define VLOG(...) NOTICE_LOG(Log::G3D, __VA_ARGS__)
 #else
@@ -326,7 +330,13 @@ VulkanRenderManager::VulkanRenderManager(VulkanContext *vulkan, bool useThread, 
 	// For present timing experiments. Disabled for now.
 	measurePresentTime_ = false;
 
-	frameDataShared_.Init(vulkan, useThread, measurePresentTime_);
+	// Frame pacing uses the times presents were displayed. Their clock is CLOCK_MONOTONIC on Android and
+	// Linux, which time_now_d() also reads; elsewhere it isn't specified.
+#if PPSSPP_PLATFORM(ANDROID) || PPSSPP_PLATFORM(LINUX)
+	presentFeedback_ = vulkan->Extensions().GOOGLE_display_timing && !vulkan->GetPresentation();
+#endif
+
+	frameDataShared_.Init(vulkan, useThread, measurePresentTime_, presentFeedback_);
 
 	// All of them, not just the current inflight frame count: that can go up later (on the next
 	// CreateBackbuffers after SetInflightFrames), and the VulkanContext keeps its count across render
@@ -931,6 +941,171 @@ void VulkanRenderManager::PresentWaitThreadFunc() {
 	}
 
 	INFO_LOG(Log::G3D, "Leaving PresentWaitThreadFunc()");
+}
+
+// On the thread that presents, as VK_GOOGLE_display_timing's queries want.
+void VulkanRenderManager::PollPresentFeedback() {
+	const PresentFeedbackFunc func = presentFeedbackFunc_.load();
+	if (!func) {
+		return;
+	}
+	if (vulkan_->GetPresentTiming().stage) {
+		PollPresentTimingEXT(func);
+		return;
+	}
+	if (!presentFeedback_) {
+		return;
+	}
+	VkSwapchainKHR swapchain = vulkan_->GetSwapchain();
+	uint32_t count = 0;
+	if (vkGetPastPresentationTimingGOOGLE(vulkan_->GetDevice(), swapchain, &count, nullptr) != VK_SUCCESS || count == 0) {
+		return;
+	}
+	pastPresentTimings_.resize(count);
+	if (vkGetPastPresentationTimingGOOGLE(vulkan_->GetDevice(), swapchain, &count, pastPresentTimings_.data()) < 0) {
+		return;
+	}
+
+	const double now = time_now_d();
+	// The refresh period, as presents can be several refreshes apart. It changes on displays that
+	// switch rates, so asked for again every second.
+	if (now - lastRefreshCycleQuery_ >= 1.0) {
+		lastRefreshCycleQuery_ = now;
+		VkRefreshCycleDurationGOOGLE refreshCycle{};
+		googleRefreshPeriod_ = vkGetRefreshCycleDurationGOOGLE(vulkan_->GetDevice(), swapchain, &refreshCycle) == VK_SUCCESS ? (double)refreshCycle.refreshDuration * 1e-9 : 0.0;
+	}
+	for (uint32_t i = 0; i < count; i++) {
+		const VkPastPresentationTimingGOOGLE &timing = pastPresentTimings_[i];
+		// The present ID is the frame ID, truncated. The history only goes back a few frames.
+		const FrameTimeData &frame = frameTimeHistory_[timing.presentID];
+		if ((uint32_t)frame.frameId != timing.presentID || frame.queuePresent <= 0.0) {
+			continue;
+		}
+		const double actualPresent = from_time_raw(timing.actualPresentTime);
+		// A clock other than ours would give times nowhere near now.
+		if (fabs(actualPresent - now) > 1.0) {
+			continue;
+		}
+		PresentFeedback feedback;
+		feedback.queuePresent = frame.queuePresent;
+		feedback.actualPresent = actualPresent;
+		feedback.refreshPeriod = googleRefreshPeriod_;
+		func(feedback);
+	}
+}
+
+// A time in the host clock domain (CLOCK_MONOTONIC, or the QPC on Windows), as time_now_d().
+static double HostTimeToSeconds(uint64_t time) {
+#if PPSSPP_PLATFORM(WINDOWS)
+	LARGE_INTEGER frequency;
+	LARGE_INTEGER now;
+	QueryPerformanceFrequency(&frequency);
+	QueryPerformanceCounter(&now);
+	return time_now_d() - (double)((int64_t)now.QuadPart - (int64_t)time) / (double)frequency.QuadPart;
+#else
+	return from_time_raw(time);
+#endif
+}
+
+double VulkanRenderManager::PresentTimeToSeconds(uint64_t time) const {
+	const VulkanContext::PresentTiming &timing = vulkan_->GetPresentTiming();
+	if (timing.timeDomain == timing.hostDomain) {
+		return HostTimeToSeconds(time);
+	}
+	// Swapchain-local times are in nanoseconds.
+	return calibrationHost_ + (double)(int64_t)(time - calibrationLocal_) * 1e-9;
+}
+
+// Reads the swapchain-local clock and the host's at the same moment.
+bool VulkanRenderManager::UpdatePresentTimingCalibration() {
+	const VulkanContext::PresentTiming &timing = vulkan_->GetPresentTiming();
+	VkSwapchainCalibratedTimestampInfoEXT swapchainInfo{ VK_STRUCTURE_TYPE_SWAPCHAIN_CALIBRATED_TIMESTAMP_INFO_EXT };
+	swapchainInfo.swapchain = vulkan_->GetSwapchain();
+	swapchainInfo.presentStage = timing.timeDomain == VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT ? timing.stage : 0;
+	swapchainInfo.timeDomainId = timing.timeDomainId;
+	VkCalibratedTimestampInfoKHR infos[2]{ { VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR }, { VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR } };
+	infos[0].pNext = &swapchainInfo;
+	infos[0].timeDomain = timing.timeDomain;
+	infos[1].timeDomain = timing.hostDomain;
+	uint64_t timestamps[2]{};
+	uint64_t maxDeviation = 0;
+	if (vkGetCalibratedTimestampsKHR(vulkan_->GetDevice(), 2, infos, timestamps, &maxDeviation) != VK_SUCCESS) {
+		return false;
+	}
+	calibrationLocal_ = timestamps[0];
+	calibrationHost_ = HostTimeToSeconds(timestamps[1]);
+	lastCalibration_ = time_now_d();
+	return true;
+}
+
+// On the thread that presents, like PollPresentFeedback.
+void VulkanRenderManager::PollPresentTimingEXT(PresentFeedbackFunc func) {
+	const VulkanContext::PresentTiming &timing = vulkan_->GetPresentTiming();
+	VkDevice device = vulkan_->GetDevice();
+	VkSwapchainKHR swapchain = vulkan_->GetSwapchain();
+
+	VkPastPresentationTimingInfoEXT info{ VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_INFO_EXT };
+	info.swapchain = swapchain;
+	VkPastPresentationTimingPropertiesEXT props{ VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_PROPERTIES_EXT };
+	if (vkGetPastPresentationTimingEXT(device, &info, &props) != VK_SUCCESS || props.presentationTimingCount == 0) {
+		return;
+	}
+	const uint32_t count = props.presentationTimingCount;
+	pastPresentTimingsEXT_.assign(count, VkPastPresentationTimingEXT{ VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_EXT });
+	pastPresentStagesEXT_.assign(count, VkPresentStageTimeEXT{});
+	for (uint32_t i = 0; i < count; i++) {
+		// One stage was asked for.
+		pastPresentTimingsEXT_[i].presentStageCount = 1;
+		pastPresentTimingsEXT_[i].pPresentStages = &pastPresentStagesEXT_[i];
+	}
+	props.pPresentationTimings = pastPresentTimingsEXT_.data();
+	if (vkGetPastPresentationTimingEXT(device, &info, &props) < 0) {
+		return;
+	}
+
+	if (props.timeDomainsCounter != timing.timeDomainsCounter) {
+		vulkan_->UpdatePresentTimingDomain();
+		lastCalibration_ = -100.0;
+	}
+	if (props.timingPropertiesCounter != presentTimingPropertiesCounter_) {
+		VkSwapchainTimingPropertiesEXT timingProps{ VK_STRUCTURE_TYPE_SWAPCHAIN_TIMING_PROPERTIES_EXT };
+		uint64_t counter = 0;
+		if (vkGetSwapchainTimingPropertiesEXT(device, swapchain, &timingProps, &counter) == VK_SUCCESS) {
+			presentTimingPropertiesCounter_ = counter;
+			// UINT64_MAX means variable refresh (VRR), where refreshDuration is the shortest refresh.
+			presentVariableRefresh_ = timingProps.refreshInterval == UINT64_MAX;
+			presentRefreshPeriod_ = presentVariableRefresh_ ? 0.0 : (double)timingProps.refreshDuration * 1e-9;
+			INFO_LOG(Log::G3D, "Present timing: refresh %0.3f ms, %s", (double)timingProps.refreshDuration * 1e-6, presentVariableRefresh_ ? "variable" : "fixed");
+		}
+	}
+
+	const double now = time_now_d();
+	// The clocks can drift apart, so calibrate again every second.
+	const bool calibrated = timing.timeDomain == timing.hostDomain || now - lastCalibration_ < 1.0 || UpdatePresentTimingCalibration();
+
+	for (uint32_t i = 0; i < props.presentationTimingCount; i++) {
+		const VkPastPresentationTimingEXT &result = pastPresentTimingsEXT_[i];
+		presentTimingOutstanding_ = std::max(presentTimingOutstanding_ - 1, 0);
+		// No time: the present was dropped (or replaced, with MAILBOX).
+		if (!calibrated || result.presentStageCount == 0 || result.pPresentStages[0].time == 0 || result.timeDomainId != timing.timeDomainId) {
+			continue;
+		}
+		const FrameTimeData &frame = frameTimeHistory_[result.presentId];
+		if (frame.frameId != result.presentId || frame.queuePresent <= 0.0) {
+			continue;
+		}
+		const double actualPresent = PresentTimeToSeconds(result.pPresentStages[0].time);
+		if (fabs(actualPresent - now) > 1.0) {
+			continue;
+		}
+		PresentFeedback feedback;
+		feedback.queuePresent = frame.queuePresent;
+		feedback.actualPresent = actualPresent;
+		feedback.refreshPeriod = presentRefreshPeriod_;
+		feedback.refreshRateKnown = presentTimingPropertiesCounter_ != UINT64_MAX;
+		feedback.variableRefresh = presentVariableRefresh_;
+		func(feedback);
+	}
 }
 
 void VulkanRenderManager::PollPresentTiming() {
@@ -1959,9 +2134,27 @@ void VulkanRenderManager::Run(VKRRenderThreadTask &task) {
 	if (task.runType == VKRRunType::PRESENT) {
 		PROFILE_THIS_SCOPE("vk_present");
 		if (!frameData.skipSwap) {
+			if (vulkan_->GetSwapchain() != presentTimingSwapchain_) {
+				// A new swapchain starts with an empty timing queue, and its own properties.
+				presentTimingSwapchain_ = vulkan_->GetSwapchain();
+				presentTimingOutstanding_ = 0;
+				presentTimingPropertiesCounter_ = UINT64_MAX;
+				presentRefreshPeriod_ = 0.0;
+				presentVariableRefresh_ = false;
+				lastCalibration_ = -100.0;
+				lastRefreshCycleQuery_ = -100.0;
+			}
+			frameData.requestPresentTiming = presentFeedbackFunc_.load() && vulkan_->GetPresentTiming().stage && presentTimingOutstanding_ < 12;
 			VkResult res = frameData.QueuePresent(vulkan_, frameDataShared_);
 			frameTimeHistory_[frameData.frameId].queuePresent = time_now_d();
-			if (res == VK_ERROR_OUT_OF_DATE_KHR) {
+			if (frameData.requestPresentTiming && (res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR)) {
+				presentTimingOutstanding_++;
+			}
+			if (res == VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT) {
+				// Shouldn't happen, as presents stop asking well before. Nothing was presented: recreate.
+				WARN_LOG(Log::G3D, "Present timing queue full");
+				outOfDateFrames_++;
+			} else if (res == VK_ERROR_OUT_OF_DATE_KHR) {
 				// We clearly didn't get this in vkAcquireNextImageKHR because of the skipSwap check above.
 				// Do the increment.
 				outOfDateFrames_++;
@@ -1979,6 +2172,7 @@ void VulkanRenderManager::Run(VKRRenderThreadTask &task) {
 			} else {
 				// Success
 				outOfDateFrames_ = 0;
+				PollPresentFeedback();
 			}
 		} else {
 			// We only get here if vkAcquireNextImage returned VK_ERROR_OUT_OF_DATE.

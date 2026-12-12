@@ -743,6 +743,15 @@ static void UpdateScreenDPI(SDL_Window *window) {
 	g_DesktopDPI = scale;
 }
 
+// The refresh rate of the display the window is on. Frame pacing uses it for "Run at the display's
+// 60 Hz", so it's the mode's exact rate (SDL computes it from the mode's rational rate).
+static void UpdateRefreshRate(SDL_Window *window) {
+	const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+	if (mode && mode->refresh_rate > 0.0f) {
+		g_RefreshRate = mode->refresh_rate;
+	}
+}
+
 // Simple implementations of System functions
 
 void System_Toast(std::string_view text) {
@@ -1628,6 +1637,11 @@ static void ProcessSDLEvent(SDL_Window *window, const SDL_Event &event, InputSta
 			// The cursor visibility is handled by UpdateSDLCursor, which runs every frame.
 			break;
 		}
+	case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+		if (SDL_GetWindowFromEvent(&event) == window) {
+			UpdateRefreshRate(window);
+		}
+		break;
 	case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
 		{
 			// The window moved to a display with a different content scale, or the
@@ -2478,6 +2492,7 @@ int main(int argc, char *argv[]) {
 		SDL_SetWindowPosition(window, x, y);
 	}
 	UpdateScreenDPI(window);
+	UpdateRefreshRate(window);
 
 	// Initialize g_display synchronously before starting the EmuThread below, since it renders
 	// immediately without waiting for us to process an initial SDL resize/scale event -

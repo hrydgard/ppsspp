@@ -131,16 +131,30 @@ VkResult FrameData::QueuePresent(VulkanContext *vulkan, FrameDataShared &shared)
 	// Can't move these into the if.
 	VkPresentIdKHR presentID{ VK_STRUCTURE_TYPE_PRESENT_ID_KHR };
 	VkPresentTimesInfoGOOGLE presentGOOGLE{ VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE };
+	VkPresentId2KHR presentID2{ VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR };
+	VkPresentTimingsInfoEXT presentTimings{ VK_STRUCTURE_TYPE_PRESENT_TIMINGS_INFO_EXT };
+	VkPresentTimingInfoEXT presentTiming{ VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT };
 
 	uint64_t frameId = this->frameId;
 	VkPresentTimeGOOGLE presentTimeGOOGLE{ (uint32_t)frameId, 0 };  // it's ok to truncate this. it'll wrap around and work (if we ever reach 4 billion frames..)
 
-	if (shared.measurePresentTime) {
-		if (vulkan->Extensions().KHR_present_id && vulkan->GetDeviceFeatures().enabled.presentId.presentId) {
-			ChainStruct(present, &presentID);
-			presentID.pPresentIds = &frameId;
-			presentID.swapchainCount = 1;
-		} else if (vulkan->Extensions().GOOGLE_display_timing) {
+	const VulkanContext::PresentTiming &timing = vulkan->GetPresentTiming();
+	if (requestPresentTiming && timing.stage) {
+		// IDs to match the results with, and which time to report. No target time: present as usual.
+		ChainStruct(present, &presentID2);
+		presentID2.swapchainCount = 1;
+		presentID2.pPresentIds = &frameId;
+		ChainStruct(present, &presentTimings);
+		presentTimings.swapchainCount = 1;
+		presentTimings.pTimingInfos = &presentTiming;
+		presentTiming.timeDomainId = timing.timeDomainId;
+		presentTiming.presentStageQueries = timing.stage;
+	} else if (shared.measurePresentTime && vulkan->Extensions().KHR_present_id && vulkan->GetDeviceFeatures().enabled.presentId.presentId) {
+		ChainStruct(present, &presentID);
+		presentID.pPresentIds = &frameId;
+		presentID.swapchainCount = 1;
+	} else if (shared.measurePresentTime || shared.presentFeedback) {
+		if (vulkan->Extensions().GOOGLE_display_timing) {
 			ChainStruct(present, &presentGOOGLE);
 			presentGOOGLE.pTimes = &presentTimeGOOGLE;
 			presentGOOGLE.swapchainCount = 1;
@@ -342,13 +356,14 @@ void FrameData::Submit(VulkanContext *vulkan, FrameSubmitType type, FrameDataSha
 	}
 }
 
-void FrameDataShared::Init(VulkanContext *vulkan, bool useMultiThreading, bool measurePresentTime) {
+void FrameDataShared::Init(VulkanContext *vulkan, bool useMultiThreading, bool measurePresentTime, bool presentFeedback) {
 	// This fence is used for synchronizing readbacks. Does not need preinitialization.
 	readbackFence = vulkan->CreateFence(false);
 	vulkan->SetDebugName(readbackFence, VK_OBJECT_TYPE_FENCE, "readbackFence");
 
 	this->useMultiThreading = useMultiThreading;
 	this->measurePresentTime = measurePresentTime;
+	this->presentFeedback = presentFeedback;
 }
 
 void FrameDataShared::Destroy(VulkanContext *vulkan) {

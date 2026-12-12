@@ -54,6 +54,21 @@ struct FrameTimeData {
 };
 constexpr size_t FRAME_TIME_HISTORY_LENGTH = 32;
 
+// When a present was displayed, from backends that find out. Times as time_now_d().
+struct PresentFeedback {
+	// When it was queued.
+	double queuePresent = 0.0;
+	// When it started to show (a vblank).
+	double actualPresent = 0.0;
+	// Where the presentation engine says: the display's refresh period, or 0 if not known, and whether
+	// its refresh rate is variable (VRR), if refreshRateKnown.
+	double refreshPeriod = 0.0;
+	bool refreshRateKnown = false;
+	bool variableRefresh = false;
+};
+// Called on the thread that presents.
+typedef void (*PresentFeedbackFunc)(const PresentFeedback &feedback);
+
 // Different APIs use different coordinate conventions
 enum class CoordConvention {
 	Direct3D11,

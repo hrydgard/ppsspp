@@ -248,6 +248,9 @@ public:
 	void SetInvalidationCallback(InvalidationCallback callback) {
 		invalidationCallback_ = callback;
 	}
+	void SetPresentFeedbackFunc(PresentFeedbackFunc func) {
+		presentFeedbackFunc_ = func;
+	}
 
 	// This starts a new step containing a render pass (unless it can be trivially merged into the previous one, which is pretty common).
 	//
@@ -582,6 +585,7 @@ private:
 
 	void PresentWaitThreadFunc();
 	void PollPresentTiming();
+	void PollPresentFeedback();
 
 	void ResetDescriptorLists(int frame);
 	void FlushDescriptors(int frame);
@@ -617,6 +621,30 @@ private:
 
 	bool useRenderThread_ = true;
 	bool measurePresentTime_ = false;
+	// Polls VK_GOOGLE_display_timing after each present, for presentFeedbackFunc_.
+	bool presentFeedback_ = false;
+	std::atomic<PresentFeedbackFunc> presentFeedbackFunc_{};
+	std::vector<VkPastPresentationTimingGOOGLE> pastPresentTimings_;
+	double googleRefreshPeriod_ = 0.0;
+	double lastRefreshCycleQuery_ = -100.0;
+
+	// VK_EXT_present_timing, used instead where the swapchain has it.
+	void PollPresentTimingEXT(PresentFeedbackFunc func);
+	bool UpdatePresentTimingCalibration();
+	double PresentTimeToSeconds(uint64_t time) const;
+	VkSwapchainKHR presentTimingSwapchain_ = VK_NULL_HANDLE;
+	// Requests not yet reported complete. Presents stop asking before the implementation's queue
+	// fills, as a full queue makes presents fail.
+	int presentTimingOutstanding_ = 0;
+	uint64_t presentTimingPropertiesCounter_ = UINT64_MAX;
+	double presentRefreshPeriod_ = 0.0;
+	bool presentVariableRefresh_ = false;
+	// A swapchain-local time and the host's at the same moment, for converting.
+	uint64_t calibrationLocal_ = 0;
+	double calibrationHost_ = 0.0;
+	double lastCalibration_ = -100.0;
+	std::vector<VkPastPresentationTimingEXT> pastPresentTimingsEXT_;
+	std::vector<VkPresentStageTimeEXT> pastPresentStagesEXT_;
 
 	// This is the offset within this frame, in case of a mid-frame sync.
 	VKRStep *curRenderStep_ = nullptr;

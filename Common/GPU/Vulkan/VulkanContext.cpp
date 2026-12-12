@@ -488,6 +488,7 @@ void VulkanContext::DestroySwapchain() {
 		vkDestroySwapchainKHR(device_, swapchain_, nullptr);
 		swapchain_ = VK_NULL_HANDLE;
 	}
+	presentTiming_ = PresentTiming();
 	swapchainInited_ = false;
 	swapchainTransformMismatch_ = false;
 }
@@ -781,6 +782,20 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		extensionsLookup_.KHR_present_wait = EnableDeviceExtension(VK_KHR_PRESENT_WAIT_EXTENSION_NAME, 0);
 	}
 
+	// Present timing feedback for frame pacing (VulkanRenderManager::PollPresentFeedback). Needs all of
+	// these. Not on Apple, where time_now_d() reads a different clock.
+#if !PPSSPP_PLATFORM(MAC) && !PPSSPP_PLATFORM(IOS)
+	if (extensionsLookup_.KHR_get_surface_capabilities2 && extensionsLookup_.KHR_get_physical_device_properties2 &&
+		vkGetPhysicalDeviceSurfaceCapabilities2KHR && vkGetPhysicalDeviceCalibrateableTimeDomainsKHR &&
+		IsDeviceExtensionAvailable(VK_EXT_PRESENT_TIMING_EXTENSION_NAME) &&
+		IsDeviceExtensionAvailable(VK_KHR_PRESENT_ID_2_EXTENSION_NAME) &&
+		IsDeviceExtensionAvailable(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)) {
+		extensionsLookup_.KHR_present_id2 = EnableDeviceExtension(VK_KHR_PRESENT_ID_2_EXTENSION_NAME, 0);
+		extensionsLookup_.KHR_calibrated_timestamps = EnableDeviceExtension(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME, 0);
+		extensionsLookup_.EXT_present_timing = EnableDeviceExtension(VK_EXT_PRESENT_TIMING_EXTENSION_NAME, 0);
+	}
+#endif
+
 	extensionsLookup_.EXT_provoking_vertex = EnableDeviceExtension(VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME, 0);
 	// Required to be enabled where it exists (MoltenVK). Tells what Metal can't do.
 	extensionsLookup_.KHR_portability_subset = EnableDeviceExtension(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME, 0);
@@ -802,6 +817,8 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		VkPhysicalDeviceMultiviewFeatures multiViewFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES };
 		VkPhysicalDevicePresentWaitFeaturesKHR presentWaitFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR };
 		VkPhysicalDevicePresentIdFeaturesKHR presentIdFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR };
+		VkPhysicalDevicePresentId2FeaturesKHR presentId2Features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR };
+		VkPhysicalDevicePresentTimingFeaturesEXT presentTimingFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT };
 		VkPhysicalDeviceProvokingVertexFeaturesEXT provokingVertexFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT };
 		VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR presentModeFifoProps{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_MODE_FIFO_LATEST_READY_FEATURES_KHR};
 		VkPhysicalDeviceScalarBlockLayoutFeatures scalarBlockLayoutFeatures = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES};
@@ -813,6 +830,10 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		}
 		if (extensionsLookup_.KHR_present_id) {
 			ChainStruct(features2, &presentIdFeatures);
+		}
+		if (extensionsLookup_.EXT_present_timing) {
+			ChainStruct(features2, &presentId2Features);
+			ChainStruct(features2, &presentTimingFeatures);
 		}
 		if (extensionsLookup_.EXT_provoking_vertex) {
 			ChainStruct(features2, &provokingVertexFeatures);
@@ -837,6 +858,10 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		}
 		if (extensionsLookup_.KHR_present_id) {
 			deviceFeatures_.available.presentId = presentIdFeatures;
+		}
+		if (extensionsLookup_.EXT_present_timing) {
+			deviceFeatures_.available.presentId2 = presentId2Features;
+			deviceFeatures_.available.presentTiming = presentTimingFeatures;
 		}
 		if (extensionsLookup_.EXT_provoking_vertex) {
 			deviceFeatures_.available.provokingVertex = provokingVertexFeatures;
@@ -892,6 +917,12 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 	if (extensionsLookup_.KHR_present_wait) {
 		deviceFeatures_.enabled.presentWait.presentWait = deviceFeatures_.available.presentWait.presentWait;
 	}
+	deviceFeatures_.enabled.presentId2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR };
+	deviceFeatures_.enabled.presentTiming = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT };
+	if (extensionsLookup_.EXT_present_timing && deviceFeatures_.available.presentId2.presentId2 && deviceFeatures_.available.presentTiming.presentTiming) {
+		deviceFeatures_.enabled.presentId2.presentId2 = true;
+		deviceFeatures_.enabled.presentTiming.presentTiming = true;
+	}
 	deviceFeatures_.enabled.provokingVertex = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT };
 	if (extensionsLookup_.EXT_provoking_vertex) {
 		deviceFeatures_.enabled.provokingVertex.provokingVertexLast = true;
@@ -934,6 +965,10 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		}
 		if (extensionsLookup_.KHR_present_id) {
 			ChainStruct(features2, &deviceFeatures_.enabled.presentId);
+		}
+		if (extensionsLookup_.EXT_present_timing) {
+			ChainStruct(features2, &deviceFeatures_.enabled.presentId2);
+			ChainStruct(features2, &deviceFeatures_.enabled.presentTiming);
 		}
 		if (extensionsLookup_.EXT_provoking_vertex) {
 			ChainStruct(features2, &deviceFeatures_.enabled.provokingVertex);
@@ -1715,6 +1750,12 @@ bool VulkanContext::InitSwapchain(VkPresentModeKHR desiredPresentMode) {
 
 	presentMode_ = swapchainPresentMode;
 
+	presentTiming_ = PresentTiming();
+	VkPresentStageFlagsEXT presentTimingStages = 0;
+	if (SurfaceSupportsPresentTiming(&presentTimingStages)) {
+		swap_chain_info.flags |= VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT | VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR;
+	}
+
 	// We don't support screenshots on Android if TRANSFER_SRC usage flag is not supported.
 	if (surfCapabilities_.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) {
 		swap_chain_info.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -1751,12 +1792,113 @@ bool VulkanContext::InitSwapchain(VkPresentModeKHR desiredPresentMode) {
 	}
 	INFO_LOG(Log::G3D, "Created swapchain: %dx%d %s", swap_chain_info.imageExtent.width, swap_chain_info.imageExtent.height, (surfCapabilities_.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ? "(TRANSFER_SRC_BIT supported)" : "");
 	swapchainInited_ = true;
+	if (swap_chain_info.flags & VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT) {
+		InitPresentTiming(presentTimingStages);
+	}
 
 	if (oldSwapchain != VK_NULL_HANDLE) {
 		vkDestroySwapchainKHR(device_, oldSwapchain, nullptr);
 		INFO_LOG(Log::G3D, "Destroyed old swapchain.");
 	}
 	return true;
+}
+
+// Whether presents on this surface can report when they were displayed, and which stages' times.
+bool VulkanContext::SurfaceSupportsPresentTiming(VkPresentStageFlagsEXT *stages) {
+	if (!extensionsLookup_.EXT_present_timing || !deviceFeatures_.enabled.presentTiming.presentTiming || !deviceFeatures_.enabled.presentId2.presentId2) {
+		return false;
+	}
+	VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR };
+	surfaceInfo.surface = surface_;
+	VkSurfaceCapabilities2KHR caps{ VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR };
+	VkPresentTimingSurfaceCapabilitiesEXT timingCaps{ VK_STRUCTURE_TYPE_PRESENT_TIMING_SURFACE_CAPABILITIES_EXT };
+	VkSurfaceCapabilitiesPresentId2KHR presentId2Caps{ VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_PRESENT_ID_2_KHR };
+	ChainStruct(caps, &timingCaps);
+	ChainStruct(caps, &presentId2Caps);
+	if (vkGetPhysicalDeviceSurfaceCapabilities2KHR(physical_devices_[physical_device_], &surfaceInfo, &caps) != VK_SUCCESS) {
+		return false;
+	}
+	*stages = timingCaps.presentStageQueries;
+	// The time a frame starts to show is a vblank's time, which is what frame pacing wants.
+	const VkPresentStageFlagsEXT displayStages = VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT | VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_VISIBLE_BIT_EXT;
+	return timingCaps.presentTimingSupported && presentId2Caps.presentId2Supported && (timingCaps.presentStageQueries & displayStages) != 0;
+}
+
+void VulkanContext::InitPresentTiming(VkPresentStageFlagsEXT stages) {
+	// Results are fetched after every present, so this only needs to cover the few frames they take.
+	VkResult res = vkSetSwapchainPresentTimingQueueSizeEXT(device_, swapchain_, 16);
+	if (res != VK_SUCCESS) {
+		WARN_LOG(Log::G3D, "vkSetSwapchainPresentTimingQueueSizeEXT failed: %s", VulkanResultToString(res));
+		return;
+	}
+	presentTiming_.stage = (stages & VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT) ? VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT : VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_VISIBLE_BIT_EXT;
+	UpdatePresentTimingDomain();
+	INFO_LOG(Log::G3D, "Present timing on, time domain %d", (int)presentTiming_.timeDomain);
+}
+
+void VulkanContext::UpdatePresentTimingDomain() {
+	if (!presentTiming_.stage) {
+		return;
+	}
+#if PPSSPP_PLATFORM(WINDOWS)
+	const VkTimeDomainKHR hostDomain = VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR;
+#else
+	const VkTimeDomainKHR hostDomain = VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR;
+#endif
+
+	VkSwapchainTimeDomainPropertiesEXT props{ VK_STRUCTURE_TYPE_SWAPCHAIN_TIME_DOMAIN_PROPERTIES_EXT };
+	uint64_t counter = 0;
+	VkResult res = vkGetSwapchainTimeDomainPropertiesEXT(device_, swapchain_, &props, &counter);
+	if (res != VK_SUCCESS || props.timeDomainCount == 0) {
+		presentTiming_.stage = 0;
+		return;
+	}
+	std::vector<VkTimeDomainKHR> domains(props.timeDomainCount);
+	std::vector<uint64_t> ids(props.timeDomainCount);
+	props.pTimeDomains = domains.data();
+	props.pTimeDomainIds = ids.data();
+	res = vkGetSwapchainTimeDomainPropertiesEXT(device_, swapchain_, &props, &counter);
+	if (res < 0) {
+		presentTiming_.stage = 0;
+		return;
+	}
+
+	// Calibrating a swapchain-local domain needs the host clock to be calibrateable.
+	bool hostCalibrateable = false;
+	uint32_t numCalibrateable = 0;
+	vkGetPhysicalDeviceCalibrateableTimeDomainsKHR(physical_devices_[physical_device_], &numCalibrateable, nullptr);
+	std::vector<VkTimeDomainKHR> calibrateable(numCalibrateable);
+	vkGetPhysicalDeviceCalibrateableTimeDomainsKHR(physical_devices_[physical_device_], &numCalibrateable, calibrateable.data());
+	for (uint32_t i = 0; i < numCalibrateable; i++) {
+		hostCalibrateable = hostCalibrateable || calibrateable[i] == hostDomain;
+	}
+
+	// The host clock itself if the swapchain has it, else a swapchain-local domain to calibrate.
+	int best = -1;
+	int bestRank = 0;
+	for (uint32_t i = 0; i < props.timeDomainCount; i++) {
+		int rank = 0;
+		if (domains[i] == hostDomain) {
+			rank = 3;
+		} else if (domains[i] == VK_TIME_DOMAIN_SWAPCHAIN_LOCAL_EXT && hostCalibrateable) {
+			rank = 2;
+		} else if (domains[i] == VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT && hostCalibrateable) {
+			rank = 1;
+		}
+		if (rank > bestRank) {
+			best = (int)i;
+			bestRank = rank;
+		}
+	}
+	if (best < 0) {
+		WARN_LOG(Log::G3D, "Present timing: no time domain that converts to the host clock");
+		presentTiming_.stage = 0;
+		return;
+	}
+	presentTiming_.timeDomain = domains[best];
+	presentTiming_.timeDomainId = ids[best];
+	presentTiming_.timeDomainsCounter = counter;
+	presentTiming_.hostDomain = hostDomain;
 }
 
 void VulkanContext::SetCbGetDrawSize(std::function<VkExtent2D()> cb) {
