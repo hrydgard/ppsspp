@@ -293,10 +293,11 @@ enum class GLRStepType : uint8_t {
 	RENDER_SKIP,
 };
 
+// Has to match Draw::RPAction, which gets cast to this.
 enum class GLRRenderPassAction {
-	DONT_CARE,
-	CLEAR,
 	KEEP,
+	CLEAR,
+	DONT_CARE,
 };
 
 class GLRFramebuffer;
