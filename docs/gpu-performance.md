@@ -93,7 +93,8 @@ And in OpenGL:
 | Mali-G57 | 9.2 | 10.1 | 8.0 |
 | Adreno 630 | 7.7 | 9.8 | 10.3 |
 
-On PowerVR in OpenGL the separate pass breaks Dragon Ball Z's blur, see [gpu-driver-bugs.md](gpu-driver-bugs.md).
+On PowerVR in OpenGL the driver needs a `glWaitSync` before the separate pass (`PVR_MISSING_PASS_DEPENDENCY` in
+[gpu-driver-bugs.md](gpu-driver-bugs.md)), which costs about 0.1 ms a frame. A `glFinish` there took it from 10 to 21 ms.
 
 Dragon Ball Z: Tenkaichi Tag Team draws full-screen blur passes this way. Seconds of wall time for 15 emulated seconds, Vulkan:
 
@@ -154,6 +155,10 @@ thread waits for it at the end of every list. Wipeout Pure, 15 emulated seconds 
 
 - **Compare the same settings.** 1.20.4's headless decoded vertices without the JIT, unlike the app, which made
   2.0 look better than it was. Frames in flight also have to match.
+- **Keep the process on the fast cores** (`taskset c0` or `f0`, see the core clocks in
+  `/sys/devices/system/cpu/*/cpufreq/cpuinfo_max_freq`). The scheduler often leaves part of it on slow ones, which
+  hid real differences and showed others that weren't there: The 3rd Birthday in Vulkan on the Adreno 630 was 25%
+  slower than in 1.20.4 without it, and 14% with it.
 - **Alternate the builds**, with a rest between runs, so that heat doesn't favor one of them.
 - **Clear the shader caches** in each build's memstick folder first, and check the hash of what you installed.
 - **Copy `assets/compat.ini` along with the binary.** With an old one, a fix behind a compat flag does nothing.
