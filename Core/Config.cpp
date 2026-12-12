@@ -534,10 +534,6 @@ static constexpr ConfigSetting generalSettings[] = {
 		.Label(I18NCat::DEVELOPER, "Prevent loading external Vulkan layers"),
 };
 
-static bool DefaultSasThread() {
-	return cpu_info.num_cores > 1;
-}
-
 static constexpr const char *achievementsLeaderboardTrackerPosNames[] = { "None", "Bottom Left", "Bottom Center", "Bottom Right", "Top Left", "Top Center", "Top Right", "Center Left", "Center Right" };
 
 static constexpr ConfigSetting achievementSettings[] = {
@@ -578,7 +574,9 @@ static constexpr const char *cPUCoreNames[] = { "Interpreter", "Dynarec/JIT (rec
 static constexpr ConfigSetting cpuSettings[] = {
 	ConfigSetting("CPUCore", SETTING(g_Config, iCpuCore), &DefaultCpuCore, CfgFlag::PER_GAME | CfgFlag::REPORT)
 		.Label(I18NCat::SYSTEM, "CPU Core").Choices(cPUCoreNames),
-	ConfigSetting("SeparateSASThread", SETTING(g_Config, bSeparateSASThread), &DefaultSasThread, CfgFlag::PER_GAME | CfgFlag::REPORT),
+	// Was SeparateSASThread, which defaulted to on. Renamed so that the new default also applies to old configs.
+	ConfigSetting("SASMixingThread", SETTING(g_Config, bSASMixingThread), false, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::DEVELOPER, "Mix SAS audio on a separate thread"),
 	ConfigSetting("IOTimingMethod", SETTING(g_Config, iIOTimingMethod), IOTIMING_FAST, CfgFlag::PER_GAME | CfgFlag::REPORT)
 		.Label(I18NCat::SYSTEM, "I/O timing method").Choices(iOTimingMethodNames),
 	ConfigSetting("FastMemoryAccess", SETTING(g_Config, bFastMemory), true, CfgFlag::PER_GAME)

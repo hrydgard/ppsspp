@@ -265,7 +265,7 @@ public:
 	bool bDisableHTTPS;
 
 	bool bShrinkIfWindowSmall;
-	bool bSeparateSASThread;
+	bool bSASMixingThread;
 	int iIOTimingMethod;
 	int iLockedCPUSpeed;
 	bool bAutoSaveSymbolMap;
