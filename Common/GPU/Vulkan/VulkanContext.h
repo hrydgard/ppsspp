@@ -257,6 +257,17 @@ public:
 	VkFence CreateFence(bool presignalled);
 	bool CreateShaderModule(const std::vector<uint32_t> &spirv, VkShaderModule *shaderModule, const char *tag);
 
+	// Hold the result while creating shader modules and pipelines. It only locks with Bugs::PVR_SHADER_COMPILE_RACE.
+	std::unique_lock<std::mutex> LockShaderCompile() {
+		return serializeShaderCompiles_ ? std::unique_lock<std::mutex>(shaderCompileMutex_) : std::unique_lock<std::mutex>();
+	}
+	bool SerializeShaderCompiles() const {
+		return serializeShaderCompiles_;
+	}
+	void SetSerializeShaderCompiles(bool serialize) {
+		serializeShaderCompiles_ = serialize;
+	}
+
 	void BeginFrame(VkCommandBuffer firstCommandBuffer);
 	void EndFrame();
 
@@ -543,6 +554,9 @@ private:
 	// than created by us - in that case DestroyInstance()/DestroyDevice() must not actually destroy them.
 	bool ownsInstance_ = true;
 	bool ownsDevice_ = true;
+
+	bool serializeShaderCompiles_ = false;
+	std::mutex shaderCompileMutex_;
 
 	std::string init_error_;
 	std::vector<const char *> instance_layer_names_;

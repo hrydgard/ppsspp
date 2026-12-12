@@ -394,8 +394,9 @@ public:
 	void DebugAnnotate(const char *annotation) override;
 	void CureBug(uint32_t bug) override {
 		DrawContext::CureBug(bug);
-		// The render manager keeps its own copy of this one.
+		// The render manager and the context keep their own copies of these.
 		renderManager_.SetSampleShadingBroken(bugs_.Has(Bugs::ADRENO_SAMPLE_SHADING_BROKEN));
+		vulkan_->SetSerializeShaderCompiles(bugs_.Has(Bugs::PVR_SHADER_COMPILE_RACE));
 	}
 	void Wait() override {
 		vkDeviceWaitIdle(vulkan_->GetDevice());
@@ -1225,6 +1226,11 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		// table it sized for the ones the shader stage uses, so a stage that skips one runs off the end of it.
 		// Seen on a BXM-8-256 (Moto G54): a page fault in vkCmdDrawIndexed every few seconds in F1 2009.
 		bugs_.Infest(Bugs::PVR_UNUSED_DYNAMIC_UBO_OVERRUN);
+		// Creating pipelines and shader modules on several threads at once crashes the driver's shader compiler
+		// (libufwriter, BILParseStream), or makes garbage colors. Only locking pipeline creation isn't enough. Seen on a
+		// BXM-8-256 (Moto G54, driver 1.15) and a GE8320 (Galaxy A21, driver 1.13), and in crash reports from several
+		// other Rogue GPUs.
+		bugs_.Infest(Bugs::PVR_SHADER_COMPILE_RACE);
 		// A shader that writes both clip and cull distances doesn't get culled (either one alone works), so
 		// geometry the PSP culls gets drawn. Seen on a BXM-8-256 (Moto G54) in DBZ Tenkaichi Tag Team and
 		// Monster Hunter 3rd. Without cull distances, draws reaching past the Z planes get clipped and culled on
@@ -1274,6 +1280,7 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 	}
 
 	renderManager_.SetSampleShadingBroken(bugs_.Has(Bugs::ADRENO_SAMPLE_SHADING_BROKEN));
+	vulkan_->SetSerializeShaderCompiles(bugs_.Has(Bugs::PVR_SHADER_COMPILE_RACE));
 
 	// Vulkan can support this through input attachments and various extensions, but not worth
 	// the trouble.
