@@ -1448,6 +1448,9 @@ void FramebufferManagerCommon::DrawPixels(VirtualFramebuffer *vfb, int dstX, int
 	if (vfb && channel == RASTER_COLOR) {
 		vfb->convertedFromSeq = -1;
 	}
+	if (vfb && vfb == currentRenderVfb_ && channel == RASTER_COLOR) {
+		currentFramebufferCopy_ = nullptr;
+	}
 	float u0 = 0.0f, u1 = 1.0f;
 	float v0 = 0.0f, v1 = 1.0f;
 
@@ -1540,6 +1543,14 @@ static bool SelfTextureReadRect(const VirtualFramebuffer *src, int flags, int *x
 	return true;
 }
 
+void FramebufferManagerCommon::NotifyTexFlush() {
+	if (PSP_CoreParameter().compat.flags().SelfTextureShareCopy) {
+		selfTextureCopyFlushed_ = true;
+	} else {
+		currentFramebufferCopy_ = nullptr;
+	}
+}
+
 bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualFramebuffer *framebuffer, int flags, int layer) {
 	if (!framebuffer->fbo || !useBufferedRendering_) {
 		draw_->BindTexture(stage, nullptr);
@@ -1562,14 +1573,20 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 			// Origins halves its light into one part of the buffer and right away scales that back up over another,
 			// without a TEXFLUSH in between. Only when the draw's UVs say where it reads: without them (Dante's
 			// Inferno's bloom, #17030) it would copy for every draw again.
+			// SelfTextureShareCopy also lets the copy outlive a TEXFLUSH. MotorStorm: Arctic Edge scales its frame down
+			// in place in 30 strips with a TEXFLUSH between each, none of which reads what the ones before it drew.
 			bool reuse = true;
 			if (PSP_CoreParameter().compat.flags().SelfTextureCopyTracksDraws) {
 				int x, y, w, h;
 				const bool knownRead = SelfTextureReadRect(framebuffer, flags, &x, &y, &w, &h);
 				const DrawnBounds readRect{ x, y, x + w, y + h };
-				reuse = !knownRead || !readRect.Intersects(drawnSinceSelfTextureCopy_);
+				reuse = knownRead ? !readRect.Intersects(gstate_c.drawnSinceSelfTextureCopy) : !selfTextureCopyFlushed_;
 			}
 			if (reuse) {
+				if (PSP_CoreParameter().compat.flags().SelfTextureShareCopy) {
+					// The next draw may read somewhere else.
+					gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+				}
 				draw_->BindFramebufferAsTexture(currentFramebufferCopy_, stage, Draw::Aspect::COLOR_BIT, layer);
 				return true;
 			}
@@ -1609,8 +1626,9 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 			// TODO: Improve on this.
 			if (!partial && (flags & BINDFBCOLOR_UNCACHED) == 0) {
 				currentFramebufferCopy_ = renderCopy;
-				// The draws being flushed go on after the copy.
-				drawnSinceSelfTextureCopy_ = gstate_c.queuedSelfTextureDraws;
+				selfTextureCopyFlushed_ = false;
+				// The draws being flushed are added after they're drawn.
+				gstate_c.drawnSinceSelfTextureCopy.Clear();
 			}
 			if (!partial && maskRead) {
 				maskCopy_ = renderCopy;
@@ -1642,6 +1660,12 @@ bool FramebufferManagerCommon::BindFramebufferAsColorTexture(int stage, VirtualF
 void FramebufferManagerCommon::CopyFramebufferForColorTexture(VirtualFramebuffer *dst, VirtualFramebuffer *src, int flags, int layer, bool *partial) {
 	int x, y, w, h;
 	*partial = false;
+	if ((flags & BINDFBCOLOR_UNCACHED) == 0 && PSP_CoreParameter().compat.flags().SelfTextureShareCopy) {
+		// Later draws can use the copy too, if it has all of the buffer.
+		flags &= ~(BINDFBCOLOR_MAY_COPY_WITH_UV & ~BINDFBCOLOR_MAY_COPY);
+		// They still have to check that it's good where they read.
+		gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
+	}
 	if (SelfTextureReadRect(src, flags, &x, &y, &w, &h)) {
 		// We'll have to reapply these next time since we cropped to UV.
 		gstate_c.Dirty(DIRTY_TEXTURE_PARAMS);
@@ -4134,6 +4158,9 @@ void FramebufferManagerCommon::BlitFramebuffer(VirtualFramebuffer *dst, int dstX
 	}
 	if (channel == RASTER_COLOR) {
 		dst->convertedFromSeq = -1;
+	}
+	if (dst == currentRenderVfb_ && channel == RASTER_COLOR) {
+		currentFramebufferCopy_ = nullptr;
 	}
 
 	// Perform a little bit of clipping first.

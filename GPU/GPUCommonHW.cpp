@@ -1578,9 +1578,6 @@ void GPUCommonHW::NoteSelfTextureDraw(const VirtualFramebuffer *vfb, DrawnBounds
 	bounds.y1 += gstate_c.curRTOffsetY;
 	bounds.y2 += gstate_c.curRTOffsetY;
 	gstate_c.queuedSelfTextureDraws.Add(bounds);
-	if (hasCopy) {
-		framebufferManager_->NoteDrawAfterSelfTextureCopy(bounds);
-	}
 }
 
 // Only called with Bugs::EQUAL_DEPTH_TEST_BROKEN. Changes to the depth state flush first, so this is the first draw with it.
@@ -1610,7 +1607,7 @@ void GPUCommonHW::Execute_TexFlush(u32 op, u32 diff) {
 	// Games call this when they need the effect of drawing to be visible to texturing.
 	// And for a bunch of other reasons, but either way, this is what we need to do.
 	// It's possible we could also use this as a hint for the texture cache somehow.
-	framebufferManager_->DiscardSelfTextureCopy();
+	framebufferManager_->NotifyTexFlush();
 }
 
 void GPUCommonHW::FlushPendingDrawing() {
