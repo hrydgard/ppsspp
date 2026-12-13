@@ -277,8 +277,9 @@ private:
 	bool ReadShadowGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph);
 	bool GetCharGlyph(int charCode, int glyphType, Glyph &glyph) const;
 
-	// Unused
-	int GetCharIndex(int charCode, const std::vector<int> &charmapCompressed);
+	int CompressedCharMapIndex(int charCode) const;
+	static const int MAX_COMPOSITE_PARTS = 8;
+	int GetCompositeParts(const Glyph &glyph, int *parts, int maxParts) const;
 
 	void SetFontPixel(u32 base, int bpl, int bufWidth, int bufHeight, int x, int y, int pixelColor, FontPixelFormat pixelformat) const;
 
@@ -295,7 +296,7 @@ private:
 	std::vector<int> yAdjustTable[2];
 	std::vector<int> advanceTable[2];
 
-	// Unused
+	// Revision 3 only. The second table's use is unknown.
 	std::vector<int> charmapCompressionTable1[2];
 	std::vector<int> charmapCompressionTable2[2];
 

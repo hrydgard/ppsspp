@@ -34,6 +34,19 @@ static bool isJPCSPFont(const char *fontName) {
 	return !strcmp(fontName, "Liberation Sans") || !strcmp(fontName, "Liberation Serif") || !strcmp(fontName, "Sazanami") || !strcmp(fontName, "UnDotum") || !strcmp(fontName, "Microsoft YaHei");
 }
 
+// getBits() reads whole words, so a read near the end of the font data can touch up to a word
+// past it. fontData is allocated with this much zeroed slack.
+static const size_t FONT_DATA_PADDING = 8;
+
+// A glyph's header, all four metrics stored in full rather than as table indices.
+static const size_t MAX_GLYPH_HEADER_BITS = 14 + 7 * 4 + 6 + 2 + 2 + 3 + 9 + 4 * 64;
+
+static u8 *AllocFontData(size_t size) {
+	u8 *data = new u8[size + FONT_DATA_PADDING];
+	memset(data + size, 0, FONT_DATA_PADDING);
+	return data;
+}
+
 // Gets a number of bits from an offset.
 static int getBits(int numBits, const u8 *buf, size_t pos) {
 	_dbg_assert_msg_(numBits <= 32, "Unable to return more than 32 bits, %d requested", numBits);
@@ -142,7 +155,7 @@ void PGF::DoState(PointerWrap &p) {
 			return;
 		}
 		if (fontDataSize) {
-			fontData = new u8[fontDataSize];
+			fontData = AllocFontData(fontDataSize);
 			DoArray(p, fontData, (int)fontDataSize);
 		}
 	} else if (fontDataSize) {
@@ -306,7 +319,7 @@ bool PGF::ReadPtr(const u8 *ptr, size_t dataSize) {
 	u32 fontDataOffset = (u32)(uptr - startPtr);
 
 	fontDataSize = dataSize - fontDataOffset;
-	fontData = new u8[fontDataSize];
+	fontData = AllocFontData(fontDataSize);
 	memcpy(fontData, uptr, fontDataSize);
 
 	// charmap.resize();
@@ -355,14 +368,17 @@ bool PGF::ReadPtr(const u8 *ptr, size_t dataSize) {
 	return true;
 }
 
-int PGF::GetCharIndex(int charCode, const std::vector<int> &charmapCompressed) {
-	int charIndex = 0;
-	for (size_t i = 0; i < charmapCompressed.size(); i += 2) {
-		if (charCode >= charmapCompressed[i] && charCode < charmapCompressed[i] + charmapCompressed[i + 1]) {
-			charIndex += charCode - charmapCompressed[i];
-			return charIndex;
+// In a revision 3 font (kr0), the char map only covers the ranges in the first compression
+// table, (start, count) pairs laid end to end. -1 if charCode isn't in any of them.
+int PGF::CompressedCharMapIndex(int charCode) const {
+	const std::vector<int> &starts = charmapCompressionTable1[0];
+	const std::vector<int> &counts = charmapCompressionTable1[1];
+	int index = 0;
+	for (size_t i = 0; i < starts.size() && i < counts.size(); i++) {
+		if (charCode >= starts[i] && charCode < starts[i] + counts[i]) {
+			return index + charCode - starts[i];
 		}
-		charIndex += charmapCompressed[i + 1];
+		index += counts[i];
 	}
 	return -1;
 }
@@ -464,10 +480,9 @@ bool PGF::ReadShadowGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
 }
 
 bool PGF::ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
-	// The glyph header reads below stay within a few hundred bits, but
-	// validate the offset here so this function is safe regardless of caller.
-	// charPtr is a bit offset; fontDataSize is in bytes.
-	if (charPtr + 1024 > (size_t)fontDataSize * 8) {
+	// charPtr is a bit offset; fontDataSize is in bytes. A glyph can end right at the end of the
+	// data (jpn0's last one, for U+FFFF, does), so this mustn't be any stricter.
+	if (charPtr + MAX_GLYPH_HEADER_BITS > (size_t)fontDataSize * 8) {
 		return false;
 	}
 
@@ -585,7 +600,13 @@ bool PGF::ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
 bool PGF::GetCharGlyph(int charCode, int glyphType, Glyph &glyph) const {
 	if (charCode < firstGlyph)
 		return false;
-	charCode -= firstGlyph;
+	if (header.revision == 3) {
+		charCode = CompressedCharMapIndex(charCode);
+		if (charCode < 0)
+			return false;
+	} else {
+		charCode -= firstGlyph;
+	}
 	if (charCode < (int)charmap.size()) {
 		charCode = charmap[charCode];
 	}
@@ -599,6 +620,33 @@ bool PGF::GetCharGlyph(int charCode, int glyphType, Glyph &glyph) const {
 		glyph = shadowGlyphs[charCode];
 	}
 	return true;
+}
+
+// A composite glyph's data, where a bitmap would be, is the character codes of its parts, 16 bits
+// each, ending at a zero or at the end of the glyph.
+int PGF::GetCompositeParts(const Glyph &glyph, int *parts, int maxParts) const {
+	// Back to the start of the glyph, where its size is. The header is whole bytes.
+	size_t headerBits = 14 + 7 * 4 + 6 + 2 + 2 + 3 + 9;
+	static const int metricFlags[] = { FONT_PGF_METRIC_DIMENSION_INDEX, FONT_PGF_METRIC_BEARING_X_INDEX, FONT_PGF_METRIC_BEARING_Y_INDEX, FONT_PGF_METRIC_ADVANCE_INDEX };
+	for (int flag : metricFlags) {
+		headerBits += (glyph.flags & flag) ? 8 : 64;
+	}
+	const size_t pos = (size_t)glyph.ptr * 8;
+	if (pos < headerBits || pos > fontDataSize * 8) {
+		return 0;
+	}
+	const size_t start = pos - headerBits;
+	const size_t end = std::min(start + (size_t)getBits(14, fontData, start) * 8, fontDataSize * 8);
+
+	int count = 0;
+	for (size_t bit = pos; bit + 16 <= end && count < maxParts; bit += 16) {
+		const int code = getBits(16, fontData, bit);
+		if (code == 0) {
+			break;
+		}
+		parts[count++] = code;
+	}
+	return count;
 }
 
 static const u8 fontPixelSizeInBytes[] = { 0, 0, 1, 3, 4 };  // 0 means 2 pixels per byte
@@ -634,6 +682,26 @@ void PGF::DrawCharacter(const GlyphImage *image, int clipX, int clipY, int clipW
 
 	if (glyph.w <= 0 || glyph.h <= 0) {
 		DEBUG_LOG(Log::sceFont, "Glyph with negative size, not rendering");
+		return;
+	}
+
+	if ((glyph.flags & FONT_PGF_BMP_OVERLAY) == FONT_PGF_BMP_OVERLAY && glyphType == FONT_PGF_CHARGLYPH) {
+		// A composite, like kr0's Hangul syllables: drawn as its parts, each at the same position.
+		int parts[MAX_COMPOSITE_PARTS];
+		const int count = GetCompositeParts(glyph, parts, MAX_COMPOSITE_PARTS);
+		for (int i = 0; i < count; i++) {
+			const int part = parts[i];
+			Glyph partGlyph;
+			if (!GetCharGlyph(part, glyphType, partGlyph) || (partGlyph.flags & FONT_PGF_BMP_OVERLAY) == FONT_PGF_BMP_OVERLAY) {
+				continue;
+			}
+			// A bitmap is drawn with its top left corner at the position, so move each part by how
+			// far its corner is from the composite's.
+			GlyphImage partImage = *image;
+			partImage.xPos64 = image->xPos64 + (partGlyph.left - glyph.left) * 64;
+			partImage.yPos64 = image->yPos64 + (glyph.top - partGlyph.top) * 64;
+			DrawCharacter(&partImage, clipX, clipY, clipWidth, clipHeight, part, -1, glyphType);
+		}
 		return;
 	}
 
