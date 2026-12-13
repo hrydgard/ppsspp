@@ -1045,7 +1045,7 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		try {
 			presentation.show();
 			externalDisplayPresentation = presentation;
-		} catch (WindowManager.InvalidDisplayException e) {
+		} catch (WindowManager.InvalidDisplayException | WindowManager.BadTokenException e) {
 			Log.w(TAG, "Couldn't show the game on display " + display.getDisplayId() + ": " + e);
 		}
 	}

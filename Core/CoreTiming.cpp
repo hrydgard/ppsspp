@@ -206,8 +206,12 @@ void RestoreRegisterEvent(int &event_type, const char *name, TimedCallback callb
 	// Straight from the file, so don't let a bogus id size the table.
 	if (event_type < -1 || event_type >= MAX_EVENT_TYPES)
 		event_type = -1;
-	if (event_type == -1)
+	if (event_type == -1) {
+		// While saving with no state loaded this session, there's no restore id yet.
+		if (nextEventTypeRestoreId < 0)
+			nextEventTypeRestoreId = (int)event_types.size();
 		event_type = nextEventTypeRestoreId++;
+	}
 	if (event_type >= (int)event_types.size()) {
 		// An event the state doesn't have. Grow the table: an unused slot below may still belong to
 		// a state event whose module restores it later.

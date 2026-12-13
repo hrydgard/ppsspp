@@ -31,7 +31,8 @@ class CameraHelper {
 	private int mCameraOrientation = 0;
 	private Camera.Size mPreviewSize = null;
 	private long mLastFrameTime = 0;
-	private final SurfaceTexture mSurfaceTexture;
+	// Created on first use: creating one goes through EGL, which has stalled startup long enough for ANRs.
+	private SurfaceTexture mSurfaceTexture;
 
 	private static boolean firstRotation = true;
 
@@ -155,7 +156,6 @@ class CameraHelper {
 	// gives a display that follows the rotation without one.
 	CameraHelper(final Context context) {
 		mDisplay = ((DisplayManager)context.getSystemService(Context.DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY);
-		mSurfaceTexture = new SurfaceTexture(10);
 	}
 
 	@Keep
@@ -275,6 +275,9 @@ class CameraHelper {
 			param.setPreviewFpsRange(fps[0], fps[1]);
 
 			mCamera.setParameters(param);
+			if (mSurfaceTexture == null) {
+				mSurfaceTexture = new SurfaceTexture(10);
+			}
 			mCamera.setPreviewTexture(mSurfaceTexture);
 			mCamera.setPreviewCallback(mPreviewCallback);
 			mCamera.startPreview();

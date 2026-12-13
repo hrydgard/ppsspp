@@ -809,12 +809,13 @@ static u32 sceKernelMemcpy(u32 dst, u32 src, u32 size) {
 	gpu->NotifyVideoCopy(dst, src, size);
 
 	// Technically should crash if these are invalid and size > 0...
-	if (!skip && Memory::IsValidAddress(dst) && Memory::IsValidAddress(src) && Memory::IsValidAddress(dst + size - 1) && Memory::IsValidAddress(src + size - 1))  {
+	// Checking just the two ends isn't enough: a range can start and end in valid memory with a gap in between.
+	if (!skip && size != 0 && Memory::IsValidRange(dst, size) && Memory::IsValidRange(src, size)) {
 		u8 *dstp = Memory::GetPointerWriteUnchecked(dst);
 		const u8 *srcp = Memory::GetPointerUnchecked(src);
 
 		// If it's non-overlapping, just do it in one go.
-		if (dst + size < src || src + size < dst) {
+		if ((u64)dst + size < src || (u64)src + size < dst) {
 			memcpy(dstp, srcp, size);
 		} else {
 			// Try to handle overlapped copies with similar properties to hardware, just in case.

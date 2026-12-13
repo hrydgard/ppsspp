@@ -126,7 +126,8 @@ bool Init() {
 	g_meState->cpu.Init();
 	g_meState->tickBase = CoreTiming::GetTicks(&mipsr4k);
 	PowerOn(g_meState);
-	meIntrEvent = CoreTiming::RegisterEvent("MeIntr", &MeIntrCallback);
+	// The event is registered in KernelInit, like the HLE modules' are: a LoadExec reset unregisters
+	// all events and then runs it again.
 	// Not for POPS, whose code that reaches hardware is all kernel code anyway. A savestate's POPS boot
 	// is known by now; a new one turns it off in KernelInit().
 	Memory::g_kernelModeAnywhere = !PopsBootActive();
@@ -267,9 +268,14 @@ static u32 CreateSysEventHandler(const char *name) {
 	return addr;
 }
 
+void RegisterEvents() {
+	meIntrEvent = CoreTiming::RegisterEvent("MeIntr", &MeIntrCallback);
+}
+
 void KernelInit() {
 	if (!g_meState)
 		return;
+	RegisterEvents();
 	// The POPS manager boots the ME with its own code (POPS's reboot has no me_wrapper).
 	if (PopsBootActive()) {
 		Memory::g_kernelModeAnywhere = false;

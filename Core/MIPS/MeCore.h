@@ -116,6 +116,8 @@ void DoState(PointerWrap &p);
 // At kernel init, what the firmware sets up for the ME at boot: Sony's ME image at 0x88300000, and
 // me_wrapper's "SceMeRpc" sysevent handler.
 void KernelInit();
+// Registers the ME's CoreTiming event. KernelInit does it; tests that skip the kernel call it themselves.
+void RegisterEvents();
 
 // Runs the ME for the cycles the main CPU has just run.
 void RunFor(int cycles);

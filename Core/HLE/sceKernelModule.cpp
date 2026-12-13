@@ -1327,6 +1327,12 @@ static bool KernelImportModuleFuncs(PSPModule *module, u32 *firstImportStubAddr,
 				needReport = true;
 				continue;
 			}
+			// The stubs get written to, 8 bytes per function.
+			if ((entry->firstSymAddr & 3) != 0 || !Memory::IsValidRange(entry->firstSymAddr, entry->numFuncs * 8)) {
+				ERROR_LOG_REPORT(Log::Loader, "Crazy stub address %08x (%d funcs), skipping entire module", entry->firstSymAddr, entry->numFuncs);
+				needReport = true;
+				continue;
+			}
 
 			FuncSymbolImport func;
 			strncpy(func.moduleName, modulename, KERNELOBJECT_MAX_NAME_LENGTH);
@@ -2405,13 +2411,14 @@ static PSPModule *__KernelLoadELFFromPtr(const u8 *ptr, size_t elfSize, u32 load
 		std::vector<SectionID> codeSections = reader.GetCodeSections();
 		for (SectionID id : codeSections) {
 			const u32 start = reader.GetSectionAddr(id);
-			// Note: scan end is inclusive.
-			const u32 end = start + reader.GetSectionSize(id) - 4;
-			const u32 len = end + 4 - start;
+			// The size comes from the module and isn't always a multiple of 4, which ScanForFunctions asserts on.
+			const u32 len = reader.GetSectionSize(id) & ~3;
 			if (len == 0) {
 				// Seen in WWE: Smackdown vs Raw 2009. See #17435.
 				continue;
 			}
+			// Note: scan end is inclusive.
+			const u32 end = start + len - 4;
 			if (!Memory::IsValid4AlignedRange(start, len)) {
 				ERROR_LOG(Log::Loader, "Bad section %08x (len %08x) of section %d", start, len, id);
 				continue;

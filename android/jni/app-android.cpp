@@ -725,7 +725,7 @@ extern "C" void Java_org_ppsspp_ppsspp_NativeApp_init
 	jstring jdataDir, jstring jexternalStorageDir, jstring jexternalFilesDir, jstring jNativeLibDir,
 	jstring jadditionalStorageDirs, jstring jcacheDir, jstring jshortcutParam, jstring jInstallerName,
 	jint jAndroidVersion, jstring jboard) {
-	SetCurrentThreadName("androidInit");
+	// No SetCurrentThreadName here: this is the Java UI thread, and renaming it hides it in ANR dumps.
 
 	// Makes sure we get early permission grants.
 	ProcessFrameCommands();
