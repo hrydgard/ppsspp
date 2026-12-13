@@ -21,6 +21,7 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Math/CrossSIMD.h"
+#include "Core/Config.h"
 #include "Core/MemMap.h"
 #include "GPU/ge_constants.h"
 #include "GPU/GPUCommon.h"
@@ -440,4 +441,20 @@ bool GPUStateCache::SetUseFlags(const u32 newFlags) {
 		useFlags_ = newFlags;
 	}
 	return useFlagsChanged;
+}
+
+const float *GetRenderProjMatrix(float temp[16]) {
+	const float *m = gstate.projMatrix;
+	const float percent = g_Config.fFieldOfViewPercentage;
+	// Only perspective projections (Z feeds W). Orthographic ones are usually 2D, like a HUD.
+	if (percent == 100.0f || percent <= 0.0f || m[11] == 0.0f) {
+		return m;
+	}
+	// Scaling clip X and Y by 1/k looks the same as scaling W by k (what the VR camera's field of view
+	// setting does), but leaves depth alone.
+	const float scale = 100.0f / percent;
+	for (int i = 0; i < 16; i++) {
+		temp[i] = (i & 3) < 2 ? m[i] * scale : m[i];
+	}
+	return temp;
 }

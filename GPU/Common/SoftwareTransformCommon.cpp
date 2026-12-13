@@ -274,6 +274,8 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 		};
 		const float zScale = gstate.getViewportZScale();
 		const float zCenter = gstate.getViewportZCenter();
+		float projTemp[16];
+		const float *projMatrix = GetRenderProjMatrix(projTemp);
 		float geMatrix[16];
 		if (checkGEDepth) {
 			float world[16], view[16], worldView[16];
@@ -417,7 +419,7 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 			fogCoef = (v[2] + fog_end) * fog_slope;
 
 			// Then transform by the projection.
-			Vec3ByMatrix44(transformed[index].pos, v, gstate.projMatrix);
+			Vec3ByMatrix44(transformed[index].pos, v, projMatrix);
 			if (checkGEDepth) {
 				TransformedVertex &t = transformed[index];
 				const Vec3f modelPos(pos[0], pos[1], pos[2]);

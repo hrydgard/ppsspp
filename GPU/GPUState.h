@@ -734,3 +734,6 @@ class GPUInterface;
 class GPUCommon;
 
 extern GPUStateCache gstate_c;
+
+// The projection matrix to render with: gstate.projMatrix, or that with the field of view hack applied, in temp.
+const float *GetRenderProjMatrix(float temp[16]);

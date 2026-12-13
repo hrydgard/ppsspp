@@ -305,7 +305,8 @@ void LinkedShader::UpdateUniforms(const ShaderID &vsid, const ShaderLanguageDesc
 	// Update any dirty uniforms before we draw
 	if (dirty & DIRTY_PROJMATRIX) {
 		Matrix4x4 matrix;
-		memcpy(&matrix, gstate.projMatrix, 16 * sizeof(float));
+		float temp[16];
+		memcpy(&matrix, GetRenderProjMatrix(temp), 16 * sizeof(float));
 		render_->SetUniformM4x4(&u_proj, matrix.m);
 	}
 	if (dirty & DIRTY_FRAMEBUFFER_DIM) {

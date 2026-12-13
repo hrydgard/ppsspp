@@ -44,7 +44,6 @@ void BuildVRSettings(SettingsPage *page) {
 		page->Setting(&g_Config.fCanvasDistance);
 		page->Setting(&g_Config.fCanvas3DDistance);
 	}
-	page->Setting(&g_Config.fFieldOfViewPercentage);
 	page->Setting(&g_Config.bRescaleHUD);
 	page->Setting(&g_Config.fHeadUpDisplayScale).Enabled(&g_Config.bRescaleHUD);
 	page->Setting(&g_Config.bManualForceVR);
