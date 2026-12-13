@@ -55,6 +55,8 @@
 	<string>PPSSPPSDL</string>
 	<key>CFBundleIconFile</key>
 	<string>ppsspp.icns</string>
+	<key>CFBundleIconName</key>
+	<string>PPSSPP</string>
 	<!-- Only exempt encryption: HTTPS goes through the OS (NSURLSession). Saves answering the export
 	     compliance question in App Store Connect for every build. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
