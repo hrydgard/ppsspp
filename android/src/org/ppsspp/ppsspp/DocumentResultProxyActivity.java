@@ -23,7 +23,12 @@ public class DocumentResultProxyActivity extends AppCompatActivity {
 			returnIntent.putExtra("result_path", resultPath);
 		}
 		returnIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-		startActivity(returnIntent);
+		try {
+			startActivity(returnIntent);
+		} catch (RuntimeException e) {
+			// Seen in the wild: ActivityNotFoundException, and a NullPointerException thrown inside system_server.
+			Log.e(TAG, "DocumentResultProxy: Couldn't return to PpssppActivity: " + e);
+		}
 		finish();
 	}
 
