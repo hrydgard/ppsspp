@@ -20,7 +20,6 @@
 #include <cstring>
 
 #include "Common/Log.h"
-#include "Common/Math/CrossSIMD.h"
 #include "Common/Math/math_util.h"
 #include "Core/Config.h"
 #include "Core/HW/SasAudio.h"
@@ -175,9 +174,9 @@ static const SasReverbData presets[10] = {
 SasReverb::SasReverb() : preset_(-1), pos_(0) {
 	workspace_ = new int16_t[BUFSIZE];
 	data_ = new SasReverbData{};
-	wet_ = new float[(UPSAMPLE_HISTORY + MAX_INPUT_FRAMES) * 2]();
-	sendEven_ = new float[(UPSAMPLE_HISTORY + MAX_INPUT_FRAMES) * 2]();
-	sendOdd_ = new float[(UPSAMPLE_HISTORY + MAX_INPUT_FRAMES) * 2]();
+	wet_ = new int32_t[(UPSAMPLE_HISTORY + MAX_INPUT_FRAMES) * 2]();
+	sendEven_ = new int32_t[(UPSAMPLE_HISTORY + MAX_INPUT_FRAMES) * 2]();
+	sendOdd_ = new int32_t[(UPSAMPLE_HISTORY + MAX_INPUT_FRAMES) * 2]();
 }
 
 SasReverb::~SasReverb() {
@@ -207,9 +206,9 @@ void SasReverb::SetPreset(int preset) {
 	if (preset_ != -1) {
 		pos_ = BUFSIZE - presets[preset_].size;
 		memset(workspace_, 0, sizeof(int16_t) * BUFSIZE);
-		memset(wet_, 0, sizeof(float) * UPSAMPLE_HISTORY * 2);
-		memset(sendEven_, 0, sizeof(float) * UPSAMPLE_HISTORY * 2);
-		memset(sendOdd_, 0, sizeof(float) * UPSAMPLE_HISTORY * 2);
+		memset(wet_, 0, sizeof(int32_t) * UPSAMPLE_HISTORY * 2);
+		memset(sendEven_, 0, sizeof(int32_t) * UPSAMPLE_HISTORY * 2);
+		memset(sendOdd_, 0, sizeof(int32_t) * UPSAMPLE_HISTORY * 2);
 	} else {
 		pos_ = 0;
 	}
@@ -288,53 +287,33 @@ private:
 // A half-band filter: even output frames are the input samples, odd frames are interpolated from
 // UPSAMPLE_HALF_TAPS samples on each side. Kaiser-windowed sinc (beta 7.25), Q15, summing to
 // exactly unity. Flat to within 0.003dB up to 9khz and -69dB from 13khz up. The cost is a delay
-// of UPSAMPLE_HALF_TAPS samples at 22khz, about half a millisecond, which is nothing for a reverb.
+// of about UPSAMPLE_HALF_TAPS samples at 22khz, half a millisecond, which is nothing for a reverb.
 static const int32_t upsampleCoefs[12] = {
 	20754, -6625, 3643, -2278, 1478, -958, 605, -367, 209, -109, 50, -18,
 };
 
-// One output vector per input frame is (L, R) of the even frame and (L, R) of the odd one, which is
-// exactly the order they're stored in. So each tap is a single multiply-add of an unaligned load of
-// two consecutive input frames, (Lf, Rf, Lf+1, Rf+1), by a coefficient vector (a, a, b, b): the
-// even half sees frame f with weight a, the odd half frame f+1 with weight b. That costs one tap
-// more than using the symmetry, and saves every shuffle.
-struct UpsampleTable {
-	float v[24][4];
-};
-
-static UpsampleTable MakeUpsampleTable() {
-	UpsampleTable t{};
-	const int halfTaps = (int)ARRAY_SIZE(upsampleCoefs);
-	for (int m = 0; m < halfTaps * 2; m++) {
-		// The even frame is the center sample itself. The odd frame lies between the center and
-		// the next one, and d counts from it: d = 1 is the sample after the center, d = 0 the center.
-		const int d = m + 1 - halfTaps;
-		const float a = m == halfTaps ? 1.0f : 0.0f;
-		const float b = (float)(d >= 1 ? upsampleCoefs[d - 1] : upsampleCoefs[-d]) * (1.0f / 32768.0f);
-		t.v[m][0] = a;
-		t.v[m][1] = a;
-		t.v[m][2] = b;
-		t.v[m][3] = b;
-	}
-	return t;
+// Both filters are integer, so that every platform mixes the same bits (float multiply-adds are
+// fused on some and not on others). The sums are 64-bit: the samples can be well past 16 bits.
+static int16_t RoundShiftClamp(int64_t sum, int shift) {
+	return (int16_t)std::clamp((sum + ((int64_t)1 << (shift - 1))) >> shift, (int64_t)-32768, (int64_t)32767);
 }
 
-void SasReverb::UpsampleWet(int16_t *out, int count) {
+// Output frame i is centered on history frame i + UPSAMPLE_HALF_TAPS - 1: the even frame is that
+// sample, and the odd frame lies between it and the next, with taps on both sides.
+void SasReverb::Upsample(int16_t *out, int32_t *wet, int count) {
 	static_assert(ARRAY_SIZE(upsampleCoefs) == UPSAMPLE_HALF_TAPS, "coefficient count");
-	static const UpsampleTable table = MakeUpsampleTable();
-	static_assert(ARRAY_SIZE(table.v) == UPSAMPLE_HISTORY, "table size");
-
-	// Output frame i is centered UPSAMPLE_HALF_TAPS frames behind input frame i, which is at
-	// UPSAMPLE_HISTORY + i, so its taps start at frame i.
 	for (int i = 0; i < count; i++) {
-		const float *x = wet_ + i * 2;
-		Vec4F32 acc = Vec4F32::Zero();
-		for (int m = 0; m < UPSAMPLE_HISTORY; m++) {
-			acc = MulAdd(Vec4F32::Load(x + m * 2), Vec4F32::Load(table.v[m]), acc);
+		const int32_t *center = wet + (i + UPSAMPLE_HALF_TAPS - 1) * 2;
+		for (int ch = 0; ch < 2; ch++) {
+			int64_t sum = 0;
+			for (int j = 0; j < UPSAMPLE_HALF_TAPS; j++) {
+				sum += (int64_t)upsampleCoefs[j] * ((int64_t)center[ch - j * 2] + center[ch + (j + 1) * 2]);
+			}
+			out[i * 4 + ch] = clamp_s16(center[ch]);
+			out[i * 4 + 2 + ch] = RoundShiftClamp(sum, 15);
 		}
-		Vec4S32FromF32Round(acc).StoreS16Sat(out + i * 4);
 	}
-	memmove(wet_, wet_ + count * 2, sizeof(float) * UPSAMPLE_HISTORY * 2);
+	memmove(wet, wet + count * 2, sizeof(int32_t) * UPSAMPLE_HISTORY * 2);
 }
 
 // The hardware decimates the send by keeping one frame of each pair, with no filter
@@ -343,9 +322,8 @@ void SasReverb::UpsampleWet(int16_t *out, int count) {
 // output, at half gain: the center frame times one half, plus the odd frames on each side.
 //
 // With the send split into its even frames E and odd frames O, output n is
-// E[n] / 2 + sum(c[j] / 2 * (O[n - 1 - j] + O[n + j])), so one load of O gives that tap for two
-// consecutive outputs, both channels, with the same coefficient. Delayed by UPSAMPLE_HALF_TAPS
-// frames at 22khz, like the output side.
+// E[n] / 2 + sum(c[j] / 2 * (O[n - 1 - j] + O[n + j])). Delayed by UPSAMPLE_HALF_TAPS frames at
+// 22khz.
 void SasReverb::DownsampleSend(int16_t *output, const int32_t *input, int outputFrames) {
 	_dbg_assert_(outputFrames <= MAX_INPUT_FRAMES);
 	if (!g_Config.bReverbFilter) {
@@ -357,42 +335,36 @@ void SasReverb::DownsampleSend(int16_t *output, const int32_t *input, int output
 		return;
 	}
 
-	const int halfTaps = UPSAMPLE_HALF_TAPS;
-	float *even = sendEven_ + UPSAMPLE_HISTORY * 2;
-	float *odd = sendOdd_ + UPSAMPLE_HISTORY * 2;
+	Downsample(output, input, outputFrames, sendEven_, sendOdd_);
+}
+
+void SasReverb::Downsample(int16_t *output, const int32_t *input, int outputFrames, int32_t *evenHistory, int32_t *oddHistory) {
+	int32_t *even = evenHistory + UPSAMPLE_HISTORY * 2;
+	int32_t *odd = oddHistory + UPSAMPLE_HISTORY * 2;
 	for (int i = 0; i < outputFrames; i++) {
-		even[i * 2 + 0] = (float)input[i * 4 + 0];
-		even[i * 2 + 1] = (float)input[i * 4 + 1];
-		odd[i * 2 + 0] = (float)input[i * 4 + 2];
-		odd[i * 2 + 1] = (float)input[i * 4 + 3];
+		even[i * 2 + 0] = input[i * 4 + 0];
+		even[i * 2 + 1] = input[i * 4 + 1];
+		odd[i * 2 + 0] = input[i * 4 + 2];
+		odd[i * 2 + 1] = input[i * 4 + 3];
 	}
 
-	float coefs[UPSAMPLE_HALF_TAPS];
-	for (int j = 0; j < halfTaps; j++) {
-		coefs[j] = (float)upsampleCoefs[j] * (0.5f / 32768.0f);
-	}
-
-	// Output n centers on history frame n + halfTaps, so its newest tap is frame n - 1 of this call.
-	for (int n = 0; n < outputFrames; n += 2) {
-		Vec4F32 acc = Vec4F32::Load(sendEven_ + (n + halfTaps) * 2) * 0.5f;
-		for (int j = 0; j < halfTaps; j++) {
-			const Vec4F32 pair = Vec4F32::Load(sendOdd_ + (n + halfTaps - 1 - j) * 2) + Vec4F32::Load(sendOdd_ + (n + halfTaps + j) * 2);
-			acc = MulAdd(pair, Vec4F32::Splat(coefs[j]), acc);
-		}
-		if (n + 1 < outputFrames) {
-			Vec4S32FromF32Round(acc).StoreS16Sat(output + n * 2);
-		} else {
-			// An odd count: the second output belongs to the next call (its taps haven't all
-			// arrived yet), so only the first is stored.
-			int16_t last[4];
-			Vec4S32FromF32Round(acc).StoreS16Sat(last);
-			output[n * 2 + 0] = last[0];
-			output[n * 2 + 1] = last[1];
+	// Output n centers on history frame n + UPSAMPLE_HALF_TAPS, so its newest tap is frame n - 1 of
+	// this call. Half gain: the center in Q16 is the sample times 1 << 15, and the Q15 coefficients
+	// are shifted one more.
+	for (int n = 0; n < outputFrames; n++) {
+		const int32_t *center = evenHistory + (n + UPSAMPLE_HALF_TAPS) * 2;
+		const int32_t *oddCenter = oddHistory + (n + UPSAMPLE_HALF_TAPS) * 2;
+		for (int ch = 0; ch < 2; ch++) {
+			int64_t sum = (int64_t)center[ch] << 15;
+			for (int j = 0; j < UPSAMPLE_HALF_TAPS; j++) {
+				sum += (int64_t)upsampleCoefs[j] * ((int64_t)oddCenter[ch - (j + 1) * 2] + oddCenter[ch + j * 2]);
+			}
+			output[n * 2 + ch] = RoundShiftClamp(sum, 16);
 		}
 	}
 
-	memmove(sendEven_, sendEven_ + outputFrames * 2, sizeof(float) * UPSAMPLE_HISTORY * 2);
-	memmove(sendOdd_, sendOdd_ + outputFrames * 2, sizeof(float) * UPSAMPLE_HISTORY * 2);
+	memmove(evenHistory, evenHistory + outputFrames * 2, sizeof(int32_t) * UPSAMPLE_HISTORY * 2);
+	memmove(oddHistory, oddHistory + outputFrames * 2, sizeof(int32_t) * UPSAMPLE_HISTORY * 2);
 }
 
 void SasReverb::ProcessReverb(int16_t *output, const int16_t *input, size_t inputSize, int volLeft, int volRight) {
@@ -407,7 +379,7 @@ void SasReverb::ProcessReverb(int16_t *output, const int16_t *input, size_t inpu
 	if (reverbVolumeMultiplier <= 0.0f) {
 		// Force to zero output, which is not the same as "Off."
 		memset(output, 0, inputSize * 4 * sizeof(int16_t));
-		memset(wet_, 0, sizeof(float) * UPSAMPLE_HISTORY * 2);
+		memset(wet_, 0, sizeof(int32_t) * UPSAMPLE_HISTORY * 2);
 		return;
 	} else {
 		// The ME's reverb return is (evol * out) >> 11, one bit more than the "off" path's
@@ -468,9 +440,9 @@ void SasReverb::ProcessReverb(int16_t *output, const int16_t *input, size_t inpu
 		// Lout reaches about 17 bits and the volume 18, so this needs 64 bits.
 		if (filter) {
 			// Kept unclamped until after interpolation.
-			float *wet = wet_ + (UPSAMPLE_HISTORY + i) * 2;
-			wet[0] = (float)(((int64_t)Lout * volLeft) >> 15);
-			wet[1] = (float)(((int64_t)Rout * volRight) >> 15);
+			int32_t *wet = wet_ + (UPSAMPLE_HISTORY + i) * 2;
+			wet[0] = (int32_t)(((int64_t)Lout * volLeft) >> 15);
+			wet[1] = (int32_t)(((int64_t)Rout * volRight) >> 15);
 		} else {
 			// What the hardware does: every other frame at twice the level (its >> 11), the rest zero.
 			output[i * 4 + 0] = (int16_t)std::clamp(((int64_t)Lout * volLeft) >> 14, (int64_t)-32768, (int64_t)32767);
@@ -486,7 +458,7 @@ void SasReverb::ProcessReverb(int16_t *output, const int16_t *input, size_t inpu
 	pos_ = b.GetPosition();
 
 	if (filter) {
-		UpsampleWet(output, (int)inputSize);
+		Upsample(output, wet_, (int)inputSize);
 	}
 }
 
