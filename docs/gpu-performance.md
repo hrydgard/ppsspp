@@ -8,12 +8,19 @@ difference, so nobody has to try them again.
 Unless it says otherwise, numbers are milliseconds of wall time per displayed frame at 3x resolution, running a
 savestate unthrottled in headless with three frames in flight. They are the median of 2 to 5 runs.
 
+**The 1.20.4 columns can't be compared with the others.** Until #23421, `--frame-stats` timed our builds from
+before the state loaded and left the last unfinished second's flips out, which made them 5 to 30% slower than
+they were. The 1.20.4 builds were timed correctly. Comparisons between two current builds hold.
+
 | Phone | GPU | Good for finding |
 |---|---|---|
 | POCO F1 | Adreno 630 | |
 | Pixel 3a | Adreno 615 | Expensive fragment shaders |
 | Nubia Neo (Z2464N) | Mali-G57 | Extra passes and copies, late depth testing |
 | moto g54 5G | PowerVR BXM-8-256 | Shader depal |
+| Moto G31 | Mali-G52 | OpenGL driver overhead |
+| Redmi Note 4 | Adreno 506 | Slow CPU (eight Cortex-A53s), Android 7 |
+| Galaxy A21 | PowerVR GE8320 | The EQUAL depth test workaround |
 
 ## The short version
 
@@ -24,6 +31,8 @@ savestate unthrottled in headless with three frames in flight. They are the medi
   a minute, and it's the same on every device with the same GPU features.
 - **The GPUs disagree.** A change that does nothing on one can be worth a third of the frame on another, so
   measure on at least one Adreno and one Mali.
+- **When OpenGL is much slower than Vulkan, look at the render thread's CPU time.** The GL drivers can turn one
+  call into a lot of work (`glCopyImageSubData` on Mali, below).
 
 ## Passes and copies
 
@@ -51,6 +60,23 @@ Copying only the part each strip reads was the first attempt. It made OpenGL on 
 
 **A readback that blocks makes the GPU's time count in full.** MotorStorm waits for the GPU every frame, so all
 the time for those copies went straight into the frame time.
+
+**On Mali in OpenGL, `glCopyImageSubData` is what's slow, not the copy.** It made every pass after it expensive
+on the CPU (about 0.35 ms for a pass with one draw), and the render thread waited for the GPU about 10 ms a frame.
+That's probably also why more copies were so slow above. `glCopyTexSubImage2D` from the source framebuffer gives
+the same pixels without either. Milliseconds per frame after startup, Moto G31 at 1x:
+
+| | `glCopyImageSubData` | `glBlitFramebuffer` | `glCopyTexSubImage2D` |
+|---|---|---|---|
+| Jak and Daxter: The Lost Frontier (30 copies) | 56.5 | 48 | 24.3 |
+| God of War: Chains of Olympus (6 copies) | 36.0 | | 7.6 |
+
+On the Adreno 630 and 506 all three cost the same. Look for this when OpenGL is much slower than Vulkan on a Mali.
+
+**The PowerVR EQUAL depth test workaround copies depth.** The GE8320 gets EQUAL wrong against depth from an
+earlier pass, so the shader tests against a copy instead. Making a copy for every draw that tests EQUAL meant 37
+copies and passes a frame in Split/Second (about 80 ms at 2x on a Galaxy A21). Depth written in the current pass
+doesn't need it, which brought that to 23 ms (#23423).
 
 ## Framebuffer fetch (OpenGL ES only)
 
@@ -151,6 +177,19 @@ thread waits for it at the end of every list. Wipeout Pure, 15 emulated seconds 
 | Adreno 630 | 12.1 s | 16.6 s | 10.9 s |
 | Mali-G57 | 8.4 s | 9.4 s | 7.4 s |
 
+**SAS mixing on its own thread** cost more than it saved where the cores are slow or few, because the emulator
+thread waited for it. On the emulation thread by default since #23416.
+
+**The bounding box test runs on every draw now.** 1.20.4 only tested draws of up to 6 vertices. Now it also
+decides how a draw is clipped and depth clamped, so it sees every vertex: in Asphalt: Urban GT 2, 59,000 a frame,
+0.8 ms a frame on a Cortex-A53 (14 ns a vertex). Skipping the division for vertices clearly inside the Z planes
+(#23415, not merged) was faster on big cores and slightly slower on the A55.
+
+**Games that wait by polling the clock.** Asphalt: Urban GT 2 calls `sceRtcGetCurrentTick` about 350,000 times
+an emulated second, in 1.20.4 too. Each call charges 300 cycles and reschedules, so how often the game loops, and
+most of the emulator thread's time in that game, depends on that charge. CoreTiming looked 0.45 ms a frame more
+expensive than in 1.20.4 there, but trimming `Advance` to the bone gained only 1%.
+
 ## Measuring without fooling yourself
 
 - **Compare the same settings.** 1.20.4's headless decoded vertices without the JIT, unlike the app, which made
@@ -166,6 +205,20 @@ thread waits for it at the end of every list. Wipeout Pure, 15 emulated seconds 
 - **Look at the phone's own shaders.** MoltenVK gets different ones.
 - **The Mac is good for counting passes, not for timing them.** It didn't show the Split/Second slowdown at all.
 - Per-pass GPU times work in Vulkan on the Adrenos. On the PowerVR we got no timestamps.
+- **Check that both builds count the same flips for the same emulated time** before comparing milliseconds per
+  flip. A game with `LimitFrameRateTo30` in one version's compat.ini (Midnight Club: L.A. Remix) draws half as
+  many, and the timing mistake above showed up as a few dozen missing flips.
+- **OpenGL compiles shaders in the timed part, and more than the app does.** The driver compiles and links on the
+  render thread after the state has loaded, about 36 ms a program on an Adreno 506. The app gets Android's shader
+  cache (`EGL_ANDROID_blob_cache`), which headless, not being an app, doesn't, so it compiles everything on every
+  run. Short OpenGL runs look much slower than they play. Time from a few seconds in: run 4 and 16 emulated
+  seconds, and divide the difference in wall time by the difference in flips.
+- **Find which thread is busy before guessing.** simpleperf's `--sort comm` gives each thread's share; with
+  `--percent-limit`, the shares leave out the small symbols and add up to much less than they are. The tick counts
+  in `/proc/<pid>/task/*/stat` aren't in hundredths of a second on every phone. On the Redmi Note 4 (Android 7),
+  only the older `simpleperf26` records, and `perf_harden` has to be off (the Moto G31's isn't).
+- **When neither thread is busy, something waits.** Time the waits in the render manager (the fence wait in
+  `BeginFrame`, `FlushSync`, the render thread waiting for work) and the GL calls by type, rather than guessing.
 
 Running games on a phone with headless: [android-device-testing.md](android-device-testing.md). Comparing
 binaries: [debugging.md](debugging.md). Driver bugs: [gpu-driver-bugs.md](gpu-driver-bugs.md).
