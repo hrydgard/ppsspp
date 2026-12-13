@@ -273,7 +273,7 @@ void __KernelReturnFromModuleFunc(MIPSState *mips);
 // firmware modules we inject before the game loads - taking the bottom pushes the game's own ELF
 // up, which shifts every address in it and invalidates cheats and achievements, and outright
 // fails for a game like Tekken 6 whose EBOOT must load at a fixed low address.
-SceUID KernelLoadModule(const std::string &filename, std::string *error_string, bool fromTop = false);
+SceUID KernelLoadModule(const std::string &filename, std::string *error_string, bool fromTop = false, u32 loadAddress = 0);
 
 // Whether a real (non-HLE-stub) module calling itself this is loaded. Lets a caller tell whether a
 // library is already provided before bringing in another copy of it.

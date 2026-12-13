@@ -2761,14 +2761,14 @@ bool KernelModuleIsLoaded(std::string_view name) {
 	return false;
 }
 
-SceUID KernelLoadModule(const std::string &filename, std::string *error_string, bool fromTop) {
+SceUID KernelLoadModule(const std::string &filename, std::string *error_string, bool fromTop, u32 loadAddress) {
 	std::vector<uint8_t> buffer;
 	if (pspFileSystem.ReadEntireFile(filename, buffer) < 0)
 		return SCE_KERNEL_ERROR_NOFILE;
 
 	u32 error = SCE_KERNEL_ERROR_ILLEGAL_OBJECT;
 	u32 magic;
-	PSPModule *module = __KernelLoadELFFromPtr(buffer.data(), buffer.size(), 0, fromTop, error_string, &magic, filename, error);
+	PSPModule *module = __KernelLoadELFFromPtr(buffer.data(), buffer.size(), loadAddress, fromTop, error_string, &magic, filename, error);
 
 	if (module == nullptr)
 		return error;
