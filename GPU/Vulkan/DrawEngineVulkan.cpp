@@ -216,6 +216,7 @@ void DrawEngineVulkan::Invalidate(InvalidationCallbackFlags flags) {
 		// If we add back "seldomly-changing" descriptors, we might use this again.
 	}
 	if (flags & InvalidationCallbackFlags::RENDER_PASS_STATE) {
+		framebufferManager_->NotifyNewRenderPass();
 		// If have a new render pass, dirty our dynamic state so it gets re-set.
 		//
 		// Dirty everything that has dynamic state that will need re-recording.
