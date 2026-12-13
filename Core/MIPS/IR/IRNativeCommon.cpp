@@ -26,6 +26,7 @@
 #include "Core/Config.h"
 #include "Core/Core.h"
 #include "Core/Debugger/SymbolMap.h"
+#include "Core/MemFault.h"
 #include "Core/MemMap.h"
 #include "Core/MIPS/MIPSTables.h"
 #include "Core/MIPS/IR/IRNativeCommon.h"
@@ -179,7 +180,9 @@ int IRNativeBackend::ReportBadAddress(uint32_t addr, uint32_t alignment, uint32_
 		MemoryExceptionType t = isWrite == 1 ? MemoryExceptionType::WRITE_WORD : MemoryExceptionType::READ_WORD;
 		if (alignment > 4)
 			t = isWrite ? MemoryExceptionType::WRITE_BLOCK : MemoryExceptionType::READ_BLOCK;
-		return toss(t);
+		// Where the fault handler can't step over the access, making it would crash the app. Leaving
+		// runs the block again, into the same report, until the limit per frame stops the core.
+		return (toss(t) || !Memory::CanStepOverBadAccesses()) ? 1 : 0;
 	} else if (alignment > 1 && (addr & (alignment - 1)) != 0) {
 		return toss(MemoryExceptionType::ALIGNMENT);
 	}

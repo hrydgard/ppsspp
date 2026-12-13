@@ -434,20 +434,22 @@ void Arm64JitBackend::CompIR_ValidateAddress(IRInst inst) {
 	SetJumpTarget(tooHighVid);
 	SetJumpTarget(tooHighScratch);
 
-	// If we got here, something unusual and bad happened, so we'll always go back to the dispatcher.
-	// Because of that, we can avoid flushing outside this case. The flush may use SCRATCH1 for an
-	// imm, so the address waits in SCRATCH2.
+	// A bad address. Flush here only, so the report has the registers. The flush may use SCRATCH1
+	// for an imm, so the address waits in SCRATCH2.
 	MOV(SCRATCH2, SCRATCH1);
 	regs_.FlushAllOnSidePath();
 
-	// Ignores the return value, always returns to the dispatcher.
-	// Otherwise would need a thunk to restore regs.
 	MOV(W0, SCRATCH2);
 	MOVI2R(W1, alignment);
 	MOVI2R(W2, isWrite ? 1 : 0);
 	MOVP2R(X3, mips_);
 	QuickCallFunction(SCRATCH2, &ReportBadAddress);
+	// Nonzero when the core stopped. Otherwise the access was ignored, and goes ahead as with fast
+	// memory: returning to the dispatcher here would only run the block again, into the same access.
+	FixupBranch ignored = CBZ(W0);
 	B(dispatcherCheckCoreState_);
+	SetJumpTarget(ignored);
+	regs_.ReloadAllAfterSidePath();
 
 	for (FixupBranch &b : validJumps)
 		SetJumpTarget(b);

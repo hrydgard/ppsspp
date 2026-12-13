@@ -147,6 +147,29 @@ void IRNativeRegCacheBase::FlushAllOnSidePath() {
 	deadTempsDiscardedIndex_ = savedDeadTempsIndex;
 }
 
+void IRNativeRegCacheBase::ReloadAllAfterSidePath() {
+	// Static regs are callee-saved, so they survived the call. A temp FlushAll discarded as dead
+	// reloads as garbage, which nothing reads.
+	for (int i = 0; i < config_.totalNativeRegs; ++i) {
+		const IRReg first = nr[i].mipsReg;
+		if (first == IRREG_INVALID || mr[first].isStatic) {
+			continue;
+		}
+		if (first == MIPS_REG_ZERO) {
+			SetNativeRegValue(i, 0);
+			continue;
+		}
+		int lanes = 0;
+		for (IRReg m = first; m < IRREG_INVALID && mr[m].nReg == i; ++m) {
+			lanes++;
+		}
+		LoadNativeReg(i, first, lanes);
+		if (mr[first].loc == MIPSLoc::REG_AS_PTR || nr[i].pointerified) {
+			AdjustNativeRegAsPtr(i, true);
+		}
+	}
+}
+
 void IRNativeRegCacheBase::SetupInitialRegs() {
 	_assert_msg_(config_.totalNativeRegs > 0, "totalNativeRegs was never set by backend");
 

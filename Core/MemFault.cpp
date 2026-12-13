@@ -95,6 +95,14 @@ int MaxIgnoredBadAccessesPerFrame() {
 	return MAX_IGNORED_ACCESSES_PER_FRAME;
 }
 
+bool CanStepOverBadAccesses() {
+#ifdef MACHINE_CONTEXT_SUPPORTED
+	return true;
+#else
+	return false;
+#endif
+}
+
 bool MemFault_MayBeResumable() {
 	return g_lastCrashAddress != nullptr;
 }

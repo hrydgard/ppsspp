@@ -209,6 +209,9 @@ public:
 	// For a path that leaves the block (like reporting a bad address): flushes everything there, then
 	// puts the cache back as it was, for the code after that path.
 	void FlushAllOnSidePath();
+	// After FlushAllOnSidePath and a call that may have clobbered the native regs, loads them back
+	// from memory, for a side path that rejoins the block.
+	void ReloadAllAfterSidePath();
 
 	bool IsGPRInRAM(IRReg gpr);
 	bool IsFPRInRAM(IRReg fpr);
