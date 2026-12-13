@@ -81,6 +81,12 @@ bool PopupScreen::key(const KeyInput &key) {
 	return UIDialogScreen::key(key);
 }
 
+ScreenRenderFlags PopupScreen::render(ScreenRenderMode mode) {
+	// Here rather than in update(), which only the top screen gets: a popup can be under another one.
+	UpdateBoxLayout();
+	return UIDialogScreen::render(mode);
+}
+
 void PopupScreen::update() {
 	UIDialogScreen::update();
 
@@ -127,6 +133,45 @@ void PopupScreen::update() {
 	}
 }
 
+void PopupScreen::PositionBox(AnchorLayoutParams *params, const Bounds &layoutBounds) {
+	float y = (layoutBounds.h - RootMargins().vert()) * 0.5f + offsetY_;
+	Centering vCentering = Centering::Vertical;
+	if (alignTop_) {
+		if (GetDeviceOrientation() == DeviceOrientation::Landscape) {
+			y = 0;
+		} else {
+			// In portrait, we need some space.
+			y = 200;
+		}
+		vCentering = Centering::None;
+	}
+
+	const float popupWidth = PopupWidth();
+	params->width = popupWidth;
+	params->height = FillVertical() ? layoutBounds.h - 30 : WRAP_CONTENT;
+	params->top = y;
+	params->bottom = NONE;
+	// NOTE: We purely use the popup width here to decide the type of layout, instead of the device orientation.
+	if (layoutBounds.w < popupWidth + 50) {
+		params->left = 10;
+		params->right = 10;
+		params->centering = vCentering;
+	} else {
+		params->left = (layoutBounds.w - RootMargins().horiz()) * 0.5f;
+		params->right = NONE;
+		params->centering = vCentering | Centering::Horizontal;
+	}
+}
+
+void PopupScreen::UpdateBoxLayout() {
+	if (!box_) {
+		return;
+	}
+	PositionBox(boxParams_, GetLayoutBounds(*screenManager()->getUIContext()));
+	// Since we scale a bit, make the dropshadow bleed past the edges.
+	box_->SetDropShadowExpand(std::max(g_display.dp_xres, g_display.dp_yres));
+}
+
 void PopupScreen::SetPopupOrigin(const UI::View *view) {
 	hasPopupOrigin_ = true;
 	popupOrigin_ = view->GetBounds().Center();
@@ -158,41 +203,14 @@ void PopupScreen::CreateViews() {
 	anchor->Overflow(false);
 	root_ = anchor;
 
-	const Bounds layoutBounds = GetLayoutBounds(dc);
-	const float ySize = FillVertical() ? layoutBounds.h - 30 : WRAP_CONTENT;
-
-	int y = (layoutBounds.h - RootMargins().vert()) * 0.5f + offsetY_;
-	Centering vCentering = Centering::Vertical;
-	if (alignTop_) {
-		if (GetDeviceOrientation() == DeviceOrientation::Landscape) {
-			y = 0;
-		} else {
-			// In portrait, we need some space.
-			y = 200;
-		}
-		vCentering = Centering::None;
-	}
-
-	const float popupWidth = PopupWidth();
-
-	AnchorLayoutParams *anchorParams;
-	// NOTE: We purely use the popup width here to decide the type of layout, instead of the device orientation.
-	if (layoutBounds.w < popupWidth + 50) {
-		anchorParams = new AnchorLayoutParams(popupWidth, ySize,
-			10, y, 10, NONE, vCentering);
-	} else {
-		anchorParams = new AnchorLayoutParams(popupWidth, ySize,
-			(layoutBounds.w - RootMargins().horiz()) * 0.5, y, NONE, NONE, vCentering | Centering::Horizontal);
-	}
-
-	// Box is the actual popup shape.
-	box_ = root_->Add(new LinearLayout(ORIENT_VERTICAL, anchorParams));
+	// Box is the actual popup shape. UpdateBoxLayout() positions it.
+	boxParams_ = new AnchorLayoutParams(WRAP_CONTENT, WRAP_CONTENT);
+	box_ = root_->Add(new LinearLayout(ORIENT_VERTICAL, boxParams_));
+	UpdateBoxLayout();
 
 	box_->SetBG(dc.GetTheme().popupStyle.background);
 	box_->SetHasDropShadow(hasDropShadow_);
 	box_->SetRadiusFactor(1.44f);
-	// Since we scale a bit, make the dropshadow bleed past the edges.
-	box_->SetDropShadowExpand(std::max(g_display.dp_xres, g_display.dp_yres));
 	box_->SetSpacing(12.0f);
 	box_->SetPadding(Margins(12));
 
@@ -300,15 +318,14 @@ void ListPopupScreen::OnListChoice(UI::EventParams &e) {
 	OnChoice.Dispatch(e);
 }
 
-void AbstractContextMenuScreen::AlignPopup(UI::View *parent) {
+void AbstractContextMenuScreen::PositionBox(AnchorLayoutParams *ap, const Bounds &layoutBounds) {
+	PopupScreen::PositionBox(ap, layoutBounds);
 	if (!sourceView_) {
 		// No menu-like arrangement
 		return;
 	}
 
 	// Hacky: Override the position to look like a popup menu.
-
-	AnchorLayoutParams *ap = (AnchorLayoutParams *)parent->GetLayoutParams();
 	ap->centering = Centering::None;
 	// TODO: Some more robust check here...
 	if (sourceView_->GetBounds().x2() > g_display.dp_xres - 300) {
@@ -351,8 +368,6 @@ void PopupContextMenuScreen::CreatePopupContents(UI::ViewGroup *parent) {
 			choice->SetEnabled(false);
 		}
 	}
-
-	AlignPopup(parent);
 }
 
 PopupCallbackScreen::PopupCallbackScreen(std::function<void(UI::ViewGroup *)> createViews, UI::View *sourceView) : AbstractContextMenuScreen(sourceView), createViews_(createViews) {
@@ -376,7 +391,6 @@ static void SetAutoResultRecursive(ViewGroup *group, DialogResult result) {
 void PopupCallbackScreen::CreatePopupContents(ViewGroup *parent) {
 	createViews_(parent);
 	SetAutoResultRecursive(parent, DialogResult::DR_OK);
-	AlignPopup(parent);
 }
 
 static std::string ChopTitle(std::string_view title) {
