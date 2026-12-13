@@ -166,6 +166,10 @@ static void BuildGeneralPage(SettingsPage *page) {
 	page->Setting(&g_Config.bEmulateMediaEngine);
 	// Takes effect the next time a game starts.
 	page->Setting(&g_Config.bSASMixingThread);
+	// Off, the CPU cores check every memory access, for exact reports of bad ones. Costs a lot of speed.
+	page->Setting(&g_Config.bFastMemory).OnChange([](UI::EventParams &e) {
+		OnJitAffectingSetting(e);
+	});
 
 	page->Choice("JIT debug tools").OpensScreen().OnClick([host](UI::EventParams &e) {
 		OnJitDebugTools(host);
