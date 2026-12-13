@@ -55,6 +55,8 @@
 	<string>PPSSPPGold</string>
 	<key>CFBundleIconFile</key>
 	<string>ppsspp_gold.icns</string>
+	<key>CFBundleIconName</key>
+	<string>PPSSPPGold</string>
 	<!-- Only exempt encryption: HTTPS goes through the OS (NSURLSession). Saves answering the export
 	     compliance question in App Store Connect for every build. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
