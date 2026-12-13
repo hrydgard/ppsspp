@@ -43,6 +43,7 @@
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernelInterrupt.h"
+#include "Core/HLE/sceSas.h"
 #include "Core/HW/MeMMIO.h"
 #include "Core/MIPS/MeCore.h"
 #include "Core/Util/AudioFormat.h"
@@ -707,6 +708,10 @@ void __AudioUpdate(bool resetRecording) {
 	// to the CPU. Much better to throttle the frame rate on frame display and just throw away audio
 	// if the buffer somehow gets full.
 	memset(mixBuffer, 0, hwBlockSize * 2 * sizeof(s32));
+
+	// The channels read the game's buffers as they play, and a game can refill the one playing
+	// with a SAS mix (Gradius Collection does). Mixed on the SAS thread, that is still being written.
+	__SasWaitForMix();
 
 	audioMixing = true;
 	mixerDMABusy = __AudioAnyChannelPlaying();
