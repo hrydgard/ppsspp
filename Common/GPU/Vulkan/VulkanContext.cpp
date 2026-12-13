@@ -972,6 +972,11 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 	allocatorInfo.physicalDevice = physical_devices_[physical_device_];
 	allocatorInfo.device = device_;
 	allocatorInfo.instance = instance_;
+#if PPSSPP_ARCH(32BIT)
+	// Mapping an allocation maps its whole memory block. With VMA's default 256 MB blocks, that often
+	// fails in a fragmented 32-bit address space.
+	allocatorInfo.preferredLargeHeapBlockSize = 32 * 1024 * 1024;
+#endif
 	VkResult result = vmaCreateAllocator(&allocatorInfo, &allocator_);
 	_assert_(result == VK_SUCCESS);
 	_assert_(allocator_ != VK_NULL_HANDLE);
