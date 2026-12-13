@@ -38,10 +38,25 @@ A game is ISO[@SAVESTATE], a frame dump (.ppdmp), which replays and exits on its
 on its own, which headless boots without its game. --state-dir adds every .ppst in a directory. For those,
 "discfail" counts the disc reads that failed because the game isn't there. When it isn't 0, the game has
 left its usual path at least a little, so a state with fewer is a better benchmark.
+
+--steady SECS times each game twice per round, for SECS and for --emu-secs, and reports "msflip", the wall
+time per flip between the two: (wall_long - wall_short) / (flips_long - flips_short). That leaves out loading
+and the first frames' shader compiles, which a short headless run overstates (it has no Android blob cache),
+so it's the number to compare a game's speed with. Both times count from the savestate's load (--frame-stats).
+Keep a warmup round: the first run fills the shader cache, and a short run after it skips the compiles that
+the long one paid for, which can make the difference come out negative.
+
+--adb SERIAL runs ppsspp_headless binaries from the legacy NDK build on an Android device. They and assets/
+are pushed to /data/local/tmp/headless_bench; game, savestate and --memstick paths are the device's, or
+http:// URLs from Tools/serve_games.py. There, wall time comes from the frame stats, and there's no CPU time
+or instruction count. Steady state on a phone, from 4 to 16 emulated seconds:
+    python3 Tools/headless_bench.py --adb SERIAL --steady 4 --emu-secs 16 --graphics vulkan \\
+        --game "http://localhost:8123/f1.iso@/sdcard/states/f1.ppst" old/ppsspp_headless new/ppsspp_headless
 """
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import platform
@@ -49,8 +64,11 @@ import re
 import shutil
 import statistics
 import subprocess
+import shlex
 import sys
 import time
+
+DEVICE_DIR = '/data/local/tmp/headless_bench'
 
 
 def on_mains_power():
@@ -162,25 +180,35 @@ def parse_counters(kind, stderr):
     return counts
 
 
-def run_once(binary, game, args, prefix, kind):
+def run_once(binary, game, args, prefix, kind, emu_secs):
     iso, _, state = game.partition('@')
-    iso = os.path.expanduser(iso)
-    cmd = [binary, '--graphics=' + args.graphics]
+    local = os.path.expanduser if not args.adb else (lambda path: path)
+    iso = local(iso)
+    cmd = [args.remote[binary] if args.adb else binary, '--graphics=' + args.graphics]
     if args.memstick:
-        cmd.append('--memstick=' + os.path.expanduser(args.memstick))
+        cmd.append('--memstick=' + local(args.memstick))
     is_dump = iso.lower().endswith('.ppdmp')
     if not is_dump:
-        cmd += ['--timeout-emulated=%g' % args.emu_secs, '--timeout-wall=%d' % args.wall_limit]
+        cmd += ['--timeout-emulated=%g' % emu_secs, '--timeout-wall=%d' % args.wall_limit]
     is_state_boot = iso.lower().endswith('.ppst')
     if state:
-        cmd.append('--state=' + os.path.expanduser(state))
+        cmd.append('--state=' + local(state))
+    if args.steady:
+        cmd.append('--frame-stats')
     cmd += args.extra
     cmd.append(iso)
+    if args.adb:
+        # Headless finds assets/ next to the binary. adb shell passes on the exit code.
+        prefix = ['adb', '-s', args.adb, 'shell', 'cd %s && %s' % (DEVICE_DIR, ' '.join(shlex.quote(c) for c in cmd))]
+        cmd = []
 
     start = time.perf_counter()
     proc = subprocess.Popen(prefix + cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             errors='replace')
-    if hasattr(os, 'wait4'):
+    if args.adb:
+        stdout, stderr = proc.communicate()
+        cpu = None
+    elif hasattr(os, 'wait4'):
         # The child's own CPU time, wherever this script runs other things.
         _, status, usage = os.wait4(proc.pid, 0)
         proc.returncode = os.waitstatus_to_exitcode(status)
@@ -201,6 +229,14 @@ def run_once(binary, game, args, prefix, kind):
     if (state or is_state_boot) and not re.search(r'^Loaded', output, re.M):
         raise RuntimeError('%s didn\'t load the savestate for %s:\n%s' % (binary, game, (stdout + stderr)[-2000:]))
     result = {'wall': wall}
+    if args.steady:
+        m = re.search(r'^Frame stats: (\d+) flips in [\d.]+ emulated seconds, wall ([\d.]+)s', output, re.M)
+        if not m:
+            raise RuntimeError('%s printed no frame stats for %s (too old for --frame-stats?)' % (binary, game))
+        result['flips'] = int(m.group(1))
+        result['statswall'] = float(m.group(2))
+    if args.adb:
+        result['wall'] = result.get('statswall', wall)
     if cpu is not None:
         result['cpu'] = cpu
     result.update(parse_counters(kind, stderr))
@@ -212,9 +248,28 @@ def run_once(binary, game, args, prefix, kind):
     return result
 
 
+def push_to_device(serial, binaries):
+    """Push the binaries and assets/ to the device, checking each binary's hash. Returns their device paths."""
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    subprocess.run(['adb', '-s', serial, 'shell', 'mkdir -p %s' % DEVICE_DIR], check=True)
+    subprocess.run(['adb', '-s', serial, 'push', os.path.join(repo, 'assets'), DEVICE_DIR + '/'], check=True,
+                   stdout=subprocess.DEVNULL)
+    remote = {}
+    for i, b in enumerate(binaries):
+        path = '%s/bin%d' % (DEVICE_DIR, i)
+        subprocess.run(['adb', '-s', serial, 'push', b, path], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(['adb', '-s', serial, 'shell', 'chmod 755 ' + path], check=True)
+        out = subprocess.run(['adb', '-s', serial, 'shell', 'md5sum ' + path], capture_output=True, text=True).stdout
+        with open(b, 'rb') as f:
+            if out.split()[:1] != [hashlib.md5(f.read()).hexdigest()]:
+                sys.exit('%s didn\'t arrive intact on the device' % b)
+        remote[b] = './bin%d' % i
+    return remote
+
+
 def report(game, binaries, results):
     print('\n' + game)
-    keys = [k for k in ('wall', 'cpu', 'inst', 'cycles') if all(results[b] and k in results[b][0] for b in binaries)]
+    keys = [k for k in ('msflip', 'wall', 'cpu', 'inst', 'cycles') if all(results[b] and k in results[b][0] for b in binaries)]
     base = {}
     for b in binaries:
         cols = []
@@ -227,7 +282,12 @@ def report(game, binaries, results):
                 delta = ''
             else:
                 delta = ' (%+.2f%%)' % (100.0 * (med / base[k] - 1.0))
-            value = ('%.2fs' % med) if k in ('wall', 'cpu') else ('%.4g' % med)
+            if k == 'msflip':
+                value = '%.2fms' % med
+            elif k in ('wall', 'cpu'):
+                value = '%.2fs' % med
+            else:
+                value = '%.4g' % med
             cols.append('%s %s%s +-%.1f%%' % (k, value, delta, spread / 2))
         if all('discfail' in r for r in results[b]):
             cols.append('discfail %d' % statistics.median(r['discfail'] for r in results[b]))
@@ -247,6 +307,8 @@ def main():
     parser.add_argument('--graphics', default='software', help='backend (default software)')
     parser.add_argument('--memstick', help='memory stick directory, for firmware modules (see docs/debugging.md)')
     parser.add_argument('--allow-battery', action='store_true', help='run even on battery power')
+    parser.add_argument('--steady', type=float, help='also run for this many emulated seconds, and report the time per flip between the two')
+    parser.add_argument('--adb', metavar='SERIAL', help='run ppsspp_headless binaries on this Android device')
     parser.epilog = 'Anything after -- is passed on to PPSSPPHeadless.'
     # Split off the PPSSPPHeadless options ourselves: argparse.REMAINDER after a nargs='+' positional
     # hands them to the binaries instead on newer Pythons.
@@ -272,13 +334,19 @@ def main():
     for b in binaries:
         if not os.access(b, os.X_OK):
             parser.error('not an executable: ' + b)
+    if args.steady is not None and args.steady >= args.emu_secs:
+        parser.error('--steady has to be shorter than --emu-secs')
 
-    check_power(args.allow_battery)
-    if hasattr(os, 'getloadavg') and os.getloadavg()[0] > 1.5:
-        print('Note: the load average is %.1f, other work running will skew the results.' % os.getloadavg()[0])
-    prefix, kind = counter_prefix()
-    if not kind:
-        print('Note: no instruction and cycle counts here (macOS /usr/bin/time or Linux perf needed).')
+    if args.adb:
+        args.remote = push_to_device(args.adb, binaries)
+        prefix, kind = [], None
+    else:
+        check_power(args.allow_battery)
+        if hasattr(os, 'getloadavg') and os.getloadavg()[0] > 1.5:
+            print('Note: the load average is %.1f, other work running will skew the results.' % os.getloadavg()[0])
+        prefix, kind = counter_prefix()
+        if not kind:
+            print('Note: no instruction and cycle counts here (macOS /usr/bin/time or Linux perf needed).')
 
     for game in games:
         results = {b: [] for b in binaries}
@@ -286,7 +354,13 @@ def main():
             # Alternate the order, so neither binary always runs right after the other.
             order = binaries if r % 2 == 0 else binaries[::-1]
             for b in order:
-                result = run_once(b, game, args, prefix, kind)
+                result = run_once(b, game, args, prefix, kind, args.emu_secs)
+                if args.steady:
+                    short = run_once(b, game, args, prefix, kind, args.steady)
+                    flips = result['flips'] - short['flips']
+                    if flips <= 0:
+                        raise RuntimeError('%s flipped no more in %gs than in %gs on %s' % (b, args.emu_secs, args.steady, game))
+                    result['msflip'] = 1000.0 * (result['statswall'] - short['statswall']) / flips
                 if r >= args.warmup:
                     results[b].append(result)
         report(game, binaries, results)
