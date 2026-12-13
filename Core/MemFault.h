@@ -22,7 +22,8 @@ void CountIgnoredBadAccess();
 int MaxIgnoredBadAccessesPerFrame();
 
 // Whether HandleFault can catch a bad access in JIT code and step over it. It needs the host's
-// machine context, which some builds don't have (like libretro on Windows, UWP and Windows on ARM64).
+// machine context, which some builds don't have (like libretro on Windows, UWP and Windows on ARM64),
+// and to decode the instruction, which it can't on ARM32 and LoongArch.
 bool CanStepOverBadAccesses();
 
 // Called by exception handlers. We simply filter out accesses to PSP RAM and otherwise

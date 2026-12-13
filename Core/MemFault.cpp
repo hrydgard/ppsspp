@@ -96,7 +96,10 @@ int MaxIgnoredBadAccessesPerFrame() {
 }
 
 bool CanStepOverBadAccesses() {
-#ifdef MACHINE_CONTEXT_SUPPORTED
+#if PPSSPP_ARCH(ARM) || PPSSPP_ARCH(LOONGARCH64)
+	// HandleFault can't decode the JIT's loads and stores here (see below).
+	return false;
+#elif defined(MACHINE_CONTEXT_SUPPORTED)
 	return true;
 #else
 	return false;
