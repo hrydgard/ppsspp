@@ -187,8 +187,9 @@ decides how a draw is clipped and depth clamped, so it sees every vertex: in Asp
 
 **Games that wait by polling the clock.** Asphalt: Urban GT 2 calls `sceRtcGetCurrentTick` about 350,000 times
 an emulated second, in 1.20.4 too. Each call charges 300 cycles and reschedules, so how often the game loops, and
-most of the emulator thread's time in that game, depends on that charge. CoreTiming looked 0.45 ms a frame more
-expensive than in 1.20.4 there, but trimming `Advance` to the bone gained only 1%.
+most of the emulator thread's time in that game, depends on that charge. It's right: a call takes 1450 ns on a
+PSP at 222 MHz and 1408 in PPSSPP (pspautotests `rtc/timing`), so the game really does loop that much. CoreTiming
+looked 0.45 ms a frame more expensive than in 1.20.4 there, but trimming `Advance` to the bone gained only 1%.
 
 ## Measuring without fooling yourself
 
