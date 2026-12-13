@@ -99,6 +99,7 @@
 #include "Core/ConfigSettings.h"
 #include "Core/ELF/ParamSFO.h"
 #include "Core/HW/StereoResampler.h"
+#include "Core/HW/SasReverb.h"
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/File/VFS/VFS.h"
 #include "Common/File/VFS/DirectoryReader.h"
@@ -5245,6 +5246,72 @@ static bool TestIconCacheLoad() {
 
 // When the resampler drops a lasting excess of buffered audio, the waveform has to carry on
 // smoothly across the skip: jumping straight ahead was a click.
+// The reverb's resampling filters, fed sines a grain at a time. Each output frame has to be the
+// sine at the time it stands for, within the filters' ripple.
+static bool TestSasReverbFilters() {
+	const int history = SasReverb::UPSAMPLE_HISTORY;
+	const int grain = 128;
+	const int calls = 6;
+	const double amplitude = 10000.0;
+	const double twoPi = 2.0 * 3.14159265358979;
+	for (double freq : { 1000.0, 5000.0, 8000.0 }) {
+		// Upsampling 22khz to 44khz. Output frame g is centered on input frame g - (history - halfTaps + 1).
+		std::vector<int32_t> wet((history + grain) * 2);
+		const int upDelay = history - SasReverb::UPSAMPLE_HALF_TAPS + 1;
+		int worst = 0;
+		for (int c = 0; c < calls; c++) {
+			for (int i = 0; i < grain; i++) {
+				const int32_t v = (int32_t)lround(amplitude * sin(twoPi * freq * (c * grain + i) / 22050.0));
+				wet[(history + i) * 2] = v;
+				wet[(history + i) * 2 + 1] = -v;
+			}
+			int16_t out[grain * 4];
+			SasReverb::Upsample(out, wet.data(), grain);
+			for (int i = 0; i < grain * 2; i++) {
+				const double t = (c * grain * 2 + i) / 2.0 - upDelay;
+				if (t < history) {
+					continue;
+				}
+				const int expected = (int)lround(amplitude * sin(twoPi * freq * t / 22050.0));
+				worst = std::max(worst, abs(out[i * 2] - expected));
+				worst = std::max(worst, abs(out[i * 2 + 1] + expected));
+			}
+		}
+		if (worst > 16) {
+			printf("Upsample at %d Hz: off by up to %d\n", (int)freq, worst);
+			return false;
+		}
+
+		// Downsampling 44khz to 22khz. Output frame n is centered on input pair n - halfTaps, at its even frame.
+		std::vector<int32_t> even((history + grain) * 2), odd((history + grain) * 2);
+		worst = 0;
+		for (int c = 0; c < calls; c++) {
+			int32_t in[grain * 4];
+			for (int i = 0; i < grain * 2; i++) {
+				const int32_t v = (int32_t)lround(amplitude * sin(twoPi * freq * (c * grain * 2 + i) / 44100.0));
+				in[i * 2] = v;
+				in[i * 2 + 1] = -v;
+			}
+			int16_t out[grain * 2];
+			SasReverb::Downsample(out, in, grain, even.data(), odd.data());
+			for (int n = 0; n < grain; n++) {
+				const int t = (c * grain + n - SasReverb::UPSAMPLE_HALF_TAPS) * 2;
+				if (t < history * 2) {
+					continue;
+				}
+				const int expected = (int)lround(amplitude * sin(twoPi * freq * t / 44100.0));
+				worst = std::max(worst, abs(out[n * 2] - expected));
+				worst = std::max(worst, abs(out[n * 2 + 1] + expected));
+			}
+		}
+		if (worst > 16) {
+			printf("Downsample at %d Hz: off by up to %d\n", (int)freq, worst);
+			return false;
+		}
+	}
+	return true;
+}
+
 static bool TestStereoResamplerExcessDrop() {
 	// Fast-forward caps the buffer at the target, and extra buffering raises the target. Other
 	// tests (the JIT harness) leave fast-forward on.
@@ -5389,6 +5456,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(SIMD),
 	TEST_ITEM(CrossSIMD),
 	TEST_ITEM(VolumeFunc),
+	TEST_ITEM(SasReverbFilters),
 	TEST_ITEM(ConfigSettings),
 	TEST_ITEM(SplitSearch),
 	TEST_ITEM(FriendlyPath),
