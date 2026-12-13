@@ -207,7 +207,8 @@ private:
 	}
 
 	void Init(const u8 *data, size_t dataSize, const FontRegistryEntry &entry) {
-		valid_ = pgf_.ReadPtr(data, dataSize);
+		// One of our stand-ins for the firmware's fonts, which may be an old converted one.
+		valid_ = pgf_.ReadPtr(data, dataSize, true);
 		style_.fontH = entry.hSize / 64.f;
 		style_.fontV = entry.vSize / 64.f;
 		style_.fontHRes = entry.hResolution / 64.f;

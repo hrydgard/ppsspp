@@ -29,7 +29,9 @@
 
 #include "GPU/GPUCommon.h"
 
-// These fonts, created by ttf2pgf, don't have complete glyph info and need to be identified.
+// These fonts, created by JPCSP's ttf2pgf (PPSSPP shipped them as stand-ins for the firmware's fonts
+// once), point every glyph at metric table entry 0, which doesn't fit any of them. The real libfont
+// uses it as it is (font/charinfo, font/shadowinfo).
 static bool isJPCSPFont(const char *fontName) {
 	return !strcmp(fontName, "Liberation Sans") || !strcmp(fontName, "Liberation Serif") || !strcmp(fontName, "Sazanami") || !strcmp(fontName, "UnDotum") || !strcmp(fontName, "Microsoft YaHei");
 }
@@ -197,7 +199,7 @@ void PGF::DoState(PointerWrap &p) {
 	}
 }
 
-bool PGF::ReadPtr(const u8 *ptr, size_t dataSize) {
+bool PGF::ReadPtr(const u8 *ptr, size_t dataSize, bool fixConverterMetrics) {
 	const u8 *const startPtr = ptr;
 
 	if (dataSize < sizeof(header)) {
@@ -209,6 +211,7 @@ bool PGF::ReadPtr(const u8 *ptr, size_t dataSize) {
 	ptr += sizeof(header);
 
 	fileName = header.fontName;
+	fixConverterMetrics_ = fixConverterMetrics && isJPCSPFont(fileName.c_str());
 
 	if (header.revision == 3) {
 		if (dataSize < sizeof(header) + sizeof(rev3extra)) {
@@ -522,7 +525,7 @@ bool PGF::ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
 			glyph.dimensionHeight = dimensionTable[1][dimensionIndex];
 		}
 
-		if (dimensionIndex == 0 && isJPCSPFont(fileName.c_str())) {
+		if (dimensionIndex == 0 && fixConverterMetrics_) {
 			// Fonts created by ttf2pgf do not contain complete Glyph information.
 			// Provide default values.
 			glyph.dimensionWidth = glyph.w << 6;
@@ -544,7 +547,7 @@ bool PGF::ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
 			glyph.xAdjustV = xAdjustTable[1][xAdjustIndex];
 		}
 
-		if (xAdjustIndex == 0 && isJPCSPFont(fileName.c_str()))
+		if (xAdjustIndex == 0 && fixConverterMetrics_)
 		{
 			// Fonts created by ttf2pgf do not contain complete Glyph information.
 			// Provide default values.
@@ -567,7 +570,7 @@ bool PGF::ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
 			glyph.yAdjustV = yAdjustTable[1][yAdjustIndex];
 		}
 
-		if (yAdjustIndex == 0 && isJPCSPFont(fileName.c_str()))
+		if (yAdjustIndex == 0 && fixConverterMetrics_)
 		{
 			// Fonts created by ttf2pgf do not contain complete Glyph information.
 			// Provide default values.

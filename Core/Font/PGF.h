@@ -262,7 +262,9 @@ public:
 	PGF();
 	~PGF();
 
-	bool ReadPtr(const u8 *ptr, size_t dataSize);
+	// fixConverterMetrics: make up the metrics a ttf2pgf font lacks, from its bitmaps. For fonts
+	// standing in for the firmware's, not ones a game opens itself, which get them as on hardware.
+	bool ReadPtr(const u8 *ptr, size_t dataSize, bool fixConverterMetrics = false);
 
 	bool GetCharInfo(int charCode, PGFCharInfo *ci, int altCharCode, int glyphType = FONT_PGF_CHARGLYPH) const;
 	void GetFontInfo(PGFFontInfo *fi) const;
@@ -309,5 +311,7 @@ private:
 	std::vector<Glyph> shadowGlyphs;
 	// Set from savestates before version 3, where shadowGlyphs is per glyph.
 	bool legacyShadows_ = false;
+	// Only used while reading the glyphs.
+	bool fixConverterMetrics_ = false;
 	int firstGlyph;
 };
