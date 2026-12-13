@@ -697,18 +697,24 @@ public class ContentUri {
 	}
 
 	// Call once at startup, after the native side has loaded the config and been handed the queued shortcut URIs.
+	// The work is one binder call per grant, which has taken long enough for ANRs, so it runs on its own thread.
 	public static void manageUriGrants(Context context) {
+		final String[] referenced = NativeApp.getReferencedUris();
+		if (referenced == null) {
+			// We can't tell what's in use, so leave everything alone.
+			Log.w(GRANT_TAG, "Don't have the user's config, not touching our URI grants.");
+			return;
+		}
+		final ContentResolver resolver = context.getApplicationContext().getContentResolver();
+		Thread thread = new Thread(() -> manageUriGrants(resolver, referenced), "UriGrants");
+		thread.start();
+	}
+
+	private static void manageUriGrants(ContentResolver resolver, String[] referenced) {
 		try {
-			final ContentResolver resolver = context.getContentResolver();
 			final List<UriPermission> grants = resolver.getPersistedUriPermissions();
 			final int systemLimit = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? 512 : 128;
 			final int maxGrants = systemLimit / 2;
-			final String[] referenced = NativeApp.getReferencedUris();
-			if (referenced == null) {
-				// We can't tell what's in use, so leave everything alone.
-				Log.w(GRANT_TAG, "Don't have the user's config, not touching any of our " + grants.size() + " URI grants.");
-				return;
-			}
 			final Set<String> referencedUris = new HashSet<>(Arrays.asList(referenced));
 
 			int folders = 0;
