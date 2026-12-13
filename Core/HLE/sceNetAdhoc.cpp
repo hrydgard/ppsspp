@@ -390,7 +390,13 @@ void ZeroNetAdhocMatchingThreads();
 void DoNetAdhocMatchingPollEvent(PointerWrap &p, bool saved);
 
 bool __NetAdhocConnected() {
-	return netAdhocInited && netAdhocctlInited && (adhocctlState == ADHOCCTL_STATE_CONNECTED || adhocctlState == ADHOCCTL_STATE_GAMEMODE);
+	if (!netAdhocInited || !netAdhocctlInited) {
+		return false;
+	}
+	// Also while scanning, and while a Connect, Create or Disconnect waits for its event. Ad hoc timeouts
+	// count emulated time, so fast-forwarding through a join over an internet server (which answers in
+	// real time) can run them out.
+	return adhocctlState != ADHOCCTL_STATE_DISCONNECTED || isAdhocctlBusy;
 }
 
 void __NetAdhocShutdown() {
