@@ -1814,7 +1814,11 @@ bool VulkanContext::CreateShaderModule(const std::vector<uint32_t> &spirv, VkSha
 	sm.pCode = spirv.data();
 	sm.codeSize = spirv.size() * sizeof(uint32_t);
 	sm.flags = 0;
+	std::unique_lock<std::mutex> compileLock = LockShaderCompile();
 	VkResult result = vkCreateShaderModule(device_, &sm, nullptr, shaderModule);
+	if (compileLock.owns_lock()) {
+		compileLock.unlock();
+	}
 	if (tag) {
 		SetDebugName(*shaderModule, VK_OBJECT_TYPE_SHADER_MODULE, tag);
 	}
