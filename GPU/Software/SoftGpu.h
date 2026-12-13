@@ -226,6 +226,7 @@ public:
 	int RunVertexCount(u32 count, u32 vertexSize);
 	void Execute_Bezier(u32 op, u32 diff);
 	void Execute_Spline(u32 op, u32 diff);
+	void UpdateCurveCullMatrix();
 	void Execute_LoadClut(u32 op, u32 diff);
 	void Execute_FramebufPtr(u32 op, u32 diff);
 	void Execute_FramebufFormat(u32 op, u32 diff);
