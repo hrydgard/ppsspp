@@ -644,9 +644,6 @@ bool IsFlatVRGame() {
 }
 
 bool IsFlatVRScene() {
-	if (g_Config.bForceVR && (!vrFlatForced || !g_Config.bManualForceVR)) {
-		return false;
-	}
 	int vrMode = VR_GetConfig(VR_CONFIG_MODE);
 	return (vrMode == VR_MODE_MONO_SCREEN) || (vrMode == VR_MODE_STEREO_SCREEN);
 }

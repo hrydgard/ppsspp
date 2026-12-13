@@ -63,7 +63,7 @@ void Compatibility::Load(const std::string &gameID) {
 	}
 
 	const int deviceType = System_GetPropertyInt(SYSPROP_DEVICE_TYPE);
-	if ((deviceType == DEVICE_TYPE_VR) || g_Config.bForceVR) {
+	if (deviceType == DEVICE_TYPE_VR) {
 		{
 			IniFile compat;
 			// This loads from assets.
