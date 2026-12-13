@@ -762,6 +762,8 @@ static bool RunAutoTest(GraphicsContext *graphicsContext, CoreParameter &corePar
 	// that had something new to present, which is what the app's FPS counter shows.
 	std::vector<int> pageFlipsPerSecond;
 	double statsStart = -1.0;
+	double statsStartWall = 0.0;
+	int statsStartFlips = 0;
 	int statsLastFlips = 0;
 	int statsLastPageFlips = 0;
 	std::vector<std::pair<double, Path>> screenshotsAt = opt.screenshotsAt;
@@ -827,6 +829,8 @@ static bool RunAutoTest(GraphicsContext *graphicsContext, CoreParameter &corePar
 		if (opt.frameStats && !g_stateLoadPending) {
 			if (statsStart < 0.0) {
 				statsStart = emulatedElapsed;
+				statsStartWall = time_now_d();
+				statsStartFlips = gpuStats.totals.numFlips;
 				statsLastFlips = gpuStats.totals.numFlips;
 				statsLastPageFlips = __DisplayGetFramebufChanges();
 			} else if (emulatedElapsed - statsStart >= flipsPerSecond.size() + 1.0) {
@@ -985,13 +989,16 @@ static bool RunAutoTest(GraphicsContext *graphicsContext, CoreParameter &corePar
 	}
 
 	if (opt.frameStats) {
-		int total = 0;
+		// All flips, including those after the last whole second, over the same time. So wall / flips is the time per flip.
+		const bool started = statsStart >= 0.0;
+		const int total = started ? gpuStats.totals.numFlips - statsStartFlips : 0;
+		const double emulated = started ? emulatedElapsed - statsStart : 0.0;
+		const double wall = started ? time_now_d() - statsStartWall : 0.0;
 		std::string perSecond;
 		for (int flips : flipsPerSecond) {
-			total += flips;
 			perSecond += StringFromFormat(" %d", flips);
 		}
-		fprintf(stderr, "Frame stats: %d flips in %d emulated seconds, wall %.1fs, per second:%s\n", total, (int)flipsPerSecond.size(), time_now_d() - startTime, perSecond.c_str());
+		fprintf(stderr, "Frame stats: %d flips in %.1f emulated seconds, wall %.3fs, %.2f ms per flip, per second:%s\n", total, emulated, wall, total ? wall * 1000.0 / total : 0.0, perSecond.c_str());
 		int pageTotal = 0;
 		std::string pagePerSecond;
 		for (int flips : pageFlipsPerSecond) {
