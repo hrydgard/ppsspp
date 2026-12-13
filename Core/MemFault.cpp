@@ -95,6 +95,17 @@ int MaxIgnoredBadAccessesPerFrame() {
 	return MAX_IGNORED_ACCESSES_PER_FRAME;
 }
 
+bool CanStepOverBadAccesses() {
+#if PPSSPP_ARCH(LOONGARCH64)
+	// HandleFault doesn't step over the JIT's loads and stores here (see below).
+	return false;
+#elif defined(MACHINE_CONTEXT_SUPPORTED)
+	return true;
+#else
+	return false;
+#endif
+}
+
 bool MemFault_MayBeResumable() {
 	return g_lastCrashAddress != nullptr;
 }
@@ -254,7 +265,10 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
 	memcpy(&word, codePtr, 4);
 	// To ignore the access, we need to disassemble the instruction and modify context->CTX_PC
 	ArmLSInstructionInfo info{};
-	success = ArmAnalyzeLoadStore((uint32_t)codePtr, word, &info);
+	// The JIT emits ARM code. Thumb is the interpreter's compiled code, which is handled below.
+	if (!(context->arm_cpsr & ARM_CPSR_THUMB)) {
+		success = ArmAnalyzeLoadStore((uint32_t)codePtr, word, &info);
+	}
 #elif PPSSPP_ARCH(RISCV64)
 	uint32_t word;
 	memcpy(&word, codePtr, 4);
@@ -277,7 +291,7 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
 	// How far the IR interpreter steps over a faulting access to halt cleanly, 0 if unknown.
 	int interpreterStepSize = success ? info.instructionSize : 0;
 #if PPSSPP_ARCH(ARM)
-	// The analyzer doesn't decode anything yet, but stepping over only needs the length.
+	// The analyzer only decodes ARM state, but stepping over only needs the length.
 	if (inIRInterpreter && !success) {
 		interpreterStepSize = (context->arm_cpsr & ARM_CPSR_THUMB) ? ThumbInstructionSize(codePtr) : 4;
 	}

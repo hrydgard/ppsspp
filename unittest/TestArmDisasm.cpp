@@ -48,6 +48,36 @@ struct DisasmChecker {
 		start = emit.GetCodePointer();
 	}
 
+	// The fault handler's analyzer has to agree with the disassembly about what accesses memory.
+	void CheckAnalyzer(u32 w, const char *text, int line) {
+		static const char *const loads[] = { "ldr", "ldm", "pop", "vldr", "vldm", "vpop", "vld" };
+		static const char *const stores[] = { "str", "stm", "push", "vstr", "vstm", "vpush", "vst" };
+		// The VFP and NEON mnemonics are upper case.
+		std::string lower(text);
+		for (char &ch : lower) {
+			ch = (char)tolower((unsigned char)ch);
+		}
+		auto startsWithAny = [&](const char *const (&list)[7]) {
+			for (const char *prefix : list) {
+				if (lower.compare(0, strlen(prefix), prefix) == 0) {
+					return true;
+				}
+			}
+			return false;
+		};
+		const bool isLoad = startsWithAny(loads);
+		const bool isStore = startsWithAny(stores);
+		ArmLSInstructionInfo info;
+		const bool analyzed = ArmAnalyzeLoadStore(0, w, &info);
+		analyzerChecks++;
+		if (analyzed != (isLoad || isStore) || (analyzed && info.isMemoryWrite != isStore)) {
+			printf("Analyzer disagrees on line %d: %08x %s (analyzed %d, write %d)\n", line, w, text, (int)analyzed, (int)info.isMemoryWrite);
+			failures++;
+		}
+	}
+
+	int analyzerChecks = 0;
+
 	// Multiple instructions are joined with "; ".
 	void Check(const char *expected, const char *code, int line) {
 		std::string actual;
@@ -63,6 +93,7 @@ struct DisasmChecker {
 				words += " ";
 			}
 			actual += buf;
+			CheckAnalyzer(w, buf, line);
 			snprintf(buf, sizeof(buf), "%08x", w);
 			words += buf;
 		}
@@ -775,6 +806,6 @@ bool TestArmDisasm() {
 	cpu_info.bVFPv4 = vfpv4;
 	cpu_info.bIDIVa = idiva;
 
-	printf("%d of %d ARM disassembly checks failed\n", checker.failures, checker.checks);
+	printf("%d of %d ARM disassembly checks failed (also %d instructions checked against the load/store analyzer)\n", checker.failures, checker.checks, checker.analyzerChecks);
 	return checker.failures == 0;
 }

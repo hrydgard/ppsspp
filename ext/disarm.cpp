@@ -1619,8 +1619,84 @@ const char *ArmRegName(int r) {
 bool ArmAnalyzeLoadStore(uint32_t addr, uint32_t op, ArmLSInstructionInfo *info) {
 	*info = {};
 	info->instructionSize = 4;
+	info->Rn = (op >> 16) & 0xF;
+	info->Rt = (op >> 12) & 0xF;
+	const uint32_t cond = op >> 28;
+	const bool load = (op >> 20) & 1;
 
-	// TODO
+	if (cond == 0xF) {
+		// Unconditional space. Only the NEON element and structure loads and stores access memory here.
+		if ((op & 0xFF100000) == 0xF4000000) {
+			info->isFPLoadStore = true;
+			info->isMultiLoadStore = true;
+			info->isMemoryWrite = ((op >> 21) & 1) == 0;
+			info->size = (op >> 6) & 3;
+			info->Rm = op & 0xF;
+			return true;
+		}
+		return false;
+	}
+
+	if ((op & 0x0C000000) == 0x04000000) {
+		// LDR, STR, LDRB, STRB. A register offset has bit 4 clear, set is the media instructions.
+		if ((op & 0x02000010) == 0x02000010)
+			return false;
+		info->isIntegerLoadStore = true;
+		info->isMemoryWrite = !load;
+		info->size = ((op >> 22) & 1) ? 0 : 2;
+		info->Rm = (op & 0x02000000) ? (op & 0xF) : -1;
+		return true;
+	}
+
+	if ((op & 0x0F8000F0) == 0x01800090) {
+		// LDREX, STREX and their byte, halfword and doubleword forms.
+		static const int sizes[4] = { 2, 3, 0, 1 };
+		info->isIntegerLoadStore = true;
+		info->isMemoryWrite = !load;
+		info->size = sizes[(op >> 21) & 3];
+		if (!load) {
+			info->Rt = op & 0xF;
+		}
+		return true;
+	}
+
+	if ((op & 0x0E000090) == 0x00000090 && (op & 0x60) != 0) {
+		// LDRH, STRH, LDRSB, LDRSH, LDRD, STRD. 00 in bits 5-6 is multiply, swap and exclusives.
+		const uint32_t sh = (op >> 5) & 3;
+		info->isIntegerLoadStore = true;
+		info->Rm = (op & 0x00400000) ? -1 : (op & 0xF);
+		if (sh == 1) {
+			info->isMemoryWrite = !load;
+			info->size = 1;
+		} else if (load) {
+			info->size = sh == 2 ? 0 : 1;
+		} else {
+			// LDRD (10) and STRD (11) have L clear.
+			info->isMemoryWrite = sh == 3;
+			info->size = 3;
+		}
+		return true;
+	}
+
+	if ((op & 0x0E000E00) == 0x0C000A00) {
+		// VLDR, VSTR, VLDM, VSTM, VPUSH, VPOP. Without P, U and W, it's a VMOV between core and VFP registers.
+		if ((op & 0x01A00000) == 0)
+			return false;
+		info->isFPLoadStore = true;
+		info->isMultiLoadStore = (op & 0x0F000000) != 0x0D000000 || (op & 0x00200000) != 0;
+		info->isMemoryWrite = !load;
+		info->size = (op & 0x100) ? 3 : 2;
+		return true;
+	}
+
+	if ((op & 0x0E000000) == 0x08000000) {
+		// LDM, STM, PUSH, POP.
+		info->isIntegerLoadStore = true;
+		info->isMultiLoadStore = true;
+		info->isMemoryWrite = !load;
+		info->size = 2;
+		return true;
+	}
 
 	return false;
 }
