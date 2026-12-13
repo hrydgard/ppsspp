@@ -136,7 +136,7 @@ struct GlyphFromPGF1State {
 };
 
 void PGF::DoState(PointerWrap &p) {
-	auto s = p.Section("PGF", 1, 2);
+	auto s = p.Section("PGF", 1, 3);
 	if (!s)
 		return;
 
@@ -189,6 +189,12 @@ void PGF::DoState(PointerWrap &p) {
 		Do(p, shadowGlyphs);
 	}
 	Do(p, firstGlyph);
+	if (s >= 3) {
+		Do(p, legacyShadows_);
+	} else {
+		// shadowGlyphs is per glyph here, and the shadow map it would take to redo it isn't saved.
+		legacyShadows_ = true;
+	}
 }
 
 bool PGF::ReadPtr(const u8 *ptr, size_t dataSize) {
@@ -327,8 +333,8 @@ bool PGF::ReadPtr(const u8 *ptr, size_t dataSize) {
 	int charmap_compr_len = header.revision == 3 ? 7 : 1;
 	charmap_compr.resize(charmap_compr_len * 4);
 	glyphs.resize(header.charPointerLength);
-	shadowGlyphs.resize(header.charPointerLength);
 	firstGlyph = header.firstGlyph;
+	legacyShadows_ = false;
 
 	// Parse out the char map (array where each entry is an irregular number of bits)
 	// BPE = bits per entry, I think.
@@ -352,17 +358,15 @@ bool PGF::ReadPtr(const u8 *ptr, size_t dataSize) {
 		ReadCharGlyph(fontData, charPtr, glyphs[i]);
 	}
 
-	// And shadow glyphs.
-	for (size_t i = 0; i < glyphs.size(); i++) {
-		size_t shadowId = glyphs[i].shadowID;
-		if (shadowId < shadowMap.size()) {
-			size_t charId = shadowMap[shadowId];
-			if (charId < shadowGlyphs.size() && charPointers[charId] >= 0) {
-				size_t charPtr = (size_t)charPointers[charId] * 4 * 8;
-				// TODO: check for pre existing shadow glyph
-				ReadShadowGlyph(fontData, charPtr, shadowGlyphs[charId]);
-			}
-		}
+	// Shadows, one per shadow ID. The shadow map holds a character code for each, and the shadow's
+	// bitmap is stored right after that character's glyph. Characters with the same ID share it.
+	shadowGlyphs.clear();
+	shadowGlyphs.resize(shadowMap.size(), Glyph{});
+	for (size_t i = 0; i < shadowMap.size(); i++) {
+		const int glyphIndex = GlyphIndex(shadowMap[i]);
+		if (glyphIndex < 0 || glyphIndex >= (int)charPointers.size() || charPointers[glyphIndex] < 0)
+			continue;
+		ReadShadowGlyph(fontData, (size_t)charPointers[glyphIndex] * 4 * 8, shadowGlyphs[i]);
 	}
 
 	return true;
@@ -447,35 +451,34 @@ void PGF::GetFontInfo(PGFFontInfo *fi) const {
 	fi->BPP = header.bpp;
 }
 
+// charPtr is the start of the character the shadow follows. The shadow has a header of its own,
+// six bytes, then its bitmap, with its own direction (often not the character's).
 bool PGF::ReadShadowGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
-	// Most of the glyph info is from the char data.
-	if (!ReadCharGlyph(fontdata, charPtr, glyph))
+	if (charPtr + 14 > fontDataSize * 8)
 		return false;
-
-	// Skip over the char data.
-	if (charPtr + 96 > fontDataSize * 8)
+	size_t shadowPtr = charPtr + (size_t)getBits(14, fontdata, charPtr) * 8;
+	if (shadowPtr + 48 > fontDataSize * 8)
 		return false;
-	charPtr += getBits(14, fontdata, charPtr) * 8;
-	if (charPtr + 96 > fontDataSize * 8)
-		return false;
+	const size_t start = shadowPtr;
 
 	// Skip size.
-	charPtr += 14;
+	shadowPtr += 14;
 
-	glyph.w = consumeBits(7, fontdata, charPtr);
-	glyph.h = consumeBits(7, fontdata, charPtr);
+	glyph.w = consumeBits(7, fontdata, shadowPtr);
+	glyph.h = consumeBits(7, fontdata, shadowPtr);
 
-	glyph.left = consumeBits(7, fontdata, charPtr);
+	glyph.left = consumeBits(7, fontdata, shadowPtr);
 	if (glyph.left >= 64) {
 		glyph.left -= 128;
 	}
 
-	glyph.top = consumeBits(7, fontdata, charPtr);
+	glyph.top = consumeBits(7, fontdata, shadowPtr);
 	if (glyph.top >= 64) {
 		glyph.top -= 128;
 	}
 
-	glyph.ptr = (u32)(charPtr / 8);
+	glyph.flags = consumeBits(2, fontdata, shadowPtr);
+	glyph.ptr = (u32)(start / 8 + 6);
 	return true;
 }
 
@@ -597,28 +600,52 @@ bool PGF::ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
 	return true;
 }
 
-bool PGF::GetCharGlyph(int charCode, int glyphType, Glyph &glyph) const {
+// The glyph for a character, or -1 if the font has none.
+int PGF::GlyphIndex(int charCode) const {
 	if (charCode < firstGlyph)
-		return false;
+		return -1;
+	int index;
 	if (header.revision == 3) {
-		charCode = CompressedCharMapIndex(charCode);
-		if (charCode < 0)
-			return false;
+		index = CompressedCharMapIndex(charCode);
+		if (index < 0)
+			return -1;
 	} else {
-		charCode -= firstGlyph;
+		index = charCode - firstGlyph;
 	}
-	if (charCode < (int)charmap.size()) {
-		charCode = charmap[charCode];
+	if (index < (int)charmap.size()) {
+		index = charmap[index];
 	}
-	if (glyphType == FONT_PGF_CHARGLYPH) {
-		if (charCode >= (int)glyphs.size())
+	return index < (int)glyphs.size() ? index : -1;
+}
+
+bool PGF::GetCharGlyph(int charCode, int glyphType, Glyph &glyph) const {
+	const int index = GlyphIndex(charCode);
+	if (index < 0)
+		return false;
+	glyph = glyphs[index];
+	if (glyphType == FONT_PGF_CHARGLYPH)
+		return true;
+
+	if (legacyShadows_) {
+		// From an old savestate, indexed per glyph.
+		if (index >= (int)shadowGlyphs.size())
 			return false;
-		glyph = glyphs[charCode];
-	} else {
-		if (charCode >= (int)shadowGlyphs.size())
-			return false;
-		glyph = shadowGlyphs[charCode];
+		glyph = shadowGlyphs[index];
+		return true;
 	}
+
+	// The character's metrics, with the bitmap of the shadow for its ID. A shadow that's missing
+	// leaves a 0x0 bitmap.
+	Glyph shadow{};
+	if (glyph.shadowID >= 0 && glyph.shadowID < (int)shadowGlyphs.size()) {
+		shadow = shadowGlyphs[glyph.shadowID];
+	}
+	glyph.w = shadow.w;
+	glyph.h = shadow.h;
+	glyph.left = shadow.left;
+	glyph.top = shadow.top;
+	glyph.flags = (glyph.flags & ~FONT_PGF_BMP_OVERLAY) | (shadow.flags & FONT_PGF_BMP_OVERLAY);
+	glyph.ptr = shadow.ptr;
 	return true;
 }
 

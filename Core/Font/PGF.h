@@ -278,6 +278,7 @@ private:
 	bool GetCharGlyph(int charCode, int glyphType, Glyph &glyph) const;
 
 	int CompressedCharMapIndex(int charCode) const;
+	int GlyphIndex(int charCode) const;
 	static const int MAX_COMPOSITE_PARTS = 8;
 	int GetCompositeParts(const Glyph &glyph, int *parts, int maxParts) const;
 
@@ -304,6 +305,9 @@ private:
 	std::vector<int> charmap;
 
 	std::vector<Glyph> glyphs;
+	// One per shadow ID: just the bitmap, its direction and placement.
 	std::vector<Glyph> shadowGlyphs;
+	// Set from savestates before version 3, where shadowGlyphs is per glyph.
+	bool legacyShadows_ = false;
 	int firstGlyph;
 };
