@@ -683,6 +683,9 @@ public:
 	// DST squared, used in Brave Story
 	bool dstSquared;
 
+	// The 3D projection hacks are off while the Screen button is held (latched once per host frame).
+	bool projectionHacksSuspended;
+
 	// TODO: These should be accessed from the current VFB object directly.
 	u32 curRTWidth;
 	u32 curRTHeight;
@@ -734,3 +737,6 @@ class GPUInterface;
 class GPUCommon;
 
 extern GPUStateCache gstate_c;
+
+// The projection matrix to render with: gstate.projMatrix, or that with the field of view hack applied, in temp.
+const float *GetRenderProjMatrix(float temp[16]);

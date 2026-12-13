@@ -644,9 +644,6 @@ bool IsFlatVRGame() {
 }
 
 bool IsFlatVRScene() {
-	if (g_Config.bForceVR && (!vrFlatForced || !g_Config.bManualForceVR)) {
-		return false;
-	}
 	int vrMode = VR_GetConfig(VR_CONFIG_MODE);
 	return (vrMode == VR_MODE_MONO_SCREEN) || (vrMode == VR_MODE_STEREO_SCREEN);
 }
@@ -744,7 +741,10 @@ void UpdateVRProjection(float* projMatrix, float* output) {
 			output[i] = 0;
 		}
 	}
-	output[11] *= g_Config.fFieldOfViewPercentage / 100.0f;
+	// Like the 3D projection hacks, off while the Screen button forces the game's own view.
+	if (!vrFlatForced) {
+		output[11] *= g_Config.fFieldOfViewPercentage / 100.0f;
+	}
 }
 
 void UpdateVRView(float* leftEye, float* rightEye) {

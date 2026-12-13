@@ -85,7 +85,6 @@ Recomputing only on dirty split GTA's scene into two layers moving at different 
   is reset in `StartVRRender`.
 - **The pointer** is drawn by the UI (`GetVRMouseCursorRect`).
 - **Alpha:** the layers are opaque.
-- **`VRForce`** (developer setting, VR shaders without a headset) works on Vulkan.
 
 The other VR compat flags (`ForceMono`, `ForceFlatScreen`, `IdentityViewHack`, `MirroringVariant`,
 `ProjectionHack`, `UnitsPerMeter`) are read in shared code (`PPSSPPVR.cpp`, the shader generator),

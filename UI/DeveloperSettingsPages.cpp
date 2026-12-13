@@ -545,12 +545,6 @@ static void BuildGraphicsPage(SettingsPage *page) {
 		page->Setting(&g_Config.bUberShaderVertex);
 	}
 
-	// Experimental, allow some VR features without OpenXR
-	if (GetGPUBackend() == GPUBackend::VULKAN) {
-		page->Header({ I18NCat::VR, "Virtual reality" });
-		page->Setting(&g_Config.bForceVR);
-	}
-
 	// Experimental, will move to main graphics settings later.
 	bool multiViewSupported = draw->GetDeviceCaps().multiViewSupported;
 

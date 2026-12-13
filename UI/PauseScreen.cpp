@@ -804,7 +804,7 @@ void GamePauseScreen::CreateViews() {
 		screenManager()->push(new DisplayLayoutScreen(gamePath_));
 	});
 	// The same condition as for the VR settings tab.
-	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR || g_Config.bForceVR) {
+	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR) {
 		auto ms = GetI18NCategory(I18NCat::MAINSETTINGS);
 		mainGroup->Add(new Choice(ms->T("VR"), ImageID("I_VR")))->OnClick.Add([this](UI::EventParams &) {
 			GameSettingsScreen *settings = new GameSettingsScreen(gamePath_);

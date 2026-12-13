@@ -28,6 +28,7 @@
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/sceDisplay.h"
 #include "Core/HLE/sceGe.h"
+#include "Core/HLE/sceCtrl.h"
 #include "Core/HLE/scePower.h"
 #include "Core/Util/PPGeDraw.h"
 #include "Core/MemMapHelpers.h"
@@ -73,6 +74,9 @@ void GPUCommon::BeginHostFrame(const DisplayLayoutConfig &config) {
 
 	// TODO: Assume config may have changed - maybe move to resize.
 	gstate_c.Dirty(DIRTY_ALL);
+
+	// Holding Screen shows the game's own view (on VR, the flat view). DIRTY_ALL above picks up a change.
+	gstate_c.projectionHacksSuspended = (__CtrlPeekButtons() & CTRL_SCREEN) != 0;
 
 	UpdateCmdInfo();
 
@@ -2964,7 +2968,8 @@ void GPUCommon::UpdateMatrixProducts() {
 	// Compute any dirty product matrices.
 	if (gstate_c.IsDirty(DIRTY_VIEW_PROJ_MATRIX)) {
 		Mat4x3F32 view(gstate.viewMatrix);
-		Mat4F32 proj(gstate.projMatrix);
+		float temp[16];
+		Mat4F32 proj(GetRenderProjMatrix(temp));
 		Mul4x3By4x4(view, proj).Store(gstate_c.viewproj);
 	}
 

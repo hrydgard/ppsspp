@@ -487,7 +487,8 @@ void ComputeTransformState(TransformState *state, const VertexReader &vreader) {
 		// Clip coordinates always come from the model position and the matrices combined like the GE does
 		// it, in the order (world * view) * projection. The world position is only needed for lighting.
 		state->matrixMode = (uint8_t)(canSkipWorldPos ? MatrixMode::POS_TO_CLIP : MatrixMode::WORLD_TO_CLIP);
-		GECombineMatrices(state->matrix, worldview, gstate.projMatrix);
+		float projTemp[16];
+		GECombineMatrices(state->matrix, worldview, GetRenderProjMatrix(projTemp));
 		const float *m = state->matrix;
 		const Vec4F32 clipRows[4] = { Vec4F32::Load(m), Vec4F32::Load(m + 4), Vec4F32::Load(m + 8), Vec4F32::Load(m + 12) };
 		state->clipRows.Set(clipRows);
