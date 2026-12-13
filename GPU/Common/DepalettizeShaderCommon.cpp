@@ -359,13 +359,11 @@ void GenerateDepalFs(ShaderWriter &writer, const DepalConfig &config) {
 	} else {
 		switch (writer.Lang().shaderLanguage) {
 		case GLSL_1xx:
-			GenerateDepalShaderFloat(writer, config);
-			break;
 		case GLSL_VULKAN:
 		case GLSL_3xx:
 		case HLSL_D3D11:
-			// Use the float shader for the SOCOM special.
-			if (config.bufferFormat == GE_FORMAT_5551 && config.textureFormat == GE_TFMT_CLUT8) {
+			// Use the float shader for GLSL 1.20 and GLES 2, and for the SOCOM special.
+			if (!writer.Lang().glslES30 || (config.bufferFormat == GE_FORMAT_5551 && config.textureFormat == GE_TFMT_CLUT8)) {
 				GenerateDepalShaderFloat(writer, config);
 			} else {
 				GenerateDepalShader300(writer, config);

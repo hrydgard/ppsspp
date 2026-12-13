@@ -58,8 +58,9 @@ that the work was decent but skipped the context):
 - **Interpret where a literal rendering wouldn't be understood.** Translate what the setting does,
   which the call site tells you - the English key can be narrower or broader than its words:
   - "Playing on TV" is drawn whenever the game is on another output, so it became "external screen".
-  - "Prevent loading overlays" is `bVulkanDisableImplicitLayers` - Steam/OBS-style screen overlays.
-    The old "防止加载重叠" (prevent loading overlap) was meaningless.
+  - "Prevent loading overlays" (now "Prevent loading external Vulkan layers") is
+    `bVulkanDisableImplicitLayers` - Steam/OBS-style screen overlays. The old "防止加载重叠" (prevent
+    loading overlap) was meaningless.
   - "Load overlay image..." loads a bezel/border image, and says so in the new translation.
   - "Rotate controls" rotates the direction the controls act in, not "the controls".
 - **Balance accuracy and comprehension.** Hints can be rephrased for the reader ("Keep this enabled

@@ -448,7 +448,7 @@ static bool CanUseSaveStates(bool isSaveAction) {
     }].enabledWhen = inGame;
     [self addSeparatorTo:menu];
 
-    [self addItem:DesktopUI("Take Screenshot") to:menu action:^{
+    [self addItem:DesktopUI("Take screenshot") to:menu action:^{
         TakeUserScreenshot();
     }];
     [self addItem:DesktopUI("Save frame dump") to:menu action:^{

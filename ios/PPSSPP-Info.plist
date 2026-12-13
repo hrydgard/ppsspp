@@ -241,6 +241,16 @@
 					<string>ExternalDisplaySceneDelegate</string>
 				</dict>
 			</array>
+			<!-- The same for iOS 15, before the role was renamed. -->
+			<key>UIWindowSceneSessionRoleExternalDisplay</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>External Display</string>
+					<key>UISceneDelegateClassName</key>
+					<string>ExternalDisplaySceneDelegate</string>
+				</dict>
+			</array>
 		</dict>
 	</dict>
 </dict>

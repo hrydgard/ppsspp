@@ -171,17 +171,19 @@ static bool RefTestBoundingBoxFast(const float *cullMatrix, const void *vdata, c
 		flags |= ClipInfoFlags::SoftClipCull;
 	}
 
-	if (minProjZ == maxProjZ) {
+	const bool flatZ = minProjZ == maxProjZ;
+	if (flatZ) {
 		// Probably a 2D draw. Send it through software transform!
 		flags |= ClipInfoFlags::FlatZ | ClipInfoFlags::SoftClipCull;
 	}
 
 	if (needFragmentDepthClamp()) {
+		const bool flatInside = flatZ && gstate_c.Use(GPU_USE_ZERO_TO_ONE_DEPTH) && minProjZ >= 0 && maxProjZ <= 65535;
 		if (gstate_c.Use(GPU_USE_DEPTH_CLAMP)) {
 			if (minProjZ < 0 || maxProjZ > 65535) {
 				flags |= ClipInfoFlags::DepthClamp;
 			}
-		} else if (minVertexZ <= 0 || maxVertexZ >= 65535 || (clipsNear && (nearZ < 0 || nearZ > 65535))) {
+		} else if (!flatInside && (minVertexZ <= 0 || maxVertexZ >= 65535 || (clipsNear && (nearZ < 0 || nearZ > 65535)))) {
 			// Including vertices right on the limit (Puyo Puyo Fever 2's flat Z = 0 ground): hardware clamp keeps
 			// what rounding puts just outside, the clip without it doesn't. On the near plane, losing that is the
 			// near clip.
@@ -272,6 +274,39 @@ static void MakeBoundingBoxDraw(BoundingBoxRng &rng, const VertexDecoder &dec, u
 	}
 }
 
+// Flat draws right on the depth limits only need the fragment shader depth clamp when clip space Z starts at -W.
+static bool TestFlatDepthClamp() {
+	const u32 oldUseFlags = gstate_c.GetUseFlags();
+	VertexDecoderOptions opts{};
+	VertexDecoder dec{};
+	dec.SetVertexType(GetVertTypeID(GE_VTYPE_POS_FLOAT, 0), opts, nullptr);
+	const float verts[4][3] = { { -0.5f, -0.5f, 0.0f }, { 0.5f, -0.5f, 0.0f }, { -0.5f, 0.5f, 0.5f }, { 0.5f, 0.5f, 0.5f } };
+	const float identity[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+	gstate.minz = GE_CMD_MINZ << 24;
+	gstate.maxz = (GE_CMD_MAXZ << 24) | 0xFFFF;
+	gstate.depthClipEnable = (GE_CMD_DEPTHCLIPENABLE << 24) | 1;
+
+	static const struct { float scale, center; bool zeroToOne, clamp; } cases[] = {
+		{ 0.0f, 0.0f, true, false },
+		{ 0.0f, 65535.0f, true, false },
+		{ 0.0f, 0.0f, false, true },
+		{ 0.0f, 65535.0f, false, true },
+		{ 0.0f, -16.0f, true, true },
+		{ 0.0f, 65600.0f, true, true },
+		{ 1000.0f, 0.0f, true, true },  // Not flat.
+	};
+	for (const auto &c : cases) {
+		gstate_c.SetUseFlags(c.zeroToOne ? GPU_USE_ZERO_TO_ONE_DEPTH : 0);
+		gstate.viewportzscale = (GE_CMD_VIEWPORTZSCALE << 24) | ToFloat24(c.scale);
+		gstate.viewportzcenter = (GE_CMD_VIEWPORTZCENTER << 24) | ToFloat24(c.center);
+		ClipInfoFlags flags{};
+		EXPECT_TRUE(DrawEngineCommon::TestBoundingBoxFast(identity, verts, nullptr, 4, &dec, GE_VTYPE_POS_FLOAT, &flags));
+		EXPECT_EQ_INT((flags & ClipInfoFlags::DepthClampFragment) != 0, c.clamp);
+	}
+	gstate_c.SetUseFlags(oldUseFlags);
+	return true;
+}
+
 // The vectorized TestBoundingBoxFast against the one-vertex-at-a-time version it replaced: the same result and
 // flags for random draws in every position and index format.
 bool TestBoundingBoxFast() {
@@ -342,6 +377,7 @@ bool TestBoundingBoxFast() {
 		}
 	}
 
+	const bool flatResult = TestFlatDepthClamp();
 	gstate = savedState;
-	return true;
+	return flatResult;
 }

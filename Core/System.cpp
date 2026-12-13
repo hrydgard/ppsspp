@@ -434,7 +434,7 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 			if (fs) {
 				std::shared_ptr<BlockDevice> bd = fs->GetBlockDevice();
 				if (bd) {
-					DumpBlockDeviceAsync(bd, path, title);
+					DumpBlockDeviceAsync(bd, fileLoader->GetPath(), path, title);
 				}
 			}
 		} else if (type == IdentifiedFileType::PSP_DISC_DIRECTORY) {
@@ -722,7 +722,7 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 		}
 		break;
 	case IdentifiedFileType::PPSSPP_SAVESTATE:
-		// Headless loads the state itself, as with --state.
+		// The frontend loads the state itself once booted, see bootFromState.
 		if (!Load_PSP_StateBoot(errorString)) {
 			return false;
 		}

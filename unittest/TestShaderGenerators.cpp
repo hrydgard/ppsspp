@@ -523,6 +523,87 @@ bool TestFragmentShaders() {
 	return true;
 }
 
+// Desktop GL 3.1 without GL_ARB_shader_bit_encoding, set up like thin3d_gl.cpp does: integers, but no float bit casts.
+bool TestGL31Shaders() {
+	ShaderLanguageDesc desc(ShaderLanguage::GLSL_1xx);
+	desc.glslVersionNumber = 140;
+	desc.fragColor0 = "fragColor0";
+	desc.texture = "texture";
+	desc.texture3D = "texture";
+	desc.texelFetch = "texelFetch";
+	desc.varying_vs = "out";
+	desc.varying_fs = "in";
+	desc.attribute = "in";
+	desc.glslES30 = true;
+	desc.bitwiseOps = true;
+
+	std::vector<char> buffer(65536);
+	Draw::Bugs bugs;
+	GMRng rng;
+	int compiled[2]{};
+	for (int i = 0; i < 600; i++) {
+		const ShaderStage stage = (i & 1) ? ShaderStage::Fragment : ShaderStage::Vertex;
+		const uint64_t id64 = rng.R64();
+		std::string errorMessage;
+		uint64_t uniformMask;
+		bool generated;
+		buffer[0] = '\0';
+		if (stage == ShaderStage::Vertex) {
+			VShaderID id;
+			id.FromUint64(id64);
+			if (id.Bit(VS_BIT_IS_THROUGH)) {
+				id.SetBit(VS_BIT_USE_HW_TRANSFORM, 0);
+			}
+			if (id.Bit(VS_BIT_VERTEX_RANGE_CULLING)) {
+				continue;
+			}
+			uint32_t attrMask;
+			VertexShaderFlags flags;
+			generated = GenerateVertexShader(id, buffer.data(), desc, bugs, &attrMask, &uniformMask, &flags, &errorMessage);
+		} else {
+			FShaderID id;
+			id.FromUint64(id64);
+			id.SetBit(FS_BIT_NO_DEPTH_CANNOT_DISCARD_STENCIL, false);
+			if ((ShaderDepalMode)id.Bits(FS_BIT_SHADER_DEPAL_MODE, 2) == ShaderDepalMode::CLUT8) {
+				id.SetBit(FS_BIT_SHADER_TEX_CLAMP);
+			}
+			if (static_cast<ReplaceAlphaType>(id.Bits(FS_BIT_STENCIL_TO_ALPHA, 2)) == ReplaceAlphaType::REPLACE_ALPHA_DUALSOURCE) {
+				continue;
+			}
+			FragmentShaderFlags flags;
+			generated = GenerateFragmentShader(id, buffer.data(), desc, bugs, &uniformMask, &flags, &errorMessage);
+		}
+		if (!generated) {
+			continue;
+		}
+		if (!TestCompileShader(buffer.data(), ShaderLanguage::GLSL_1xx, stage, &errorMessage)) {
+			printf("Error compiling GL 3.1 %s shader:\n\n%s\n\nERROR: %s\n\n", ShaderStageAsString(stage), LineNumberString(buffer.data()).c_str(), errorMessage.c_str());
+			return false;
+		}
+		compiled[i & 1]++;
+	}
+	EXPECT_TRUE(compiled[0] > 0);
+	EXPECT_TRUE(compiled[1] > 0);
+
+	DepalConfig config{};
+	config.clutFormat = GE_CMODE_16BIT_ABGR4444;
+	config.shift = 8;
+	config.startPos = 64;
+	config.mask = 0xFF;
+	config.bufferFormat = GE_FORMAT_8888;
+	config.textureFormat = GE_TFMT_CLUT32;
+	ShaderWriter writer(buffer.data(), desc, ShaderStage::Fragment);
+	GenerateDepalFs(writer, config);
+	// Should be the integer version.
+	EXPECT_TRUE(strstr(buffer.data(), "int index") != nullptr);
+	std::string errorMessage;
+	if (!TestCompileShader(buffer.data(), ShaderLanguage::GLSL_1xx, ShaderStage::Fragment, &errorMessage)) {
+		printf("Error compiling GL 3.1 depal shader:\n\n%s\n\nERROR: %s\n\n", LineNumberString(buffer.data()).c_str(), errorMessage.c_str());
+		return false;
+	}
+	return true;
+}
+
 bool TestShaderGenerators() {
 #if PPSSPP_PLATFORM(WINDOWS)
 	LoadD3D11();
@@ -548,6 +629,10 @@ bool TestShaderGenerators() {
 	}
 
 	if (!TestVertexShaders(false)) {
+		return false;
+	}
+
+	if (!TestGL31Shaders()) {
 		return false;
 	}
 

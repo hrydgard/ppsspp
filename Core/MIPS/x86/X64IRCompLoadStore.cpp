@@ -74,7 +74,11 @@ Gen::OpArg X64JitBackend::PrepareSrc1Address(IRInst inst) {
 #ifdef MASKED_PSP_MEMORY
 		LEA(PTRBITS, SCRATCH1, MDisp(regs_.RX(inst.src1), disp));
 		AND(PTRBITS, R(SCRATCH1), Imm32(Memory::MEMVIEW32_MASK));
+#if PPSSPP_ARCH(AMD64)
+		addrArg = MComplex(MEMBASEREG, SCRATCH1, SCALE_1, 0);
+#else
 		addrArg = MDisp(SCRATCH1, (intptr_t)mips_->space->base);
+#endif
 #else
 #if PPSSPP_ARCH(AMD64)
 		addrArg = MComplex(MEMBASEREG, regs_.RX(inst.src1), SCALE_1, disp);

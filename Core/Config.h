@@ -265,7 +265,7 @@ public:
 	bool bDisableHTTPS;
 
 	bool bShrinkIfWindowSmall;
-	bool bSeparateSASThread;
+	bool bSASMixingThread;
 	int iIOTimingMethod;
 	int iLockedCPUSpeed;
 	bool bAutoSaveSymbolMap;
@@ -716,6 +716,7 @@ public:
 	bool bEnableVR;
 	bool bEnable6DoF;
 	bool bEnableStereo;
+	bool bSwapStereoEyes;
 	bool bEnableImmersiveVR;
 	bool bForce72Hz;
 	bool bForceVR;

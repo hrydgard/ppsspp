@@ -64,4 +64,5 @@ bool Save8888RGBAScreenshot(std::vector<uint8_t> &bufferPNG, const u8 *bufferRGB
 
 // Handles generating filename etc.
 // Can be called from any thread, but will run the screenshot code on the main thread.
-void TakeUserScreenshot();
+// gameImage takes just the game's image whatever the screenshot mode is, for when a menu covers the game.
+void TakeUserScreenshot(bool gameImage = false);

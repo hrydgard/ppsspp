@@ -227,9 +227,10 @@ DisableHLEFlags AlwaysDisableHLEFlags() {
 	// All these are found in game discs, and are basically dependency-less libraries that we
 	// can just run as-is, no need for HLE. Games always ship these if they use them.
 	//
-	// sceFont is the odd one out: the module is on the disc like the others, but it reads its fonts
-	// from flash0:/font, so it is only usable with a firmware dump installed - see
-	// HLECheckModuleAvailability, which puts the HLE back when those fonts aren't there.
+	// sceFont is on the disc like the others, but stays HLE by default. The real one allocates different
+	// amounts from the game than our HLE, which moves the game's later allocations and breaks cheats and
+	// RetroAchievements made with the HLE (Gran Turismo, #23320). Games that need the real one are listed
+	// under DisableHLESceFont in compat.ini.
 	//
 	// sceParseUri and sceParseHttp are not here - those two are also in the firmware, and
 	// sceUtility can load them (modules 0x103 and 0x104), so unlike the rest a game may import them
@@ -241,8 +242,7 @@ DisableHLEFlags AlwaysDisableHLEFlags() {
 	return DisableHLEFlags::scePsmf | DisableHLEFlags::scePsmfPlayer | DisableHLEFlags::sceCcc |
 		DisableHLEFlags::sceDeflt | DisableHLEFlags::sceAdler | DisableHLEFlags::sceMd5 |
 		DisableHLEFlags::sceSha256 | DisableHLEFlags::sceMt19937 | DisableHLEFlags::sceSfmt19937 |
-		DisableHLEFlags::sceHeap | DisableHLEFlags::sceFont |
-		DisableHLEFlags::sceMpeg | DisableHLEFlags::sceMp4;
+		DisableHLEFlags::sceHeap | DisableHLEFlags::sceMpeg | DisableHLEFlags::sceMp4;
 }
 
 // Which modules we're HLE-ing is part of the machine's state, not a live setting: it's decided
@@ -335,8 +335,8 @@ bool ShouldHLEModule(std::string_view modname, bool *wasDisabledManually) {
 	bool disabled = meta->disableFlag & GetDisableHLEFlags();
 	if (disabled) {
 		if (wasDisabledManually) {
-			// We don't show notifications if a flag has "graduated".
-			if (!(meta->disableFlag & AlwaysDisableHLEFlags())) {
+			// We don't show notifications if a flag has "graduated", or was set by compat.ini.
+			if (((DisableHLEFlags)g_Config.iDisableHLE & meta->disableFlag) && !(meta->disableFlag & AlwaysDisableHLEFlags())) {
 				*wasDisabledManually = true;
 			}
 		}
@@ -432,16 +432,15 @@ void HLECheckModuleAvailability() {
 	g_unavailableDisableFlags = (DisableHLEFlags)0;
 
 	// libfont.prx/sceFont is shipped on game discs but reads its fonts from flash0:/font and has
-	// nothing to fall back on, so the fonts are required.
+	// nothing to fall back on, so the fonts are required. Checked for every game, since the per-game
+	// config that can ask for the real module isn't loaded yet.
 	if (g_RemasterHLEFonts) {
 		// Overrides the setting and the compat flag too.
 		g_unavailableDisableFlags |= DisableHLEFlags::sceFont;
 		INFO_LOG(Log::HLE, "This HD remaster needs the HLE sceFont and our fonts.");
-	} else if (AlwaysDisableHLEFlags() & DisableHLEFlags::sceFont) {
-		if (!NandFontsComplete()) {
-			g_unavailableDisableFlags |= DisableHLEFlags::sceFont;
-			INFO_LOG(Log::HLE, "flash0:/font doesn't have this firmware's fonts - using the HLE sceFont rather than the disc's.");
-		}
+	} else if (!NandFontsComplete()) {
+		g_unavailableDisableFlags |= DisableHLEFlags::sceFont;
+		INFO_LOG(Log::HLE, "flash0:/font doesn't have this firmware's fonts - the disc's sceFont can't be used.");
 	}
 
 	// Ask AlwaysDisableHLEFlags rather than the setting: these two are on by default now, so the

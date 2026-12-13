@@ -4189,7 +4189,8 @@ SceUID sceKernelRegisterThreadEventHandler(const char *name, SceUID threadID, u3
 	}
 	u32 error;
 	if (kernelObjects.Get<PSPThread>(threadID, error) == NULL && threadID != SCE_TE_THREADID_ALL_USER) {
-		return hleReportError(Log::sceKernel, error, "bad thread id");
+		// This happens a lot in the XMB with threadID == 0.
+		return hleLogError(Log::sceKernel, error, "bad thread id");
 	}
 	if ((mask & ~THREADEVENT_SUPPORTED) != 0) {
 		return hleReportError(Log::sceKernel, SCE_KERNEL_ERROR_ILLEGAL_MASK, "invalid event mask");

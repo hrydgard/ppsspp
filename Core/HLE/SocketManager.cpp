@@ -43,8 +43,9 @@ InetSocket *SocketManager::CreateSocket(int *index, int *returned_errno, SocketS
 	inetSock->type = type;
 	inetSock->protocol = protocol;
 	inetSock->nonblocking = false;
-	// TCP and UDP defaults from pspautotests net/inet/options. Other types get UDP's.
-	const bool stream = type == PSP_NET_INET_SOCK_STREAM;
+	// TCP and UDP defaults from pspautotests net/inet/options. Other types get UDP's, except type 10,
+	// which is TCP underneath (pspautotests net/inet/socktypes).
+	const bool stream = type == PSP_NET_INET_SOCK_STREAM || type == PSP_NET_INET_SOCK_PACKET;
 	inetSock->sndBuf = stream ? 16384 : 9216;
 	inetSock->rcvBuf = stream ? 16384 : 41600;
 	inetSock->sndLowat = 2048;
@@ -91,6 +92,8 @@ InetSocket *SocketManager::AdoptSocket(int *index, SOCKET hostSocket, const Inet
 	inetSock->boundPort = 0;
 	inetSock->tcpClosed = false;
 	inetSock->listening = false;
+	inetSock->recordLeft = 0;
+	inetSock->recordSendPending.clear();
 	return inetSock;
 }
 

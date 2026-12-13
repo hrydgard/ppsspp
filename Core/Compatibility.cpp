@@ -123,6 +123,7 @@ void Compatibility::CheckSettings(IniFile &iniFile, const std::string &gameID) {
 	CheckSetting(iniFile, gameID, "DisableFirstFrameReadback", &flags_.DisableFirstFrameReadback);
 	CheckSetting(iniFile, gameID, "MpegAvcWarmUp", &flags_.MpegAvcWarmUp);
 	CheckSetting(iniFile, gameID, "BlueToAlpha", &flags_.BlueToAlpha);
+	CheckSetting(iniFile, gameID, "NoBlueToAlphaWithFetch", &flags_.NoBlueToAlphaWithFetch);
 	CheckSetting(iniFile, gameID, "CenteredLines", &flags_.CenteredLines);
 	CheckSetting(iniFile, gameID, "ZZT3SelectHack", &flags_.ZZT3SelectHack);
 	CheckSetting(iniFile, gameID, "AllowLargeFBTextureOffsets", &flags_.AllowLargeFBTextureOffsets);
@@ -170,7 +171,9 @@ void Compatibility::CheckSettings(IniFile &iniFile, const std::string &gameID) {
 	CheckSetting(iniFile, gameID, "DisableRangeCulling", &flags_.DisableRangeCulling);
 	CheckSetting(iniFile, gameID, "BlockTransferReadbackSmall", &flags_.BlockTransferReadbackSmall);
 	CheckSetting(iniFile, gameID, "SelfTextureCopyTracksDraws", &flags_.SelfTextureCopyTracksDraws);
-	CheckSetting(iniFile, gameID, "TolerantDepthEqual", &flags_.TolerantDepthEqual);
+	CheckSetting(iniFile, gameID, "SelfTextureShareCopy", &flags_.SelfTextureShareCopy);
+	// It can't tell where the copy is still good without this.
+	flags_.SelfTextureCopyTracksDraws |= flags_.SelfTextureShareCopy;
 	CheckSetting(iniFile, gameID, "SnapVertexXY", &flags_.SnapVertexXY);
 	CheckSetting(iniFile, gameID, "TruncateBilinear", &flags_.TruncateBilinear);
 	CheckSetting(iniFile, gameID, "DepthCLUTIntoHalves", &flags_.DepthCLUTIntoHalves);

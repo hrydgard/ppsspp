@@ -1128,10 +1128,12 @@ const HLEFunction LoadExecForKernel[] = {
 	// support, only knows them by name/NID (or not even that) and stubs them all out.
 	{0X11412288, nullptr,                                            "sceKernelLoadExec_11412288",                '?', ""        },
 	{0XA5ECA6E3, nullptr,                                            "sceKernelLoadExec_11412288",                '?', ""        },
-	{0X00745486, nullptr,                                            "sceKernelLoadExecVSHMs4",                   '?', ""        },
+	// PS1 games on the memory stick, before firmware 6.00 (seen on 4.05 to 5.50).
+	{0X00745486, &WrapI_CU<sceKernelLoadExec>,                       "sceKernelLoadExecVSHMs4",                   'i', "sx"      },
 	{0X4FB44D27, nullptr,                                            "sceKernelLoadExecVSHMs1",                   '?', ""        },
 	{0XCC6A47D2, nullptr,                                            "sceKernelLoadExecVSHMs3",                   '?', ""        },
-	{0X7CABED9B, nullptr,                                            "sceKernelLoadExecVSHMs5",                   '?', ""        },
+	// PS1 games on the memory stick, from firmware 6.00.
+	{0X7CABED9B, &WrapI_CU<sceKernelLoadExec>,                       "sceKernelLoadExecVSHMs5",                   'i', "sx"      },
 	{0X1B305B09, nullptr,                                            "sceKernelLoadExecVSHDiscDebug",             '?', ""        },
 	{0XD4B49C4B, nullptr,                                            "sceKernelLoadExecVSHDiscUpdater",           '?', ""        },
 	{0X2B8813AF, nullptr,                                            "sceKernelLoadExecBufferVSHUsbWlanDebug",    '?', ""        },

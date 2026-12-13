@@ -202,6 +202,8 @@ void GLRenderManager::BindFramebufferAsRenderTarget(GLRFramebuffer *fb, GLRRende
 	step->render.color = color;
 	step->render.depth = depth;
 	step->render.stencil = stencil;
+	step->render.numDraws = 0;
+	step->render.waitForPrevious = false;
 	step->tag = tag;
 	steps_.push_back(step);
 
@@ -227,6 +229,7 @@ void GLRenderManager::BindFramebufferAsRenderTarget(GLRFramebuffer *fb, GLRRende
 		data.clear.clearMask = clearMask;
 		data.clear.colorMask = 0xF;
 		step->commands.push_back(data);
+		step->render.numDraws++;
 	}
 	curRenderStep_ = step;
 

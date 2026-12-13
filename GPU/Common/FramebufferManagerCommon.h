@@ -136,6 +136,9 @@ struct VirtualFramebuffer {
 	// it holds until the next render to the buffer.
 	bool readbackShadowValid;
 
+	// Recreated soon after being decimated, so it's kept for FBO_PERIODIC_AGE frames rather than FBO_OLD_AGE.
+	bool periodic;
+
 	// TODO: Fold into usageFlags?
 	bool dirtyAfterDisplay;
 	bool reallyDirtyAfterDisplay;  // takes frame skipping into account
@@ -153,6 +156,10 @@ struct VirtualFramebuffer {
 	// can even be within a frame.
 	int colorBindSeq;
 	int depthBindSeq;
+
+	// Set when a texture read made this from another framebuffer in a different format: that one's colorBindSeq
+	// then. While nothing has written to this one since, there's nothing in it to copy back.
+	int convertedFromSeq = -1;
 
 	// These are mainly used for garbage collection purposes and similar.
 	// Cannot be used to determine new-ness against a similar other buffer, since they are
@@ -562,16 +569,11 @@ public:
 	void DiscardDepthCopy() {
 		depthCopy_ = nullptr;
 	}
-	// The target hasn't changed, but texturing from it should see the latest drawing.
-	void DiscardSelfTextureCopy() {
-		currentFramebufferCopy_ = nullptr;
-	}
+	// The target hasn't changed, but texturing from it should see the latest drawing. With SelfTextureShareCopy,
+	// we know where that is, so the copy can still be used for the rest.
+	void NotifyTexFlush();
 	bool HasSelfTextureCopy() const {
 		return currentFramebufferCopy_ != nullptr;
-	}
-	// A draw into the current render target after the self-texturing copy was taken.
-	void NoteDrawAfterSelfTextureCopy(const DrawnBounds &bounds) {
-		drawnSinceSelfTextureCopy_.Add(bounds);
 	}
 	// Call before a draw to the current render target.
 	void CheckMaskCopy(const VirtualFramebuffer *vfb) {
@@ -705,9 +707,19 @@ protected:
 
 	VirtualFramebuffer *currentRenderVfb_ = nullptr;
 
+	// Framebuffers decimated in the last FBO_PERIODIC_AGE frames. One created again in their place is drawn
+	// periodically, and kept for longer (Silent Hill: Shattered Memories draws a 1024x64 one every eight frames).
+	struct DecimatedFramebuffer {
+		u32 fb_address;
+		u16 fb_stride;
+		GEBufferFormat fb_format;
+		int frame;
+	};
+	std::vector<DecimatedFramebuffer> recentlyDecimated_;
+
 	Draw::Framebuffer *currentFramebufferCopy_ = nullptr;
-	// What's been drawn over the render target since currentFramebufferCopy_ was taken, in its pixels.
-	DrawnBounds drawnSinceSelfTextureCopy_{};
+	// There's been a TEXFLUSH since currentFramebufferCopy_ was taken. See NotifyTexFlush.
+	bool selfTextureCopyFlushed_ = false;
 	// A draw with a write mask only reads the bits the mask keeps, and doesn't change them. So while the same
 	// mask draws on, without blending or a logic op, one copy serves every draw: DBZ Tenkaichi Tag Team draws
 	// its shadows one bit at a time, which took a copy per flush.
@@ -760,6 +772,7 @@ protected:
 	// Aggressively delete unused FBOs to save gpu memory.
 	enum {
 		FBO_OLD_AGE = 5,
+		FBO_PERIODIC_AGE = 60,
 		FBO_OLD_USAGE_FLAG = 15,
 	};
 

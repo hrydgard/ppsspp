@@ -41,6 +41,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "Common/GPU/Shader.h"
@@ -120,7 +121,8 @@ struct MetalRenderTargetFormat {
 	int sampleCount = 1;
 
 	uint32_t Key() const {
-		return (uint32_t)color | ((uint32_t)depth << 10) | ((uint32_t)stencil << 20) | ((uint32_t)(sampleCount - 1) << 30);
+		// The sample count is 1, 2, 4 or 8, stored as its log2 in the top two bits.
+		return (uint32_t)color | ((uint32_t)depth << 10) | ((uint32_t)stencil << 20) | ((uint32_t)__builtin_ctz(sampleCount) << 30);
 	}
 };
 
@@ -359,6 +361,10 @@ public:
 	id<MTLCommandQueue> Queue() const { return queue_; }
 	bool HasUnifiedMemory() const { return unifiedMemory_; }
 	bool IsAppleGPU() const { return appleGPU_; }
+	// True for non-Apple GPUs (Macs, MTLGPUFamilyMac2 has everything the Apple families add here), and for
+	// Apple GPUs of this family or newer. The A8 and A8X (Apple2) still run iOS 15 and tvOS.
+	bool SupportsAppleFamily(MTLGPUFamily family) const { return !appleGPU_ || [device_ supportsFamily:family]; }
+	bool SupportsDepthClipMode() const { return depthClipModeSupported_; }
 
 	void SetInflightFrames(int count);
 
@@ -456,7 +462,7 @@ public:
 
 	const MetalStats &Stats() const { return lastStats_; }
 
-	// A 2D array view of the texture, cached on the texture. For shaders that declare array samplers.
+	// A 2D array view of the texture, for shaders that declare array samplers. Cached for the frame.
 	id<MTLTexture> ArrayView(id<MTLTexture> texture);
 
 private:
@@ -489,6 +495,7 @@ private:
 	id<MTLCommandQueue> queue_;
 	bool unifiedMemory_ = false;
 	bool appleGPU_ = false;
+	bool depthClipModeSupported_ = false;
 
 	struct FrameData {
 		MetalPushBuffer push;
@@ -498,12 +505,17 @@ private:
 	dispatch_semaphore_t frameSemaphore_;
 	dispatch_semaphore_t flushSemaphore_;
 	int inflightFrames_ = METAL_MAX_INFLIGHT_FRAMES;
+	// Frame slots taken out of frameSemaphore_ to allow fewer frames in flight than METAL_MAX_INFLIGHT_FRAMES.
+	int heldFrameSlots_ = 0;
 	int curFrame_ = 0;
 	uint64_t frameNumber_ = 0;
 	bool inFrame_ = false;
 
 	// Recording state (emu thread).
 	MetalCommandChunk *chunk_ = nullptr;
+	// A view retains its texture, so they can't be cached on the texture itself (that's a retain cycle).
+	// They go to the frame's delete list at the end of each frame.
+	std::unordered_map<void *, id<MTLTexture>> arrayViews_;
 	std::vector<MetalSwapchain *> swapchains_;
 	MetalSwapchain *backbuffer_ = nullptr;
 

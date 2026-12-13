@@ -46,6 +46,19 @@
 #define GL_DEPTH_CLAMP 0x864F
 #endif
 
+// From GL_EXT_texture_compression_s3tc. Not in every platform header.
+#ifndef GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+#define GL_COMPRESSED_RGBA_S3TC_DXT1_EXT 0x83F1
+#endif
+
+#ifndef GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
+#define GL_COMPRESSED_RGBA_S3TC_DXT3_EXT 0x83F2
+#endif
+
+#ifndef GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+#define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT 0x83F3
+#endif
+
 #if defined(__ANDROID__)
 #include <EGL/egl.h>
 // Additional extensions not included in GLES2/gl2ext.h from the NDK

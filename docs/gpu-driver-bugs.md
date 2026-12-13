@@ -24,6 +24,7 @@ they can't be dropped this way.)
 | `RASTER_DEPTH_COPY_INEXACT` | GL | all ARM | Mali-G57, still on G78 (r38p0) | Silent Hill: Origins flashlight shadows |
 | `ANY_MAP_BUFFER_RANGE_SLOW` | GL | all but NVIDIA | ? | Performance; "TODO: make this more lenient" |
 | `PVR_GENMIPMAP_HEIGHT_GREATER` | GL | all IMGTEC | ? | Old commit 8974cd675e, has a TODO about newer devices |
+| `PVR_MISSING_PASS_DEPENDENCY` | GL | all IMGTEC | BXM-8-256 (build 1.15) | Dragon Ball Z: Tenkaichi Tag Team's blur covered the characters (dumps 13517, 15005 and 18561) when its palette lookup became a pass of its own. A `glFlush` doesn't help; a `glWaitSync` before or after that pass does, for about 0.1 ms a frame. Vulkan on the same phone is fine |
 | `BROKEN_NAN_IN_CONDITIONAL` | GL | all Vivante, Broadcom | ? | Also NVIDIA below GL 3.0 (bounded) |
 | `RASPBERRY_SHADER_COMP_HANG` | GL | Broadcom on ARMv7 | Raspberry Pi | Probably fine to leave |
 | `BROKEN_FLAT_IN_SHADER` | GL | Apple (iOS) | ? | Comment says M1 doesn't have it |
@@ -33,7 +34,7 @@ they can't be dropped this way.)
 | `PVR_BAD_16BIT_TEXFORMATS` | Vulkan | all IMGTEC | ? | |
 | `PVR_UNUSED_DYNAMIC_UBO_OVERRUN` | Vulkan | all IMGTEC | BXM-8-256 | F1 2009 page faults |
 | `maxCullDistances = 0` | Vulkan | all IMGTEC | BXM-8-256 | Not a bug flag, but the same kind of workaround |
-| `ADRENO_SAMPLE_SHADING_BROKEN` | Vulkan | Adreno 7xx, 8xx and X (not Turnip) | 840 (driver 512.842.19) | With MSAA, per-sample shading (on for draws that can discard) corrupts the image in small blocks: OutRun 2006's car, scenery and HUD. Sync validation is clean and a full barrier before each pass doesn't help. The 630 (driver 415) is fine; the 7xx and X1-85 are unchecked. Without it, alpha-tested edges get no antialiasing within the texture |
+| `ADRENO_SAMPLE_SHADING_BROKEN` | Vulkan | Adreno 6xx, 7xx, 8xx and X (not Turnip) | 840 (driver 512.842.19), 650 (Quest 2, driver 819) | With MSAA, per-sample shading (on for draws that can discard) corrupts the image in small blocks: OutRun 2006's car, scenery and HUD, white speckles in Colin McRae Rally 2005's trees. Sync validation is clean and a full barrier before each pass doesn't help. The 630 (driver 415) was fine, so this may be the driver rather than the chip; the 7xx and X1-85 are unchecked. Without it, alpha-tested edges get no antialiasing within the texture |
 
 ## Already bounded
 

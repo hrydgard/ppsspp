@@ -355,7 +355,9 @@ void FramebufferManagerCommon::RebuildPendingStencil(VirtualFramebuffer *vfb) {
 	}
 	// A draw that writes the stencil without reading it, where it also writes the alpha, keeps the two in step,
 	// so the rebuild can wait for a draw that reads it (God of War zeroes it every frame). It can't wait past
-	// a stencil write where the color isn't written: a failed stencil or depth test.
+	// a stencil write where the color isn't written: a failed stencil or depth test. Nor past one under a partial
+	// write mask, which the alpha can't follow outside 5551 (Silent Hill: Shattered Memories writes bit 0x40 of
+	// the stencil that way, then tests it).
 	const GEComparison func = gstate.getStencilTestFunction();
 	const GEStencilOp sFail = gstate.getStencilOpSFail();
 	const GEStencilOp zFail = gstate.getStencilOpZFail();
@@ -364,7 +366,10 @@ void FramebufferManagerCommon::RebuildPendingStencil(VirtualFramebuffer *vfb) {
 		sFail >= GE_STENCILOP_INVERT || zFail >= GE_STENCILOP_INVERT || zPass >= GE_STENCILOP_INVERT;
 	const bool writesWithoutColor = (func == GE_COMP_NEVER && sFail != GE_STENCILOP_KEEP) ||
 		(func != GE_COMP_NEVER && gstate.isDepthTestEnabled() && zFail != GE_STENCILOP_KEEP);
-	if (!readsStencil && !writesWithoutColor) {
+	const u8 writeMask = gstate.getStencilWriteMask();
+	const bool writesStencil = sFail != GE_STENCILOP_KEEP || zFail != GE_STENCILOP_KEEP || zPass != GE_STENCILOP_KEEP;
+	const bool writesPartially = writesStencil && writeMask != 0 && writeMask != 0xFF && vfb->fb_format != GE_FORMAT_5551;
+	if (!readsStencil && !writesWithoutColor && !writesPartially) {
 		return;
 	}
 	vfb->stencilFromAlphaPending = false;
@@ -398,6 +403,11 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 	u8 usedBits = 0;
 	bool useExportShader = draw_->GetDeviceCaps().fragmentShaderStencilWriteSupported;
 
+	// Both the stencil bit scan and the texture upload read the whole buffer.
+	const u32 bufferBytes = dstBuffer->fb_stride * dstBuffer->bufferHeight * BufferFormatBytesPerPixel(dstBuffer->fb_format);
+	if (!Memory::IsValidRange(addr, bufferBytes)) {
+		return false;
+	}
 	const u8 *src = Memory::GetPointerOrException(addr);
 	if (!src)
 		return false;
@@ -407,6 +417,8 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 		return false;
 
 	dstBuffer->stencilFromAlphaPending = false;
+	dstBuffer->convertedFromSeq = -1;
+	textureCache_->InvalidateDepalPasses(dstBuffer);
 	DiscardFramebufferCopy();
 
 	if (usedBits == 0) {

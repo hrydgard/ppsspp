@@ -400,7 +400,7 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 	// plays it itself), not the XMB itself, and not on a reset.
 	if (g_Config.bGameBootAnimation && !bootIsReset_ && !launchedFromVSH_ && vshmainArgs_.empty() &&
 		!equalsNoCase(gamePath_.GetFilename(), "vshmain.prx") && gamePath_.GetFileExtension() != ".ppdmp" &&
-		GameBootAnimation::Available()) {
+		gamePath_.GetFileExtension() != ".ppst" && GameBootAnimation::Available()) {
 		if (!gameBoot_) {
 			gameBoot_ = std::make_unique<GameBootAnimation>();
 		}
@@ -446,6 +446,14 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 	coreParam.updateRecent = !g_emuScreenAutomation.noRecent && !transientVSH;
 	coreParam.loadGameConfigs = !transientVSH;
 	coreParam.headLess = false;
+#ifdef _DEBUG
+	if (filename.GetFileExtension() == ".ppst") {
+		// Runs without the game, for debugging graphics in games we don't have. See docs/debugging.md.
+		coreParam.bootFromState = true;
+		// Release builds can't boot it, and share the list.
+		coreParam.updateRecent = false;
+	}
+#endif
 
 	if (g_Config.iInternalResolution == 0) {
 		coreParam.renderWidth = g_display.pixel_xres;
@@ -516,7 +524,13 @@ void EmuScreen::bootComplete() {
 	const bool transientVSH = coldBootSession_ && equalsNoCase(gamePath_.GetFilename(), "vshmain.prx");
 	if (!transientVSH) {
 		bool stateLoadStarted = false;
-		if (!Achievements::HardcoreModeActive() && !bootIsReset_) {
+		if (PSP_CoreParameter().bootFromState) {
+			// On a reset too, there's nothing else to run.
+			stateLoadStarted = SaveState::Load(PSP_CoreParameter().fileToStart, -1, [this](SaveState::Status status, std::string_view message, std::string_view metadata) {
+				SetAutomationReady();
+				ShowMessageAfterSaveStateAction(status, message, metadata);
+			});
+		} else if (!Achievements::HardcoreModeActive() && !bootIsReset_) {
 			// Don't auto-load savestates in hardcore mode.
 			stateLoadStarted = AutoLoadSaveState();
 		}
@@ -561,6 +575,14 @@ void EmuScreen::bootComplete() {
 		// Stereo rendering is experimental, so let's notify the user it's being used.
 		// Carefully reuse translations for this rare warning.
 		g_OSD.Show(OSDType::MESSAGE_WARNING, std::string(gr->T("Stereo rendering")) + ": " + std::string(di->T("Enabled")));
+	}
+
+	if (g_Config.bForceVR && System_GetPropertyInt(SYSPROP_DEVICE_TYPE) != DEVICE_TYPE_VR) {
+		// The VR camera without a headset is experimental (developer tools), and changes how games look.
+		// Reuses existing translations.
+		auto vr = GetI18NCategory(I18NCat::VR);
+		auto di = GetI18NCategory(I18NCat::DIALOG);
+		g_OSD.Show(OSDType::MESSAGE_WARNING, std::string(vr->T("VR camera")) + ": " + std::string(di->T("Enabled")));
 	}
 
 	saveStateSlot_ = SaveState::GetCurrentSlot();
@@ -742,7 +764,8 @@ void EmuScreen::sendMessage(UIMessage message, const char *value) {
 		// TODO: Create a path first and
 		Path newGamePath(value);
 
-		if (newGamePath.GetFileExtension() == ".ppst") {
+		// When running from a state without its game, another state is likely from another game, so boot that one.
+		if (newGamePath.GetFileExtension() == ".ppst" && !PSP_CoreParameter().bootFromState) {
 			// TODO: Should verify that it's for the correct game....
 			INFO_LOG(Log::Loader, "New game is a save state - just load it.");
 			SaveState::Load(newGamePath, -1, [](SaveState::Status status, std::string_view message, std::string_view metadata) {

@@ -88,7 +88,11 @@ Two separate things:
 
 - **Game**: the memory stick list shows PSP games, PS1 EBOOTs and homebrew with icons and info.
   Homebrew and PS1 games launch from it; PSN titles stop at "The copyright protection information
-  is invalid (8010850E)", since there's no licence (`PSP/LICENSE/*.RIF`). A game that exits goes
+  is invalid (8010850E)", since there's no licence (`PSP/LICENSE/*.RIF`). Converted PS1 EBOOTs
+  (popstation and similar) have no content ID at `DATA.PSP` + 0x560 or DRM type at +0x590, where the
+  XMB looks, only code. `ApplyVshConvertedPS1Patch()` makes game_plugin treat an EBOOT without an ID
+  as free, from 4.00 on; earlier versions still refuse them. PS1 games launch through `sceKernelLoadExecVSHMs5` (API type 0x144) from 6.00, and
+  `sceKernelLoadExecVSHMs4` (0x143) before that. A game that exits goes
   back to the XMB, as on a PSP. The Saved Data Utility lists saves: it needed the raw stick device
   `msstor0p1:/` (pspautotests `io/msstor/msstor`) and `sceSdGetLastIndex` without a key.
 - **Photo**: folders under `PICTURE/` list with thumbnails, and JPEG and PNG open full screen (R
@@ -139,7 +143,8 @@ changing repeats byte-identically, and a live menu does not.
 **All 40 of them.** Every version that ships on a UMD - 1.50, 1.52, 2.00, 2.50, 2.60, 2.71, 2.80,
 2.81, 2.82, 3.03, 3.11, 3.30, 3.40, 3.50, 3.51, 3.52, 3.71, 3.72, 3.73, 3.80, 3.90, 3.95, 3.96,
 4.01, 4.05, 5.01, 5.02, 5.03, 5.50, 5.55, 6.00, 6.10, 6.20, 6.30, 6.31, 6.35, 6.37, 6.39, 6.60 -
-plus the download-only 6.61, reaches an interactive XMB with no error on screen.
+plus the download-only 6.61, reaches an interactive XMB with no error on screen. 1.00 boots to
+the XMB menu as well (checked with a screenshot only, not by navigating it).
 
 An earlier pass through this also concluded "all of them", but what it measured was that the shell
 *renders*, and several versions did that while showing nothing but the wallpaper or a full-screen

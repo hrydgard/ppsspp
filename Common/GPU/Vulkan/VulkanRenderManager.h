@@ -550,6 +550,10 @@ public:
 		return frameData_[vulkan_->GetCurFrame()].profile.profileSummary;
 	}
 
+	int GetCurrentPassDrawCount() const {
+		return curRenderStep_ && curRenderStep_->stepType == VKRStepType::RENDER ? curRenderStep_->render.numDraws : -1;
+	}
+
 	bool NeedsSwapchainRecreate() const {
 		// Accepting a few of these makes shutdown simpler.
 		return outOfDateFrames_ > VulkanContext::MAX_INFLIGHT_FRAMES;

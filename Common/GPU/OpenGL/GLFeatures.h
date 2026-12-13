@@ -100,6 +100,7 @@ struct GLExtensions {
 	bool EXT_unpack_subimage;  // always supported on desktop and ES3
 	bool EXT_shader_framebuffer_fetch;
 	bool EXT_gpu_shader4;
+	bool ARB_shader_bit_encoding;
 	bool EXT_blend_minmax;
 	bool EXT_framebuffer_object;
 	bool EXT_copy_image;

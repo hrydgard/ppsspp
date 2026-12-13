@@ -159,12 +159,12 @@ static const MTLPrimitiveType primToMetal[] = {
 	MTLPrimitiveTypeTriangle,  // Fans aren't supported.
 };
 
-static MTLSamplerAddressMode AddressModeToMetal(TextureAddressMode mode) {
+static MTLSamplerAddressMode AddressModeToMetal(TextureAddressMode mode, bool borderColorSupported) {
 	switch (mode) {
 	case TextureAddressMode::REPEAT: return MTLSamplerAddressModeRepeat;
 	case TextureAddressMode::REPEAT_MIRROR: return MTLSamplerAddressModeMirrorRepeat;
 	case TextureAddressMode::CLAMP_TO_EDGE: return MTLSamplerAddressModeClampToEdge;
-	case TextureAddressMode::CLAMP_TO_BORDER: return MTLSamplerAddressModeClampToBorderColor;
+	case TextureAddressMode::CLAMP_TO_BORDER: return borderColorSupported ? MTLSamplerAddressModeClampToBorderColor : MTLSamplerAddressModeClampToEdge;
 	}
 	return MTLSamplerAddressModeClampToEdge;
 }
@@ -610,7 +610,8 @@ MetalDrawContext::MetalDrawContext(MetalRenderManager *renderManager) : rm_(rend
 	}
 	caps_.deviceName = [name UTF8String];
 
-	caps_.maxTextureSize = 16384;
+	// 8192 on Apple1 and Apple2 (A7, A8).
+	caps_.maxTextureSize = rm_->SupportsAppleFamily(MTLGPUFamilyApple3) ? 16384 : 8192;
 	caps_.maxClipDistances = 8;
 	caps_.maxCullDistances = 0;
 	caps_.preferredDepthBufferFormat = DataFormat::D32F_S8;
@@ -620,7 +621,7 @@ MetalDrawContext::MetalDrawContext(MetalRenderManager *renderManager) : rm_(rend
 	caps_.depthRangeMinusOneToOne = false;
 	caps_.dualSourceBlend = true;
 	caps_.logicOpSupported = false;
-	caps_.depthClampSupported = true;
+	caps_.depthClampSupported = rm_->SupportsDepthClipMode();
 	caps_.framebufferCopySupported = true;
 	caps_.framebufferBlitSupported = false;
 	caps_.framebufferDepthCopySupported = true;
@@ -634,14 +635,17 @@ MetalDrawContext::MetalDrawContext(MetalRenderManager *renderManager) : rm_(rend
 	caps_.fragmentShaderFullPrecisionFloat = true;
 	caps_.fragmentShaderInt32Supported = true;
 	caps_.fragmentShaderDepthWriteSupported = true;
-	caps_.fragmentShaderStencilWriteSupported = true;
+	// Stencil export ([[stencil]]) needs Apple5 (A12).
+	caps_.fragmentShaderStencilWriteSupported = rm_->SupportsAppleFamily(MTLGPUFamilyApple5);
 	caps_.textureDepthSupported = true;
 	caps_.blendMinMaxSupported = true;
 	caps_.multiViewSupported = false;
 	caps_.isTilingGPU = rm_->IsAppleGPU();
 	caps_.sampleRateShadingSupported = false;
 	caps_.setMaxFrameLatencySupported = true;
-	caps_.textureSwizzleSupported = true;
+	// The A8X (Apple2) fails Metal's feature check (MTLValidateFeatureSupport) on a texture descriptor with a
+	// swizzle, even without the validation layer, so the first text texture aborted the app.
+	caps_.textureSwizzleSupported = rm_->SupportsAppleFamily(MTLGPUFamilyApple3);
 	caps_.requiresHalfPixelOffset = false;
 	caps_.provokingVertexLast = false;
 	caps_.verySlowShaderCompiler = false;
@@ -659,7 +663,9 @@ MetalDrawContext::MetalDrawContext(MetalRenderManager *renderManager) : rm_(rend
 #endif
 	caps_.multipleSwapchains = true;
 	caps_.multiSampleLevelsMask = 1;
-	for (int level = 1; level <= 3; level++) {
+	// MSAA framebuffers resolve depth and stencil too. Stencil resolve needs Apple5, depth resolve Apple3.
+	const bool depthStencilResolve = rm_->SupportsAppleFamily(MTLGPUFamilyApple5);
+	for (int level = 1; level <= 3 && depthStencilResolve; level++) {
 		if ([device_ supportsTextureSampleCount:1 << level]) {
 			caps_.multiSampleLevelsMask |= 1 << level;
 		}
@@ -738,7 +744,8 @@ uint32_t MetalDrawContext::GetDataFormatSupport(DataFormat fmt) const {
 	case DataFormat::A1R5G5B5_UNORM_PACK16:
 	case DataFormat::A4R4G4B4_UNORM_PACK16:
 		// Only Apple GPUs have the packed 16-bit formats. Metal documents them from Apple1 up, but the iOS
-		// simulator reports Apple2 and doesn't have them, so require Apple3 (A9, which iOS 15 needs anyway).
+		// simulator reports Apple2 and doesn't have them, so require Apple3 (A9). The A8 and A8X (Apple2)
+		// lose them, and still run iOS 15.
 		return [device_ supportsFamily:MTLGPUFamilyApple3] ? (support | FMT_TEXTURE) : support;
 	default:
 		break;
@@ -789,11 +796,13 @@ SamplerState *MetalDrawContext::CreateSamplerState(const SamplerStateDesc &desc)
 	sd.magFilter = desc.magFilter == TextureFilter::LINEAR ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
 	sd.minFilter = desc.minFilter == TextureFilter::LINEAR ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
 	sd.mipFilter = desc.mipFilter == TextureFilter::LINEAR ? MTLSamplerMipFilterLinear : MTLSamplerMipFilterNearest;
-	sd.sAddressMode = AddressModeToMetal(desc.wrapU);
-	sd.tAddressMode = AddressModeToMetal(desc.wrapV);
-	sd.rAddressMode = AddressModeToMetal(desc.wrapW);
+	// Border colors need Apple7 on iOS, sampler compare functions Apple3.
+	const bool borderColorSupported = rm_->SupportsAppleFamily(MTLGPUFamilyApple7);
+	sd.sAddressMode = AddressModeToMetal(desc.wrapU, borderColorSupported);
+	sd.tAddressMode = AddressModeToMetal(desc.wrapV, borderColorSupported);
+	sd.rAddressMode = AddressModeToMetal(desc.wrapW, borderColorSupported);
 	sd.maxAnisotropy = std::clamp((int)desc.maxAniso, 1, 16);
-	if (desc.shadowCompareEnabled) {
+	if (desc.shadowCompareEnabled && rm_->SupportsAppleFamily(MTLGPUFamilyApple3)) {
 		sd.compareFunction = compareToMetal[(int)desc.shadowCompareFunc];
 	}
 	switch (desc.borderColor) {
@@ -951,7 +960,8 @@ Texture *MetalDrawContext::CreateTexture(const TextureDesc &desc) {
 	td.mipmapLevelCount = mipLevels;
 	td.usage = MTLTextureUsageShaderRead;
 	td.storageMode = MTLStorageModePrivate;
-	switch (desc.swizzle) {
+	_dbg_assert_(desc.swizzle == TextureSwizzle::DEFAULT || caps_.textureSwizzleSupported);
+	switch (caps_.textureSwizzleSupported ? desc.swizzle : TextureSwizzle::DEFAULT) {
 	case TextureSwizzle::R8_AS_ALPHA:
 		td.swizzle = MTLTextureSwizzleChannelsMake(MTLTextureSwizzleOne, MTLTextureSwizzleOne, MTLTextureSwizzleOne, MTLTextureSwizzleRed);
 		break;
@@ -1140,6 +1150,11 @@ bool MetalDrawContext::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspect
 	if (swapchain) {
 		if (aspect != Aspect::COLOR_BIT || !swapchain->drawn) {
 			// Like headless Vulkan, which has no backbuffer. The GE debugger shows the PSP's framebuffer instead.
+			return false;
+		}
+		if (!rm_->InFrame()) {
+			// Between frames there's no drawable with this frame's contents, only a fresh one.
+			_dbg_assert_msg_(false, "Backbuffer readback outside a frame (%s)", tag);
 			return false;
 		}
 		texW = swapchain->width;

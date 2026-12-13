@@ -226,7 +226,7 @@ void __NetInetDoState(PointerWrap &p, bool hasState, bool hasErrno) {
 }
 
 static const char *InetSocketUPnPProtocol(const InetSocket *inetSock) {
-	return inetSock->type == PSP_NET_INET_SOCK_STREAM ? IP_PROTOCOL_TCP : IP_PROTOCOL_UDP;
+	return inetSock->type == PSP_NET_INET_SOCK_STREAM || inetSock->type == PSP_NET_INET_SOCK_PACKET ? IP_PROTOCOL_TCP : IP_PROTOCOL_UDP;
 }
 
 // Closes a socket, and removes the port forward its bind() set up, unless another socket still
@@ -555,6 +555,17 @@ static InetTry TrySendTo(SceUID threadID, const u32 *args);
 static InetTry TryAccept(SceUID threadID, const u32 *args);
 static InetTry TryConnectDone(SceUID threadID, const u32 *args);
 static InetTry TryRecvMsg(SceUID threadID, const u32 *args);
+static bool FlushRecordSend(InetSocket *inetSock, int *hostErrno);
+
+// Sends the rest of a type 10 socket's last record, if the host didn't take all of it, so that waiting
+// for an answer doesn't wait forever.
+static void FlushRecordSendOf(int socket) {
+	InetSocket *inetSock;
+	if (g_socketManager.GetInetSocket(socket, &inetSock) && !inetSock->recordSendPending.empty()) {
+		int hostErrno = 0;
+		FlushRecordSend(inetSock, &hostErrno);
+	}
+}
 
 // The host socket behind a guest one, or false if there's none. Unlike GetHostSocketFromInetSocket,
 // doesn't assert, since a socket can be closed while a call waits for it, and works on Windows,
@@ -568,8 +579,9 @@ static bool GetHostSocket(int socket, SOCKET *hostSocket) {
 	return true;
 }
 
+// Type 10 is TCP with record boundaries (pspautotests net/inet/socktypes).
 static bool IsTcpSocket(const InetSocket *inetSock) {
-	return inetSock->type == PSP_NET_INET_SOCK_STREAM;
+	return inetSock->type == PSP_NET_INET_SOCK_STREAM || inetSock->type == PSP_NET_INET_SOCK_PACKET;
 }
 
 static bool IsHostSocketConnected(const InetSocket *inetSock) {
@@ -619,7 +631,7 @@ static bool IsInetPortInUse(const InetSocket *inetSock, u32 addr, u16 port) {
 // Sets errno for a failed send. An unconnected UDP socket sending without an address is EDESTADDRREQ,
 // which Winsock calls ENOTCONN (pspautotests net/inet/errors and msg).
 static void SetSendErrno(SceUID threadID, const InetSocket *inetSock, int hostErrno, const char *func) {
-	if (inetSock->type != PSP_NET_INET_SOCK_STREAM && hostErrno == ENOTCONN) {
+	if (!IsTcpSocket(inetSock) && hostErrno == ENOTCONN) {
 		SetInetErrno(ERROR_INET_EDESTADDRREQ, func, threadID);
 	} else {
 		UpdateErrnoFromHost(threadID, hostErrno, func);
@@ -741,6 +753,7 @@ static InetTry TrySelect(SceUID threadID, const u32 *args, bool firstTry) {
 		if (!want[0] && !want[1] && !want[2]) {
 			continue;
 		}
+		FlushRecordSendOf(i);
 		SOCKET sock;
 		if (!GetHostSocket(i, &sock)) {
 			// Fails, leaving the sets alone (pspautotests net/inet/polledge).
@@ -794,6 +807,7 @@ static InetTry TryPoll(SceUID threadID, const u32 *args) {
 	for (int i = 0; i < nfds; i++) {
 		SOCKET hostSocket;
 		fdarray[i].revents = 0;
+		FlushRecordSendOf(fdarray[i].fd);
 		open[i] = GetHostSocket(fdarray[i].fd, &hostSocket);
 		if (open[i]) {
 			const int events = fdarray[i].events;
@@ -838,6 +852,82 @@ static InetTry TryPoll(SceUID threadID, const u32 *args) {
 	return { retval, false, 0 };
 }
 
+// A type 10 socket keeps each send apart: a recv returns at most the rest of one send's data, and a
+// send bigger than the recv buffer is read in pieces (pspautotests net/inet/socktypes). It's TCP
+// underneath and only connects to another type 10 socket, so over the host's TCP each send goes as a
+// record: its length (32 bits, little endian), then the data.
+static const int INET_RECORD_HEADER = 4;
+
+// Sends what's left of the last record. Returns false with *hostErrno set if the host won't take it all.
+static bool FlushRecordSend(InetSocket *inetSock, int *hostErrno) {
+	std::vector<u8> &pending = inetSock->recordSendPending;
+	while (!pending.empty()) {
+		const int sent = send(inetSock->sock, (const char *)pending.data(), (int)pending.size(), MSG_NOSIGNAL);
+		if (sent < 0) {
+			*hostErrno = socket_errno;
+			return false;
+		}
+		pending.erase(pending.begin(), pending.begin() + sent);
+	}
+	return true;
+}
+
+// Like send() on a type 10 socket. A record the host only partly takes still counts as sent; the rest
+// goes before anything else on the socket.
+static int SendRecord(InetSocket *inetSock, const u8 *data, int len, int hostFlags, int *hostErrno) {
+	if (!FlushRecordSend(inetSock, hostErrno)) {
+		return -1;
+	}
+	if (len <= 0) {
+		return 0;
+	}
+	std::vector<u8> record(INET_RECORD_HEADER + len);
+	const u32 header = (u32)len;
+	for (int i = 0; i < INET_RECORD_HEADER; i++) {
+		record[i] = (u8)(header >> (i * 8));
+	}
+	memcpy(record.data() + INET_RECORD_HEADER, data, len);
+	const int sent = send(inetSock->sock, (const char *)record.data(), (int)record.size(), hostFlags | MSG_NOSIGNAL);
+	if (sent < 0) {
+		*hostErrno = socket_errno;
+		return -1;
+	}
+	inetSock->recordSendPending.assign(record.begin() + sent, record.end());
+	return len;
+}
+
+// Like recv() on a type 10 socket: returns at most what's left of the current record.
+static int RecvRecord(InetSocket *inetSock, u8 *buf, int len, int hostFlags, int *hostErrno) {
+	// Whatever the game sends next waits for the rest of the last record.
+	int flushErrno = 0;
+	FlushRecordSend(inetSock, &flushErrno);
+	if (inetSock->recordLeft == 0) {
+		u8 header[INET_RECORD_HEADER];
+		const int peeked = recv(inetSock->sock, (char *)header, INET_RECORD_HEADER, MSG_PEEK | MSG_NOSIGNAL);
+		if (peeked <= 0) {
+			*hostErrno = socket_errno;
+			return peeked;
+		}
+		if (peeked < INET_RECORD_HEADER) {
+			// The rest of the length is still on its way.
+			*hostErrno = EAGAIN;
+			return -1;
+		}
+		recv(inetSock->sock, (char *)header, INET_RECORD_HEADER, MSG_NOSIGNAL);
+		inetSock->recordLeft = header[0] | (header[1] << 8) | (header[2] << 16) | ((u32)header[3] << 24);
+	}
+	const int want = (int)std::min((u32)len, inetSock->recordLeft);
+	const int received = recv(inetSock->sock, (char *)buf, want, hostFlags | MSG_NOSIGNAL);
+	if (received < 0) {
+		*hostErrno = socket_errno;
+		return -1;
+	}
+	if (!(hostFlags & MSG_PEEK)) {
+		inetSock->recordLeft -= received;
+	}
+	return received;
+}
+
 // args: socket, buf, len, flags.
 static InetTry TryRecv(SceUID threadID, const u32 *args) {
 	InetSocket *inetSock;
@@ -847,9 +937,15 @@ static InetTry TryRecv(SceUID threadID, const u32 *args) {
 	}
 	int flgs = args[3] & ~PSP_NET_INET_MSG_DONTWAIT; // removing non-POSIX flag, which is an alternative way to use non-blocking mode
 	flgs = convertMSGFlagsPSP2Host(flgs);
-	int retval = recv(inetSock->sock, (char*)Memory::GetPointerOrException(args[1]), InetRecvSize(args[1], args[2]), flgs | MSG_NOSIGNAL);
+	int retval;
+	int hostErrno = 0;
+	if (inetSock->type == PSP_NET_INET_SOCK_PACKET) {
+		retval = RecvRecord(inetSock, Memory::GetPointerWriteOrException(args[1]), InetRecvSize(args[1], args[2]), flgs, &hostErrno);
+	} else {
+		retval = recv(inetSock->sock, (char*)Memory::GetPointerOrException(args[1]), InetRecvSize(args[1], args[2]), flgs | MSG_NOSIGNAL);
+		hostErrno = retval < 0 ? socket_errno : 0;
+	}
 	if (retval < 0) {
-		const int hostErrno = socket_errno;
 		if (IsWouldBlock(hostErrno)) {
 			return { retval, true, hostErrno };
 		}
@@ -872,9 +968,15 @@ static InetTry TrySend(SceUID threadID, const u32 *args) {
 	}
 	int flgs = args[3] & ~PSP_NET_INET_MSG_DONTWAIT; // removing non-POSIX flag, which is an alternative way to use non-blocking mode
 	flgs = convertMSGFlagsPSP2Host(flgs);
-	int retval = send(inetSock->sock, (char*)Memory::GetPointerOrException(args[1]), args[2], flgs | MSG_NOSIGNAL);
+	int retval;
+	int hostErrno = 0;
+	if (inetSock->type == PSP_NET_INET_SOCK_PACKET) {
+		retval = SendRecord(inetSock, Memory::GetPointerOrException(args[1]), (int)args[2], flgs, &hostErrno);
+	} else {
+		retval = send(inetSock->sock, (char*)Memory::GetPointerOrException(args[1]), args[2], flgs | MSG_NOSIGNAL);
+		hostErrno = retval < 0 ? socket_errno : 0;
+	}
 	if (retval < 0) {
-		const int hostErrno = socket_errno;
 		if (IsWouldBlock(hostErrno)) {
 			return { retval, true, hostErrno };
 		}
@@ -1180,11 +1282,13 @@ static int sceNetInetSocket(MIPSState *mips, int domain, int type, int protocol)
 	INFO_LOG(Log::sceNet, "sceNetInetSocket(%d, %d, %d) at %08x - Socket: Domain = %s, Type = %s, Protocol = %s",
 		domain, type, protocol, mips->pc, inetSocketDomain2str(domain).c_str(), inetSocketType2str(type).c_str(), inetSocketProto2str(protocol).c_str());
 
-	// Anything but an AF_INET TCP, UDP or raw socket, with a protocol that fits, is EPROTONOSUPPORT
-	// (pspautotests net/inet/errors).
-	const bool typeOk = type == PSP_NET_INET_SOCK_STREAM || type == PSP_NET_INET_SOCK_DGRAM || type == PSP_NET_INET_SOCK_RAW;
+	// Anything but an AF_INET TCP, UDP, raw or type 10 socket, with a protocol that fits, is
+	// EPROTONOSUPPORT (pspautotests net/inet/errors and socktypes). Type 6 makes a socket on the PSP too,
+	// but what it does isn't known.
+	const bool stream = type == PSP_NET_INET_SOCK_STREAM || type == PSP_NET_INET_SOCK_PACKET;
+	const bool typeOk = stream || type == PSP_NET_INET_SOCK_DGRAM || type == PSP_NET_INET_SOCK_RAW;
 	const bool protocolOk = protocol == 0 || type == PSP_NET_INET_SOCK_RAW ||
-		(type == PSP_NET_INET_SOCK_STREAM && protocol == PSP_NET_INET_IPPROTO_TCP) ||
+		(stream && protocol == PSP_NET_INET_IPPROTO_TCP) ||
 		(type == PSP_NET_INET_SOCK_DGRAM && protocol == PSP_NET_INET_IPPROTO_UDP);
 	if (domain != PSP_NET_INET_AF_INET || !typeOk || !protocolOk) {
 		SetInetErrno(ERROR_INET_EPROTONOSUPPORT, __FUNCTION__);
@@ -1207,12 +1311,12 @@ static int sceNetInetSocket(MIPSState *mips, int domain, int type, int protocol)
 	setSockReuseAddrPort(inetSock->sock);
 	// Disable Connection Reset error on UDP to avoid strange behavior
 	setUDPConnReset(inetSock->sock, false);
-	if (type == PSP_NET_INET_SOCK_STREAM) {
+	if (stream) {
 		// Keeps the host from buffering far more than the PSP's few dozen KB.
 		const int sndBuf = 65536;
 		setsockopt(inetSock->sock, SOL_SOCKET, SO_SNDBUF, (const char *)&sndBuf, sizeof(sndBuf));
 	}
-	hleEatMicro(type == PSP_NET_INET_SOCK_STREAM ? INET_SOCKET_TCP_US : INET_SOCKET_UDP_US);
+	hleEatMicro(stream ? INET_SOCKET_TCP_US : INET_SOCKET_UDP_US);
 	ClearInetErrno();
 	return hleLogDebug(Log::sceNet, socket);
 }
@@ -1244,7 +1348,7 @@ static bool IsInetHostFlagOption(int optname) {
 // Other levels go to the protocol: a TCP socket takes TCP and IP options, any other just IP ones.
 // Anything else is EINVAL, as in 4.4BSD's tcp_ctloutput() and ip_ctloutput().
 static bool IsInetProtocolLevel(const InetSocket *inetSock, int level) {
-	return level == PSP_NET_INET_IPPROTO_IP || (level == PSP_NET_INET_IPPROTO_TCP && inetSock->type == PSP_NET_INET_SOCK_STREAM);
+	return level == PSP_NET_INET_IPPROTO_IP || (level == PSP_NET_INET_IPPROTO_TCP && IsTcpSocket(inetSock));
 }
 
 // 4.4BSD's sb_max as sbreserve() scales it, with 256-byte mbufs (pspautotests net/inet/limits).
@@ -1850,6 +1954,10 @@ static InetTry TryRecvFrom(SceUID threadID, const u32 *args) {
 		UpdateErrnoFromHost(threadID, EBADF, "sceNetInetRecvfrom");
 		return { -1, false, 0 };
 	}
+	if (inetSock->type == PSP_NET_INET_SOCK_PACKET) {
+		// Its records; the address goes unwritten.
+		return TryRecv(threadID, args);
+	}
 
 	// The game's address is written afterwards, as in TryAccept.
 	SockAddrIN4 saddr{};
@@ -1915,6 +2023,10 @@ static InetTry TrySendTo(SceUID threadID, const u32 *args) {
 	if (!g_socketManager.GetInetSocket((int)args[0], &inetSock)) {
 		UpdateErrnoFromHost(threadID, EBADF, "sceNetInetSendto");
 		return { -1, false, 0 };
+	}
+	if (inetSock->type == PSP_NET_INET_SOCK_PACKET) {
+		// To the connected peer, as a record.
+		return TrySend(threadID, args);
 	}
 	const u32 bufferPtr = args[1];
 	const int len = (int)args[2];
@@ -2216,7 +2328,7 @@ static InetTry TryRecvMsg(SceUID threadID, const u32 *args) {
 	InetMsghdr *pspMsghdr = (InetMsghdr *)Memory::GetPointerUnchecked(args[1]);
 	// TCP gets no address, and namelen 0. Nothing receives control data (pspautotests net/inet/msg).
 	if (msg.msg_name) {
-		if (inetSock->type != PSP_NET_INET_SOCK_STREAM && hostNameLen > 0) {
+		if (!IsTcpSocket(inetSock) && hostNameLen > 0) {
 			WriteSockaddrToPSP(saddr, msg.msg_name, args[1] + (u32)offsetof(InetMsghdr, msg_namelen));
 		} else {
 			pspMsghdr->msg_namelen = 0;

@@ -139,7 +139,7 @@ private:
 	Pipeline *GetOrCreatePipeline(const MetalPipelineKey &key, const DecVtxFormat *decFmt, const MetalRenderTargetFormat &format);
 	id<MTLDepthStencilState> GetDepthStencilState(const MetalDepthStencilKey &key);
 	bool ApplyState(const Pipeline *pipeline, bool overrideStencilRef, uint8_t stencilRef);
-	void BindResources(const Pipeline *pipeline);
+	void BindResources(const Pipeline *pipeline, bool pixelMapped);
 	void ResetAfterSkippedDraw();
 	void DrawPrimitives(MTLPrimitiveType prim, __unsafe_unretained id<MTLBuffer> vbuf, uint32_t vbOffset, int count, const uint16_t *inds);
 

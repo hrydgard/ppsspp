@@ -617,17 +617,22 @@ static bool TestBoundingBoxFast(const float *cullMatrix, const void *vdata, cons
 		flags |= ClipInfoFlags::SoftClipCull;
 	}
 
-	if (minProjZ == maxProjZ) {
+	const bool flatZ = minProjZ == maxProjZ;
+	if (flatZ) {
 		// Probably a 2D draw. Send it through software transform!
 		flags |= ClipInfoFlags::FlatZ | ClipInfoFlags::SoftClipCull;
 	}
 
 	if (needFragmentDepthClamp()) {
+		// A clip space Z of exactly 0 stays 0 when interpolated, so a flat draw on the limit isn't clipped, and doesn't
+		// need the fragment shader clamp, which is slow on big draws like skies (a tenth of Burnout Dominator's frame at
+		// 3x on a Mali-G57). Where the near plane is at -W, rounding can still put parts of it outside.
+		const bool flatInside = flatZ && gstate_c.Use(GPU_USE_ZERO_TO_ONE_DEPTH) && minProjZ >= 0 && maxProjZ <= 65535;
 		if (gstate_c.Use(GPU_USE_DEPTH_CLAMP)) {
 			if (minProjZ < 0 || maxProjZ > 65535) {
 				flags |= ClipInfoFlags::DepthClamp;
 			}
-		} else if (minVertexZ <= 0 || maxVertexZ >= 65535 || (clipsNear && (nearZ < 0 || nearZ > 65535))) {
+		} else if (!flatInside && (minVertexZ <= 0 || maxVertexZ >= 65535 || (clipsNear && (nearZ < 0 || nearZ > 65535)))) {
 			// Including vertices right on the limit (Puyo Puyo Fever 2's flat Z = 0 ground): hardware clamp keeps
 			// what rounding puts just outside, the clip without it doesn't. On the near plane, losing that is the
 			// near clip.
@@ -645,14 +650,17 @@ ClipInfoFlags DrawEngineCommon::UncheckedClipInfoFlags() {
 	if (gstate.isModeThrough() || gstate.isModeClear()) {
 		return flags;
 	}
-	// Hardware depth clamp and clip planes are always on for these, so do the same with the fallbacks.
-	if (needFragmentDepthClamp() && !gstate_c.Use(GPU_USE_DEPTH_CLAMP)) {
+	// Hardware depth clamp and clip planes are always on for these, so do the same with the fallbacks, except
+	// the depth clamp on skinned draws. It writes gl_FragDepth, which turns off early depth testing (10% of
+	// God of War's time at 3x on a Mali-G57), and characters rarely reach the near or far plane. Morphed draws
+	// are rare.
+	const bool skinned = (gstate.vertType & GE_VTYPE_WEIGHT_MASK) != 0;
+	if (needFragmentDepthClamp() && !gstate_c.Use(GPU_USE_DEPTH_CLAMP) && !skinned) {
 		flags |= ClipInfoFlags::Valid | ClipInfoFlags::DepthClampFragment;
 	}
 	if (needFragmentMinMaxClipping() && !gstate_c.Use(GPU_USE_CLIP_DISTANCE)) {
 		// The discard costs fill rate (a quarter of the frame in Tekken 6 at 4x on Mali), and skinned draws are
 		// rarely past the range, so they're checked once decoded. Morphed ones are rare, and keep it.
-		const bool skinned = (gstate.vertType & GE_VTYPE_WEIGHT_MASK) != 0;
 		flags |= ClipInfoFlags::Valid | (skinned ? ClipInfoFlags::MinMaxZCheck : ClipInfoFlags::MinMaxZDiscard);
 	}
 	return flags;

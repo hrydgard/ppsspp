@@ -543,7 +543,7 @@ static void __GameModeNotify(u64 userdata, int cyclesLate) {
 				SceNetEtherAddr sendermac;
 				s32_le senderport = ADHOC_GAMEMODE_PORT;
 				s32_le bufsz = gameModeBuffSize;
-				int ret = sceNetAdhocPdpRecv(currentMIPS, gameModeSocket, &sendermac, &senderport, gameModeBuffer, &bufsz, 0, ADHOC_F_NONBLOCK);
+				int ret = hleCall(sceNetAdhoc, int, sceNetAdhocPdpRecv, currentMIPS, gameModeSocket, &sendermac, &senderport, gameModeBuffer, &bufsz, 0, ADHOC_F_NONBLOCK);
 				if (ret < 0 || bufsz <= 0) {
 					break;
 				}
@@ -2327,7 +2327,7 @@ int sceNetAdhocPdpSend(MIPSState *mips, int id, const char *mac, u32 port, void 
 								if (isLocalMac(daddr)) {
 									hleEatMicro(AdhocPdpSendUs(len));
 									pdpDeliverLocally(pdpsocket.lport, dport, data, len);
-									return 0;
+									return hleNoLog(0);
 								}
 								// Fill in Target Structure
 								struct sockaddr_in target {};
@@ -2376,7 +2376,7 @@ int sceNetAdhocPdpSend(MIPSState *mips, int id, const char *mac, u32 port, void 
 										DEBUG_LOG(Log::sceNet, "sceNetAdhocPdpSend[%i:%u]: Sent %u bytes to %s:%u\n", id, getLocalPort(pdpsocket.id), sent, ip2str(target.sin_addr).c_str(), ntohs(target.sin_port));
 
 										// Success
-										return 0; // 0, not the length, as on the PSP (pspautotests net/adhoc/pdp). MotorStorm resends otherwise.
+										return hleNoLog(0); // 0, not the length, as on the PSP (pspautotests net/adhoc/pdp). MotorStorm resends otherwise.
 									}
 
 									// Non-Blocking
@@ -2388,7 +2388,7 @@ int sceNetAdhocPdpSend(MIPSState *mips, int id, const char *mac, u32 port, void 
 								}
 								VERBOSE_LOG(Log::sceNet, "sceNetAdhocPdpSend[%i:%u]: Unknown Target Peer %s:%u (nobody there)\n", id, getLocalPort(pdpsocket.id), mac2str(daddr).c_str(), ntohs(target.sin_port));
 								hleEatMicro(AdhocPdpSendUs(len));
-								return 0; // The PSP sends it into the air and returns 0 (pspautotests net/adhoc/pdp).
+								return hleNoLog(0); // The PSP sends it into the air and returns 0 (pspautotests net/adhoc/pdp).
 							}
 
 							// Broadcast Target
@@ -2468,7 +2468,7 @@ int sceNetAdhocPdpSend(MIPSState *mips, int id, const char *mac, u32 port, void 
 
 								hleEatMicro(AdhocPdpSendUs(len));
 								// Success, Broadcast never fails!
-								return 0; // len;
+								return hleNoLog(0); // len;
 							}
 						}
 

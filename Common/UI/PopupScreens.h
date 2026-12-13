@@ -51,6 +51,8 @@ protected:
 	virtual UI::Size PopupWidth() const { return 550; }
 	virtual bool ShowButtons() const { return true; }
 	virtual bool CanComplete(DialogResult result) { return true; }
+	// Whether Enter presses the default button wherever focus is. If not, Enter only clicks the focused view.
+	virtual bool EnterTriggersDefault() const { return true; }
 	virtual void OnCompleted(DialogResult result) {}
 	std::string_view Title() { return title_; }
 
@@ -172,6 +174,9 @@ public:
 
 	Event OnChange;
 
+protected:
+	bool EnterTriggersDefault() const override { return false; }
+
 private:
 	void OnDecrease(EventParams &params);
 	void OnIncrease(EventParams &params);
@@ -207,6 +212,9 @@ public:
 	const char *tag() const override { return "SliderFloatPopup"; }
 
 	Event OnChange;
+
+protected:
+	bool EnterTriggersDefault() const override { return false; }
 
 private:
 	void OnIncrease(EventParams &params);

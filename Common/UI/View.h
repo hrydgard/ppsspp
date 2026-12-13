@@ -1237,6 +1237,9 @@ public:
 	void SetPadding(Margins padding) {
 		padding_ = padding;
 	}
+	// For platforms where the view can't be typed into directly: tapping or activating it
+	// edits the text in the system's text input dialog (System_InputBoxGetString) instead.
+	void SetUseInputDialog(int requesterToken) { inputDialogToken_ = requesterToken; }
 
 	void FocusChanged(FocusFlags focusFlags) override;
 
@@ -1270,6 +1273,9 @@ private:
 	bool passwordMasking_ = false;
 	int align_ = 0;
 	int selectAtX_ = -1;  // on next draw, will select the character closest to this X coordinate. Used for touch selection.
+	int inputDialogToken_ = -1;
+
+	void OpenInputDialog();
 	// TODO: Selections
 };
 

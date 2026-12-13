@@ -25,6 +25,7 @@
 #include <vector>
 #include <queue>
 #include <thread>
+#include <string>
 #include <wrl/client.h>
 
 #include "Common/CommonTypes.h"

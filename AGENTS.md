@@ -13,6 +13,7 @@ for it:
 |---|---|
 | [docs/building.md](docs/building.md) | Build commands for every target (VS/MSBuild, CMake, UWP, legacy Android NDK, libretro), unit tests, pspautotests |
 | [docs/android-device-testing.md](docs/android-device-testing.md) | Running a build on a real Android device or a Quest over adb: installing the build you think you are, forcing activity recreates, measuring retained activities, VR, running the C++ unit tests on a device (`Tools/android_unittest.py`), starting the app with options (`Tools/android_run.py`), the storage tests that exercise content URIs in the app (`Tools/android_storage_test.py`), and timing or profiling a game with headless on a device without copying the game to it (a savestate alone, or `Tools/serve_games.py` over `adb reverse`) |
+| [docs/ios-device-testing.md](docs/ios-device-testing.md) | Running a build on a real iPhone or iPad: `devicectl` on iOS 17+, and on iOS 15/16 (the A8X iPad Air 2, the oldest Metal GPU) registering the device, stale provisioning profiles, installing with `ideviceinstaller`, and finding why the app crashed at startup from the system log and its `.ips` crash report |
 | [docs/switch.md](docs/switch.md) | Building for the Nintendo Switch: the libretro core and the standalone SDL3 `.nro`, in devkitPro's Docker image |
 | [docs/android-todo.md](docs/android-todo.md) | Known Android Java issues found in reviews and not fixed yet - check before reviewing or changing that code |
 | [docs/debugging.md](docs/debugging.md) | Driving the WebSocket debugger and PPSSPPHeadless from a script, measuring a commercial game with headless, comparing binaries' speed (`Tools/headless_bench.py`), finding a game's hot JIT blocks (`--jit-profile`), timing the JIT compiler and checking a change to it leaves the IR and code alone (`--jit-bench`), finding what makes frames stall (`--profile-log`, `Tools/profile_report.py`), breakpoint reliability per CPU backend, debugging a game that works on hardware, finding and hashing a game function (like its own `memcpy`) for `ReplaceTables` when hardware backends miss CPU writes to VRAM |
@@ -111,11 +112,12 @@ for it:
    to forget: put it last in the array even when alphabetical or NID order would put it elsewhere,
    and even when the array is otherwise tidily sorted. The same rule governs the order of
    `Register_*()` calls in `Core/HLE/HLETables.cpp` - new modules go at the very end.
-4. **Changing a shader cache key means bumping `CACHE_VERSION`, in both the OpenGL and Vulkan
-   caches** (`GPU/GLES/ShaderManagerGLES.cpp` and `GPU/Vulkan/ShaderManagerVulkan.cpp`). Their
+4. **Changing a shader cache key means bumping the cache version, in the OpenGL, Vulkan and Metal
+   caches** (`CACHE_VERSION` in `GPU/GLES/ShaderManagerGLES.cpp` and
+   `GPU/Vulkan/ShaderManagerVulkan.cpp`, `METAL_CACHE_VERSION` in `GPU/Metal/GPU_Metal.mm`). Their
    on-disk caches store raw key bits with nothing to tell an old layout from a new one. OpenGL
-   stores `VShaderID`/`FShaderID`, and Vulkan stores those plus `VulkanPipelineKey` (the raster
-   state key and the decoded vertex format ID). So adding, removing, moving or reinterpreting any
+   stores `VShaderID`/`FShaderID`, and Vulkan and Metal store those plus their pipeline keys (the
+   raster state key and the decoded vertex format ID). So adding, removing, moving or reinterpreting any
    of those bits needs the bump, or an old cache precompiles shaders for keys that now mean
    something else, including combinations the generators assert on. D3D11 doesn't store shader IDs
    on disk. Keys that only live in memory, like `SamplerCacheKey`, don't need a bump.

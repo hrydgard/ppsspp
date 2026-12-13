@@ -198,11 +198,23 @@ static int GetPickerRequestId(id picker) {
 	return requestIdNumber ? requestIdNumber.intValue : -1;
 }
 
+// The target's folder may not exist yet (OVERLAYS, on first use).
+static bool WritePickedImageData(NSData *data, NSString *targetFilename) {
+	NSError *error = nil;
+	[[NSFileManager defaultManager] createDirectoryAtPath:[targetFilename stringByDeletingLastPathComponent] withIntermediateDirectories:YES attributes:nil error:nil];
+	if (![data writeToFile:targetFilename options:NSDataWritingAtomic error:&error]) {
+		NSLog(@"Failed writing picked image to %@: %@", targetFilename, error);
+		return false;
+	}
+	return true;
+}
+
+// The target's extension picks the format: overlays must be PNG (with their alpha), the UI background is JPEG.
 - (void)savePickedImage:(UIImage *)image toFilename:(NSString *)targetFilename requestId:(int)requestId {
-	NSData *jpegData = UIImageJPEGRepresentation(image, 0.9);
-	if (jpegData) {
-		[jpegData writeToFile:targetFilename atomically:YES];
-		NSLog(@"Saved JPEG image to %@", targetFilename);
+	const bool png = [targetFilename.pathExtension caseInsensitiveCompare:@"png"] == NSOrderedSame;
+	NSData *data = png ? UIImagePNGRepresentation(image) : UIImageJPEGRepresentation(image, 0.9);
+	if (data && WritePickedImageData(data, targetFilename)) {
+		NSLog(@"Saved %@ image to %@", png ? @"PNG" : @"JPEG", targetFilename);
 		g_requestManager.PostSystemSuccess(requestId, "", 1);
 	} else {
 		g_requestManager.PostSystemFailure(requestId);
@@ -548,6 +560,23 @@ static int GetPickerRequestId(id picker) {
 	}
 
 	NSItemProvider *itemProvider = results.firstObject.itemProvider;
+
+	// A PNG going to a PNG target is copied as is, rather than decoded and re-encoded.
+	if ([targetFilename.pathExtension caseInsensitiveCompare:@"png"] == NSOrderedSame && [itemProvider hasItemConformingToTypeIdentifier:@"public.png"]) {
+		[itemProvider loadDataRepresentationForTypeIdentifier:@"public.png" completionHandler:^(NSData *data, NSError *error) {
+			dispatch_async(dispatch_get_main_queue(), ^{
+				if (data && WritePickedImageData(data, targetFilename)) {
+					NSLog(@"Saved original PNG to %@", targetFilename);
+					g_requestManager.PostSystemSuccess(requestId, "", 1);
+				} else {
+					NSLog(@"Failed loading picked PNG: %@", error);
+					g_requestManager.PostSystemFailure(requestId);
+				}
+			});
+		}];
+		return;
+	}
+
 	if (![itemProvider canLoadObjectOfClass:[UIImage class]]) {
 		NSLog(@"Photo picker result does not provide UIImage");
 		g_requestManager.PostSystemFailure(requestId);

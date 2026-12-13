@@ -575,6 +575,43 @@ static bool IsUsableIcon0(FileLoader *loader) {
 	return memcmp(header, pngStart, 16) == 0 && memcmp(header + 16, size80x80, 8) == 0;
 }
 
+static bool HasPlainElf(FileLoader *loader) {
+	PBPReader pbp(loader);
+	const u8 elf[4] = { 0x7F, 'E', 'L', 'F' };
+	u8 magic[4];
+	return pbp.IsValid() && pbp.ReadSubFile(PBP_EXECUTABLE_PSP, 0, sizeof(magic), magic) && memcmp(magic, elf, sizeof(elf)) == 0;
+}
+
+// The manager keeps the first word of DATA.PSP, and returns it xored with 0x4A08B53F when the emulator
+// opens the disc. If it was a plain ELF, as in a converted PBP, the emulator fills its settings for the
+// game with -1. From 3.95 to 5.05, the CD audio queue then always looks full, and the game hangs once it
+// streams some. Change the constant, so that an ELF gives what ~PSP would.
+static void PatchElfCheck(u32 base, u32 size) {
+	const u32 key = 0x4A08B53F ^ 0x464C457F ^ 0x5053507E;
+	int sites = 0;
+	for (u32 addr = base; addr < base + size; addr += 4) {
+		const u32 lui = Memory::ReadUnchecked_U32(addr);
+		if ((lui & 0xFFE0FFFF) != 0x3C004A08) {
+			continue;
+		}
+		// The ori comes up to seven instructions later, and may have another destination.
+		const u32 reg = (lui >> 16) & 31;
+		for (u32 oriAddr = addr + 4; oriAddr <= addr + 7 * 4; oriAddr += 4) {
+			const u32 ori = Memory::ReadUnchecked_U32(oriAddr);
+			if ((ori & 0xFFE0FFFF) == (0x3400B53F | (reg << 21))) {
+				Memory::WriteUnchecked_U32((lui & 0xFFFF0000) | (key >> 16), addr);
+				Memory::WriteUnchecked_U32((ori & 0xFFFF0000) | (key & 0xFFFF), oriAddr);
+				sites++;
+				break;
+			}
+		}
+	}
+	currentMIPS->InvalidateICacheRangeDeferred(base, size);
+	if (sites != 2) {
+		WARN_LOG(Log::sceKernel, "POPS: found %d places that check for an ELF, not 2", sites);
+	}
+}
+
 bool __PopsBootStartInit(FileLoader *pbp, const std::string &gamePath, std::string *error) {
 	if (!FindPopsManLayout(IsConvertedPBP(pbp))) {
 		auto er = GetI18NCategory(I18NCat::ERRORS);
@@ -603,6 +640,9 @@ bool __PopsBootStartInit(FileLoader *pbp, const std::string &gamePath, std::stri
 			// It has no license, so the lookup can only fail.
 			Memory::WriteUnchecked_U32(0x24020000, base + PopsMan().licenseCall);  // li v0, 0
 			currentMIPS->InvalidateICacheRangeDeferred(base + PopsMan().licenseCall, 4);
+		}
+		if (HasPlainElf(pbp)) {
+			PatchElfCheck(base, PopsMan().loadModule);
 		}
 	}
 

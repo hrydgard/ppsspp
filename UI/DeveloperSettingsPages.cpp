@@ -164,6 +164,8 @@ static void BuildGeneralPage(SettingsPage *page) {
 	page->Setting(&g_Config.bEnableFPUExceptionTraps);
 	// Experimental, so not translated yet.
 	page->Setting(&g_Config.bEmulateMediaEngine);
+	// Takes effect the next time a game starts.
+	page->Setting(&g_Config.bSASMixingThread);
 
 	page->Choice("JIT debug tools").OpensScreen().OnClick([host](UI::EventParams &e) {
 		OnJitDebugTools(host);
@@ -544,7 +546,7 @@ static void BuildGraphicsPage(SettingsPage *page) {
 	}
 
 	// Experimental, allow some VR features without OpenXR
-	if (GetGPUBackend() == GPUBackend::OPENGL) {
+	if (GetGPUBackend() == GPUBackend::VULKAN) {
 		page->Header({ I18NCat::VR, "Virtual reality" });
 		page->Setting(&g_Config.bForceVR);
 	}

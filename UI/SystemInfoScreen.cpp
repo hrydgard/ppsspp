@@ -556,6 +556,11 @@ void SystemInfoScreen::CreateVulkanExtsTab(UI::LinearLayout *gpuExtensions) {
 
 	AddNames(groups->Add(new ChoiceGroup(si->T("Present modes"))), draw->GetPresentModeList(di->T("Current")));
 	AddNames(groups->Add(new ChoiceGroup(si->T("Display Color Formats"))), draw->GetSurfaceFormatList());
+	ChoiceGroup *vulkanLayers = groups->Add(new ChoiceGroup(si->T("Vulkan Layers")));
+	vulkanLayers->Add(new ItemHeader(di->T("Active")));
+	AddNames(vulkanLayers, draw->GetLayerList(true));
+	vulkanLayers->Add(new ItemHeader(di->T("Inactive")));
+	AddNames(vulkanLayers, draw->GetLayerList(false));
 
 	ChoiceGroup *enabledExtensions = groups->Add(new ChoiceGroup(std::string(si->T("Vulkan Extensions")) + " (" + std::string(di->T("Enabled")) + ")"));
 	std::vector<std::string> extensions = draw->GetExtensionList(true, true);

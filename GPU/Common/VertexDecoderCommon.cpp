@@ -18,6 +18,7 @@
 #include "ppsspp_config.h"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 #include <string>
 
@@ -379,11 +380,29 @@ void VertexDecoder::Step_TcFloatThrough(const VertexDecoder *dec, const u8 *ptr,
 	const float_le *uvdata = (const float_le *)(ptr + dec->tcoff);
 	uv[0] = uvdata[0];
 	uv[1] = uvdata[1];
+}
 
-	gstate_c.vertBounds.minU = std::min(gstate_c.vertBounds.minU, (u16)uvdata[0]);
-	gstate_c.vertBounds.maxU = std::max(gstate_c.vertBounds.maxU, (u16)uvdata[0]);
-	gstate_c.vertBounds.minV = std::min(gstate_c.vertBounds.minV, (u16)uvdata[1]);
-	gstate_c.vertBounds.maxV = std::max(gstate_c.vertBounds.maxV, (u16)uvdata[1]);
+// The steps track the bounds of 16-bit through-mode UVs. For float ones, this does it after decoding instead, so
+// it doesn't need code in every JIT. Reads the source, since the decoded vertices can be in write-combined memory.
+void VertexDecoder::UpdateFloatThroughBounds(const u8 *startPtr, int count) const {
+	float minU = 65535.0f, minV = 65535.0f;
+	float maxU = 0.0f, maxV = 0.0f;
+	const u8 *ptr = startPtr + tcoff;
+	for (int i = 0; i < count; i++, ptr += size) {
+		const float_le *uvdata = (const float_le *)ptr;
+		const float u = uvdata[0];
+		const float v = uvdata[1];
+		// In this order, NaNs are ignored.
+		minU = std::min(minU, u);
+		maxU = std::max(maxU, u);
+		minV = std::min(minV, v);
+		maxV = std::max(maxV, v);
+	}
+	KnownVertexBounds &bounds = gstate_c.vertBounds;
+	bounds.minU = std::min(bounds.minU, (u16)std::max(minU, 0.0f));
+	bounds.minV = std::min(bounds.minV, (u16)std::max(minV, 0.0f));
+	bounds.maxU = std::max(bounds.maxU, (u16)ceilf(std::min(maxU, 65535.0f)));
+	bounds.maxV = std::max(bounds.maxV, (u16)ceilf(std::min(maxV, 65535.0f)));
 }
 
 void VertexDecoder::Step_TcU8Prescale(const VertexDecoder *dec, const u8 *ptr, u8 *decoded) {
@@ -1441,6 +1460,10 @@ void VertexDecoder::DecodeVerts(u8 *decodedptr, const u8 *startPtr, const UVScal
 		// Bad alignment. Not really sure what to do here... zero the verts to be safe?
 		memset(decodedptr, 0, count * stride);
 		return;
+	}
+
+	if (throughmode && morphcount == 1 && tc == (GE_VTYPE_TC_FLOAT >> GE_VTYPE_TC_SHIFT)) {
+		UpdateFloatThroughBounds(startPtr, count);
 	}
 
 	if (jitted_ && !validateJit) {

@@ -297,6 +297,7 @@ protected:
 		gstate_c.vertBounds.minV = 512;
 		gstate_c.vertBounds.maxU = 0;
 		gstate_c.vertBounds.maxV = 0;
+		gstate_c.drawnSinceSelfTextureCopy.Add(gstate_c.queuedSelfTextureDraws);
 		gstate_c.queuedSelfTextureDraws.Clear();
 	}
 
