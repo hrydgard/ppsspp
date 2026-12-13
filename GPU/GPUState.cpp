@@ -446,15 +446,20 @@ bool GPUStateCache::SetUseFlags(const u32 newFlags) {
 const float *GetRenderProjMatrix(float temp[16]) {
 	const float *m = gstate.projMatrix;
 	const float percent = g_Config.fFieldOfViewPercentage;
+	const float aspect = g_Config.fProjectionAspectRatio;
 	// Only perspective projections (Z feeds W). Orthographic ones are usually 2D, like a HUD.
-	if (percent == 100.0f || percent <= 0.0f || m[11] == 0.0f) {
+	if ((percent == 100.0f && aspect == 1.0f) || percent <= 0.0f || aspect <= 0.0f || m[11] == 0.0f) {
 		return m;
 	}
 	// Scaling clip X and Y by 1/k looks the same as scaling W by k (what the VR camera's field of view
-	// setting does), but leaves depth alone.
-	const float scale = 100.0f / percent;
-	for (int i = 0; i < 16; i++) {
-		temp[i] = (i & 3) < 2 ? m[i] * scale : m[i];
+	// setting does), but leaves depth alone. The aspect ratio, relative to 480:272, widens X only.
+	const float yScale = 100.0f / percent;
+	const float xScale = yScale / aspect;
+	for (int i = 0; i < 16; i += 4) {
+		temp[i] = m[i] * xScale;
+		temp[i + 1] = m[i + 1] * yScale;
+		temp[i + 2] = m[i + 2];
+		temp[i + 3] = m[i + 3];
 	}
 	return temp;
 }

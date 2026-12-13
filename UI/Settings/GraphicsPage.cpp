@@ -327,6 +327,7 @@ void BuildGraphicsSettings(SettingsPage *page) {
 
 	page->Header("View projection hacks");
 	page->Setting(&g_Config.fFieldOfViewPercentage).Hint({I18NCat::GRAPHICS, "FieldOfViewScaleHint", "Widens or narrows the 3D view. Objects near the edges may pop in, since games skip drawing what they think is off screen."});
+	page->Setting(&g_Config.fProjectionAspectRatio);
 
 	page->Header("Latency");
 
