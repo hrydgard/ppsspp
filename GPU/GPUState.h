@@ -683,6 +683,9 @@ public:
 	// DST squared, used in Brave Story
 	bool dstSquared;
 
+	// The 3D projection hacks are off while the Screen button is held (latched once per host frame).
+	bool projectionHacksSuspended;
+
 	// TODO: These should be accessed from the current VFB object directly.
 	u32 curRTWidth;
 	u32 curRTHeight;
