@@ -2244,16 +2244,16 @@ bool Native_IsWindowHidden() {
 	return g_windowHidden;
 }
 
-static bool IsWindowSmall(int pixelWidth, int pixelHeight) {
-	if (!g_Config.bShrinkIfWindowSmall) {
-		return false;
-	}
+// In a small window, the UI shrinks along with the window's longest side once that's below this many dp,
+// down to half the chosen scale.
+static constexpr float SMALL_WINDOW_DP = 600.0f;
 
-	// Can't take this from config as it will not be set if windows is maximized.
-	int w = (int)(pixelWidth * g_display.dpi_scale_real_x);
-	int h = (int)(pixelHeight * g_display.dpi_scale_real_y);
-	DisplayLayoutConfig &config = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
-	return config.InternalRotationIsPortrait() ? (h < 480 + 80) : (w < 480 + 80);
+static float SmallWindowScale(int pixelWidth, int pixelHeight, float dpiScale) {
+	if (!g_Config.bShrinkIfWindowSmall) {
+		return 1.0f;
+	}
+	const float longestDp = std::max(pixelWidth, pixelHeight) * dpiScale;
+	return std::clamp(longestDp / SMALL_WINDOW_DP, 0.5f, 1.0f);
 }
 
 int Native_AddOutput(OutputRole role, const Draw::SwapchainDesc &desc) {
@@ -2317,12 +2317,7 @@ bool Native_UpdateScreenScale(int pixel_width, int pixel_height, float customSca
 		g_logical_dpi = 96.0f;
 	}
 
-	bool smallWindow = IsWindowSmall(pixel_width, pixel_height);
-	if (smallWindow) {
-		customScale *= 0.5f;
-	} else {
-		customScale = UIScaleFactorToMultiplier(g_Config.iUIScaleFactor);
-	}
+	customScale *= SmallWindowScale(pixel_width, pixel_height, g_logical_dpi / dpi);
 
 	if (g_display.Recalculate(pixel_width, pixel_height, g_logical_dpi / dpi, g_logical_dpi / dpi, customScale)) {
 		NativeResized();
