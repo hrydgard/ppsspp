@@ -727,7 +727,9 @@ namespace Reporting
 	}
 
 	bool MessageAllowed() {
-		if (!IsEnabled() || CheckSpamLimited())
+		// Checked directly: currentSupported, which IsEnabled() relies on, is only updated on config
+		// changes, and cheats switched on in game start a moment after that.
+		if (!IsEnabled() || CheatsOrPluginsInEffect() || CheckSpamLimited())
 			return false;
 		return true;
 	}
@@ -850,6 +852,12 @@ namespace Reporting
 		if (!info.stackTrace.empty()) {
 			value += "\n";
 			value += info.stackTrace.substr(0, 2000);
+		}
+		// To map the addresses above to the modules they're in.
+		const std::string modules = __KernelModuleListForReport();
+		if (!modules.empty()) {
+			value += "\nModules:\n";
+			value += modules.substr(0, 2000);
 		}
 
 		Payload payload{};

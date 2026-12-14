@@ -231,6 +231,8 @@ KernelObject *__KernelModuleObject();
 void __KernelModuleDoState(PointerWrap &p);
 // The code of the loaded modules, as (address, size).
 std::vector<std::pair<u32, u32>> __KernelModuleCodeRanges();
+// The code range and name of each loaded module, one per line, by address. For crash reports.
+std::string __KernelModuleListForReport();
 // For the next savestate load: code it leaves as it was, as (address, size). Its functions aren't
 // hashed again.
 void __KernelModuleSetUnchangedCodeOnLoad(std::vector<std::pair<u32, u32>> unchanged);
