@@ -390,6 +390,188 @@ class IosDevice:
             pending = batch[last + 2:] + pending[len(batch):] if last + 1 < len(batch) else pending[len(batch):]
 
 
+class LegacyIosDevice:
+    """An iPhone or iPad on iOS 15 or 16, which devicectl doesn't support, driven with libimobiledevice
+    (brew install libimobiledevice ideviceinstaller). idevicedebug launches the app with arguments once the
+    iOS version's developer disk image is mounted (--ios-ddi). Without one, the arguments go in
+    Documents/ios-args.txt and someone taps the app on the device (see ios/HeadlessMain.mm); then one
+    launch renders every dump left of a variant, and a dump that crashes the app needs another tap."""
+
+    BUNDLE_ID = IosDevice.BUNDLE_ID
+
+    def __init__(self, device, ddi=None):
+        self.device = device
+        self.ddi = ddi
+        self.can_launch = False
+
+    @staticmethod
+    def find(device):
+        """The UDID of the only connected device (or the one asked for) if it runs iOS 15 or 16, else None."""
+        try:
+            udids = subprocess.run(["idevice_id", "-l"], stdout=subprocess.PIPE, text=True, timeout=30).stdout.split()
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if device:
+            udids = [u for u in udids if u == device]
+        if len(udids) != 1:
+            return None
+        version = subprocess.run(["ideviceinfo", "-u", udids[0], "-k", "ProductVersion"], stdout=subprocess.PIPE,
+                                 text=True, timeout=30).stdout.strip()
+        try:
+            major = int(version.split(".")[0])
+        except ValueError:
+            return None
+        return udids[0] if major < 17 else None
+
+    def afc(self, *args, timeout=600, input=None):
+        """An afcclient command on the app's container. It exits with 0 whatever happens, so callers check
+        the result."""
+        cmd = ["afcclient", "-u", self.device, "--container", self.BUNDLE_ID, "--"] + list(args)
+        return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, input=input,
+                              text=True, encoding="utf-8", errors="replace").stdout
+
+    def remote_files(self, path):
+        """{name: size} of the files directly in path (relative to the container)."""
+        files = {}
+        for line in self.afc("ls", "-l", path).splitlines():
+            # -rw-r--r--    1 mobile mobile   12875776 06 Aug 2024 17:11:05 name
+            parts = line.split(None, 9)
+            if len(parts) == 10 and parts[0].startswith("-"):
+                files[parts[9]] = int(parts[4])
+        return files
+
+    def get_text(self, path):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            local = os.path.join(tmp, "file")
+            self.afc("get", path, local)
+            if not os.path.exists(local):
+                return None
+            with open(local, "r", encoding="utf-8", errors="replace") as f:
+                return f.read()
+
+    def setup(self, app, test_root, sync_dumps, dumps=None):
+        proc = subprocess.run(["ideviceinstaller", "-u", self.device, "install", str(app)], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, timeout=600)
+        if "Complete" not in proc.stdout:
+            raise RuntimeError("ideviceinstaller failed:\n" + proc.stdout)
+        self.can_launch = self.mount_ddi(self.ddi)
+        if not self.can_launch:
+            print("No developer disk image is mounted (see --ios-ddi), so each launch waits for a tap on the device.")
+        if sync_dumps:
+            self.sync_dumps(test_root, dumps)
+        name = subprocess.run(["ideviceinfo", "-u", self.device, "-k", "ProductType"], stdout=subprocess.PIPE, text=True).stdout.strip()
+        version = subprocess.run(["ideviceinfo", "-u", self.device, "-k", "ProductVersion"], stdout=subprocess.PIPE, text=True).stdout.strip()
+        return "%s, iOS %s (libimobiledevice)" % (name, version)
+
+    def sync_dumps(self, test_root, dumps=None):
+        """Copy the dumps that aren't on the device already (by name and size). Only a flat folder."""
+        remote = self.remote_files("Documents/dumps")
+        files = dumps if dumps is not None else [p for p in test_root.iterdir() if p.is_file()]
+        changed = sorted(p for p in files if remote.get(p.name) != p.stat().st_size)
+        if not changed:
+            print("The dumps are already on the device.")
+            return
+        print("Copying %d new or changed dumps..." % len(changed))
+        # One afcclient session for all of them, with the commands on stdin. Dump names have no quotes.
+        commands = ["mkdir Documents/dumps"] + ['put "%s" "Documents/dumps/%s"' % (p, p.name) for p in changed] + ["quit"]
+        cmd = ["afcclient", "-u", self.device, "--container", self.BUNDLE_ID]
+        subprocess.run(cmd, input="\n".join(commands) + "\n", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       text=True, timeout=7200)
+
+    def mount_ddi(self, ddi):
+        """Whether a developer disk image is mounted, after mounting ddi (a DeveloperDiskImage.dmg with its
+        .signature next to it) if none is and it's given. With one, idevicedebug can launch the app."""
+        def mounted():
+            out = subprocess.run(["ideviceimagemounter", "-u", self.device, "list"], stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True, timeout=60).stdout
+            return "ImageSignature[" in out and "ImageSignature[0]" not in out
+        if mounted():
+            return True
+        if not ddi:
+            return False
+        proc = subprocess.run(["ideviceimagemounter", "-u", self.device, "mount", ddi, ddi + ".signature"],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
+        if not mounted():
+            raise RuntimeError("Couldn't mount %s:\n%s" % (ddi, proc.stdout))
+        return True
+
+    def wait_for_tap(self, args, timeout, remote_shots):
+        """Leave args for the app, and wait until someone has tapped it and it's done (or crashed)."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ios-args.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(args) + "\n")
+            self.afc("rm", "Documents/ios-exit.txt")
+            self.afc("put", path, "Documents/ios-args.txt")
+        print("  Tap PPSSPPHeadless on the device to start them.", flush=True)
+        started = False
+        last_count = -1
+        last_change = time.time()
+        while True:
+            time.sleep(10)
+            if not started:
+                if "ios-args.txt" in self.remote_files("Documents"):
+                    continue
+                started = True
+                print("  Started.", flush=True)
+                last_change = time.time()
+            if self.get_text("Documents/ios-exit.txt") is not None:
+                break
+            count = len(self.remote_files("Documents/%s/dumps" % remote_shots))
+            if count != last_count:
+                if count // 50 != last_count // 50:
+                    print("  %d screenshots" % count, flush=True)
+                last_count = count
+                last_change = time.time()
+            elif time.time() - last_change > timeout + 60:
+                print("  No progress for %d s, so the app must have crashed." % (timeout + 60), flush=True)
+                break
+        return self.get_text("Documents/ios-log.txt") or "(no log)\n"
+
+    def run_batch(self, variant, variant_args, rels, timeout, local_dir, log):
+        """Like IosDevice.run_batch. With a developer disk image mounted, idevicedebug launches the app;
+        without, each launch waits for a tap and takes every dump left."""
+        import tempfile
+        # So that screenshots from an earlier run can't stand in for missing ones.
+        self.afc("rm", "-r", "Documents/shots/" + variant, input="y\n")
+        pending = list(rels)
+        launch = 0
+        while pending:
+            batch = pending[:IosDevice.BATCH] if self.can_launch else pending
+            # A folder per launch, so that each fetch only gets the new screenshots.
+            remote_shots = "shots/%s/%d" % (variant, launch)
+            launch += 1
+            args = list(variant_args) + ["--timeout-wall=%g" % timeout, "--screenshot-dir=" + remote_shots] + [
+                "dumps/" + r.as_posix() for r in batch]
+            print("  %s: %d dumps left, launching a batch of %d..." % (variant, len(pending), len(batch)), flush=True)
+            if self.can_launch:
+                try:
+                    proc = subprocess.run(["idevicedebug", "-u", self.device, "run", self.BUNDLE_ID, "--"] + args,
+                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                          errors="replace", timeout=timeout * len(batch) + 60)
+                    log.append(proc.stdout)
+                except subprocess.TimeoutExpired:
+                    log.append("idevicedebug timed out\n")
+                    subprocess.run(["idevicedebug", "-u", self.device, "kill", self.BUNDLE_ID], timeout=60)
+            else:
+                log.append(self.wait_for_tap(args, timeout, remote_shots))
+            with tempfile.TemporaryDirectory() as tmp:
+                dest = os.path.join(tmp, "shots")
+                self.afc("get", "-r", "Documents/" + remote_shots, dest, timeout=1800)
+                if os.path.isdir(dest):
+                    shutil.copytree(dest, str(local_dir), dirs_exist_ok=True)
+            done = [r for r in batch if (local_dir / "dumps" / (r.as_posix() + ".png")).exists()]
+            if not done:
+                # The first one took the app down (or every one of them failed); skip it.
+                pending = pending[1:]
+                continue
+            last = batch.index(done[-1])
+            # Everything up to the last one that rendered had its turn; the next one ended the launch.
+            pending = batch[last + 2:] + pending[len(batch):] if last + 1 < len(batch) else pending[len(batch):]
+
+
 def render_host(headless, host_args, dump_path, host_path, timeout, output_dir):
     """Render dump_path on the host with host_args, unless an earlier variant already did.
     Returns (output, error) where error is None or (status, timed_out, detail)."""
@@ -584,6 +766,9 @@ def main():
                              "(see docs/frametest.md). DEVICE (UDID or name) picks one when several are connected")
     parser.add_argument("--ios-app", default="build-ios-headless/Release-iphoneos/PPSSPPHeadless.app",
                         help="With --ios: the app to install (default: build-ios-headless/Release-iphoneos/PPSSPPHeadless.app)")
+    parser.add_argument("--ios-ddi", default=os.environ.get("PPSSPP_IOS_DDI", ""), metavar="DMG",
+                        help="With --ios on iOS 15 or 16: the DeveloperDiskImage.dmg (with its .signature next to it) to mount "
+                             "if none is, so the app can be launched without a tap (default: $PPSSPP_IOS_DDI)")
     parser.add_argument("--no-sync", action="store_true",
                         help="With --ios: don't copy the dumps over, they're already on the device")
     parser.add_argument("--host-args", default="--graphics=vulkan --dump-compat",
@@ -681,7 +866,8 @@ def main():
         if not ios_app.is_dir():
             print("ERROR: iOS headless app not found: %s" % ios_app, file=sys.stderr)
             return 2
-        ios = IosDevice(args.ios)
+        legacy = LegacyIosDevice.find(args.ios)
+        ios = LegacyIosDevice(legacy, args.ios_ddi) if legacy else IosDevice(args.ios)
         print("Installing %s%s..." % (ios_app, "" if args.no_sync else " and copying the dumps"))
         try:
             print("Device: %s" % ios.setup(ios_app, test_root, not args.no_sync, dumps if args.filter else None))

@@ -267,6 +267,25 @@ just the destination folder.
 The `build-ios` folder works too if it's configured with `-DHEADLESS=ON`, as long as Xcode doesn't
 have that project open: `xcodebuild` then hangs before building anything, even `xcodebuild -list`.
 
+### iOS 15 and 16
+
+`devicectl` needs iOS 17, so for an older device (the A8X iPad Air 2, the oldest Metal GPU) `--ios` uses
+libimobiledevice instead (`brew install libimobiledevice ideviceinstaller`): `ideviceinstaller` installs,
+`afcclient` copies files, and `idevicedebug` launches the app. That last one needs the iOS version's
+developer disk image mounted. [ios-device-testing.md](ios-device-testing.md#launching-from-the-command-line-and-files)
+says where to get it; `--ios-ddi=DeveloperDiskImage.dmg` (or `PPSSPP_IOS_DDI`) mounts it when it isn't,
+as after a reboot. To compare the device's Metal with the Mac's:
+
+```bash
+python3 frametests.py ../ppsspp-framedumps/frametests.json --ios --ios-ddi=DeveloperDiskImage.dmg \
+    --variants "metal=--graphics=metal --dump-compat" --host-args "--graphics=metal --dump-compat"
+```
+
+Without the image, the script asks for a tap on PPSSPPHeadless instead. Launched with no arguments, the
+app reads them from `Documents/ios-args.txt`, writes its output to `ios-log.txt` and its exit code to
+`ios-exit.txt`, and keeps the screen on. Each tap renders all the dumps left, so a dump that crashes the
+app costs another tap.
+
 ## CI integration
 
 In CI (`GITHUB_ACTIONS` is set) the runner behaves as if `--strict` was
