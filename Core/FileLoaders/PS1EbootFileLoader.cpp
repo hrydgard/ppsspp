@@ -357,7 +357,8 @@ PS1EbootFileLoader::PS1EbootFileLoader(const Path &path) : path_(path) {
 			}
 			if (e.lba < origin) {
 				const u32 skip = origin - e.lba;
-				e.offset += (s64)skip * e.sectorSize;
+				// In the units ReadSourceSector uses: frames in the CHD, strides in a file.
+				e.offset += e.file >= 0 ? (s64)skip * e.stride : (s64)skip;
 				e.count -= skip;
 				e.lba = origin;
 			}
@@ -365,6 +366,10 @@ PS1EbootFileLoader::PS1EbootFileLoader(const Path &path) : path_(path) {
 			shifted.push_back(e);
 		}
 		extents_ = shifted;
+		if (extents_.empty()) {
+			error_ = "No data after the first track's start: " + path.GetFilename();
+			return;
+		}
 		for (Track &t : tracks_) {
 			t.start -= origin;
 		}
