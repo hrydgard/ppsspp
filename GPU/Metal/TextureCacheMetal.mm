@@ -147,7 +147,7 @@ id<MTLComputePipelineState> TextureCacheMetal::CompileComputeShader(const std::s
 		ERROR_LOG(Log::G3D, "Failed to create texture scaling pipeline %s: %s", tag, nsError.localizedDescription.UTF8String);
 		return nil;
 	}
-	// NNEDI3 4x needs about 19.5 KB of threadgroup memory, more than the 16 KB of Apple2 and Apple3.
+	// NNEDI3 4x needs about 19.5 KB of threadgroup memory, more than the 16 KB of Apple2 and Apple3, so it isn't available there.
 	if (pipeline.staticThreadgroupMemoryLength > rm_->Device().maxThreadgroupMemoryLength) {
 		ERROR_LOG(Log::G3D, "Texture scaling shader %s needs %d bytes of threadgroup memory, the GPU has %d", tag, (int)pipeline.staticThreadgroupMemoryLength, (int)rm_->Device().maxThreadgroupMemoryLength);
 		return nil;
@@ -157,6 +157,14 @@ id<MTLComputePipelineState> TextureCacheMetal::CompileComputeShader(const std::s
 
 // Compiles synchronously, which only happens when the setting changes or the game starts.
 void TextureCacheMetal::CompileScalingShader() {
+	LoadScalingShader();
+	// A GPU upscaler the device can't run means no scaling, not the CPU scaler.
+	if (g_Config.bTexHardwareScaling && !HasScalingShader()) {
+		standardScaleFactor_ = 1;
+	}
+}
+
+void TextureCacheMetal::LoadScalingShader() {
 	if (!rm_) {
 		return;
 	}

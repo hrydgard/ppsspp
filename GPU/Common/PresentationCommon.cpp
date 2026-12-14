@@ -1314,6 +1314,12 @@ void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &co
 	if (zoom <= 1 || firstIsUpscalingFilter)
 		zoom = 1;
 
+	// Framebuffers can be up to 1024 wide, and have to fit in a texture.
+	const int maxZoom = (int)draw_->GetDeviceCaps().maxTextureSize / 1024;
+	if (maxZoom >= 1 && zoom > maxZoom) {
+		zoom = maxZoom;
+	}
+
 	if (upscaling) {
 		*upscaling = firstIsUpscalingFilter;
 		for (auto &info : shaderInfo) {
