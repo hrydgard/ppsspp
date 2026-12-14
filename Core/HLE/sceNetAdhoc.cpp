@@ -393,10 +393,17 @@ bool __NetAdhocConnected() {
 	if (!netAdhocInited || !netAdhocctlInited) {
 		return false;
 	}
+	if (adhocctlState == ADHOCCTL_STATE_CONNECTED || adhocctlState == ADHOCCTL_STATE_GAMEMODE) {
+		return true;
+	}
 	// Also while scanning, and while a Connect, Create or Disconnect waits for its event. Ad hoc timeouts
 	// count emulated time, so fast-forwarding through a join over an internet server (which answers in
-	// real time) can run them out.
-	return adhocctlState != ADHOCCTL_STATE_DISCONNECTED || isAdhocctlBusy;
+	// real time) can run them out. Only while the server is there or being logged in to, though: with no
+	// server, nothing answers, and Colin McRae Rally 2005 Plus keeps a join to its lobby pending during races.
+	if (adhocctlState == ADHOCCTL_STATE_DISCONNECTED && !isAdhocctlBusy) {
+		return false;
+	}
+	return g_adhocServerConnected || isAdhocctlNeedLogin;
 }
 
 void __NetAdhocShutdown() {
