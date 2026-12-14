@@ -297,23 +297,15 @@ D3D11DrawContext::D3D11DrawContext(ComPtr<ID3D11Device> device, ComPtr<ID3D11Dev
 	caps_.coordConvention = CoordConvention::Direct3D11;
 	caps_.fragmentShaderFullPrecisionFloat = true;
 
-	switch (featureLevel_) {
-	case D3D_FEATURE_LEVEL_11_1:
-	case D3D_FEATURE_LEVEL_11_0:
+	// Feature levels 12.x (which we usually get) have the same limit as 11.0.
+	if (featureLevel_ >= D3D_FEATURE_LEVEL_11_0) {
 		caps_.maxTextureSize = 16384;
-		break;
-	case D3D_FEATURE_LEVEL_10_1:
-	case D3D_FEATURE_LEVEL_10_0:
+	} else if (featureLevel_ >= D3D_FEATURE_LEVEL_10_0) {
 		caps_.maxTextureSize = 8192;
-		break;
-	case D3D_FEATURE_LEVEL_9_3:
+	} else if (featureLevel_ >= D3D_FEATURE_LEVEL_9_3) {
 		caps_.maxTextureSize = 4096;
-		break;
-	case D3D_FEATURE_LEVEL_9_2:
-	case D3D_FEATURE_LEVEL_9_1:
-	default:
+	} else {
 		caps_.maxTextureSize = 2048;
-		break;
 	}
 
 	// Seems like a fair approximation...
