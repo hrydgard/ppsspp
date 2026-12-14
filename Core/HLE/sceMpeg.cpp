@@ -527,7 +527,8 @@ static u32 sceMpegCreate(u32 mpegAddr, u32 dataPtr, u32 size, u32 ringbufferAddr
 		return hleLogError(Log::Mpeg, SCE_MPEG_ERROR_IN_INTERRUPT, "in interrupt");
 	}
 
-	if (!Memory::IsValidAddress(mpegAddr)) {
+	// The handle written below starts at dataPtr + 0x30 and is 24 bytes.
+	if (!Memory::IsValidRange(mpegAddr, 4) || !Memory::IsValidRange(dataPtr, 0x30 + 24)) {
 		return hleLogWarning(Log::Mpeg, -1, "invalid addresses");
 	}
 
