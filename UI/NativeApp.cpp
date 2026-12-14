@@ -2249,9 +2249,6 @@ bool Native_IsWindowHidden() {
 static constexpr float SMALL_WINDOW_DP = 600.0f;
 
 static float SmallWindowScale(int pixelWidth, int pixelHeight, float dpiScale) {
-	if (!g_Config.bShrinkIfWindowSmall) {
-		return 1.0f;
-	}
 	const float longestDp = std::max(pixelWidth, pixelHeight) * dpiScale;
 	return std::clamp(longestDp / SMALL_WINDOW_DP, 0.5f, 1.0f);
 }
