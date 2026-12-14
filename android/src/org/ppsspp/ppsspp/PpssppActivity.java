@@ -1281,6 +1281,10 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		// Really ugly workaround for VR issues when PPSSPP restarts. A graphics restart is fine, since the
 		// native shutdown takes OpenXR down too and the new activity sets it up again.
 		if (isVRDevice() && !restarting) {
+			// onStop only asked for the streams to close. Wait for that, or exit's static destructors can run under it.
+			if (initialized) {
+				NativeApp.audioShutdown();
+			}
 			System.exit(0);
 		}
 		Log.i(TAG, "onDestroy end");
