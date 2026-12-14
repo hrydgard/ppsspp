@@ -1321,8 +1321,9 @@ static bool ExpandLines(int vertexCount, int &numDecodedVerts, int vertsSize, u1
 
 	float dx = 1.0f;
 	float dy = 1.0f;
-	float du = 1.0f;
-	float dv = 1.0f;
+	// UVs are normalized here (only rectangles keep texels until expansion), so this is one texel.
+	float du = 1.0f / gstate_c.curTextureWidth;
+	float dv = 1.0f / gstate_c.curTextureHeight;
 
 	if (throughmode) {
 		dx = 1.0f;
