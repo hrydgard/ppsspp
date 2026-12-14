@@ -1412,7 +1412,8 @@ void DrawEngineCommon::SubmitCurve(const void *control_points, const void *indic
 		return;
 	}
 
-	u8 *temp_buffer = managedBuf.Allocate(sizeof(SimpleVertex) * num_points);
+	// NormalizeVertices decodes every vertex in the index range, at the decoder's stride.
+	u8 *temp_buffer = managedBuf.Allocate(origVDecoder->GetDecVtxFmt().stride * (index_upper_bound + 1 - index_lower_bound));
 	if (!temp_buffer) {
 		ERROR_LOG(Log::G3D, "Failed to allocate space for temp buffer, skipping curve draw");
 		return;
