@@ -121,6 +121,7 @@ enum class FrameSubmitType {
 // Per-frame data, round-robin so we can overlap submission with execution of the previous frame.
 struct FrameData {
 	bool skipSwap = false;
+	bool acquireTimedOut = false;  // Goes with skipSwap. Not a sign the swapchain is out of date.
 
 	std::mutex fenceMutex;
 	std::condition_variable fenceCondVar;
