@@ -23,6 +23,11 @@
 //
 // Relative paths are resolved against the app's Documents directory, which
 // `devicectl device copy to/from --domain-type appDataContainer` reaches. See frametests.py --ios.
+//
+// devicectl needs iOS 17. On older versions there's no way to launch an app with arguments without a
+// debugger, so an app started with none (tapped on the home screen) reads them from
+// Documents/ios-args.txt, one per line, and deletes it. Its output then goes to Documents/ios-log.txt,
+// and its exit code to Documents/ios-exit.txt when it's done. afcclient --documents reaches them.
 
 #import <UIKit/UIKit.h>
 
@@ -56,6 +61,29 @@ UIViewController *sharedViewController = nil;
 	chdir(documents.UTF8String);
 
 	NSArray<NSString *> *arguments = [NSProcessInfo processInfo].arguments;
+	const bool fromFile = arguments.count <= 1;
+	if (fromFile) {
+		NSString *argsPath = [documents stringByAppendingPathComponent:@"ios-args.txt"];
+		NSString *text = [NSString stringWithContentsOfFile:argsPath encoding:NSUTF8StringEncoding error:nil];
+		if (!text) {
+			// Nothing to do. Exiting at once looks like a crash, so stay up with a black screen instead.
+			return YES;
+		}
+		[[NSFileManager defaultManager] removeItemAtPath:argsPath error:nil];
+		[[NSFileManager defaultManager] removeItemAtPath:[documents stringByAppendingPathComponent:@"ios-exit.txt"] error:nil];
+		NSMutableArray<NSString *> *fileArgs = [NSMutableArray arrayWithObject:arguments.firstObject];
+		for (NSString *line in [text componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+			if (line.length) {
+				[fileArgs addObject:line];
+			}
+		}
+		arguments = fileArgs;
+		freopen("ios-log.txt", "w", stdout);
+		setvbuf(stdout, nullptr, _IOLBF, 0);
+		dup2(STDOUT_FILENO, STDERR_FILENO);
+		// A long run would otherwise lock the screen, which suspends the app.
+		application.idleTimerDisabled = YES;
+	}
 	std::vector<std::string> args;
 	for (NSString *arg in arguments) {
 		// --ios-clear=DIR deletes a folder under Documents first, since devicectl can't delete
@@ -72,7 +100,7 @@ UIViewController *sharedViewController = nil;
 		args.push_back(arg.UTF8String);
 	}
 
-	std::thread([args]() {
+	std::thread([args, fromFile]() {
 		std::vector<const char *> argv;
 		for (const std::string &arg : args) {
 			argv.push_back(arg.c_str());
@@ -81,6 +109,13 @@ UIViewController *sharedViewController = nil;
 		int ret = HeadlessMain((int)args.size(), argv.data());
 		fflush(stdout);
 		fflush(stderr);
+		if (fromFile) {
+			FILE *f = fopen("ios-exit.txt", "w");
+			if (f) {
+				fprintf(f, "%d\n", ret);
+				fclose(f);
+			}
+		}
 		exit(ret);
 	}).detach();
 	return YES;

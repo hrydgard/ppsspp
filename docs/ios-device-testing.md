@@ -51,16 +51,56 @@ idevicepair -u <udid> validate                   # trust the computer on the dev
    out of that folder and build again, and Xcode fetches new ones. To check:
    `security cms -D -i build-ios-device/Debug-iphoneos/PPSSPP.app/embedded.mobileprovision | grep <udid>`
 4. **Install** with `ideviceinstaller -u <udid> install build-ios-device/Debug-iphoneos/PPSSPP.app`.
-5. **Launch it by tapping the icon.** Launching from the command line (`idevicedebug`) needs the iOS 15
-   developer disk image, which current Xcode no longer ships. The first launch of a development build may
-   need the certificate trusted in Settings > General > VPN & Device Management.
+5. **Launch it** by tapping the icon, or from the command line once the developer disk image is mounted
+   (below). The first launch of a development build may need the certificate trusted in Settings > General
+   > VPN & Device Management.
+
+### Launching from the command line, and files
+
+Launching an app with arguments goes through the device's `debugserver`, which comes from the developer
+disk image for that iOS version. Current Xcode ships none for iOS 15 or 16 (Xcode 27 has no
+`Platforms/iPhoneOS.platform/DeviceSupport` folder at all). Older Xcodes (13.x for iOS 15) have it under
+`Contents/Developer/Platforms/iPhoneOS.platform/DeviceSupport/<version>/`, and
+[doronz88/DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage) mirrors them all, under
+`DeveloperDiskImages/<major.minor>/`. The device checks Apple's signature before mounting one, so a
+mirrored image that was tampered with is refused. The iPad Air 2 on iOS 15.8.8 takes the `15.8` one:
+
+```sh
+B=https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/main/DeveloperDiskImages/15.8
+curl -LO $B/DeveloperDiskImage.dmg -LO $B/DeveloperDiskImage.dmg.signature
+ideviceimagemounter -u <udid> mount DeveloperDiskImage.dmg DeveloperDiskImage.dmg.signature
+ideviceimagemounter -u <udid> list               # ImageSignature[1] once it's mounted
+```
+
+It stays mounted until the device reboots. Then:
+
+```sh
+idevicedebug -u <udid> run org.ppsspp.headless -- --graphics=metal dump.ppdmp   # -- before the app's options
+idevicedebug -u <udid> kill org.ppsspp.headless
+```
+
+`idevicedebug run` waits for the app to exit, prints its stdout, and ends with `Exit status: N`.
+
+`afcclient` reaches an app's files, for a development-signed app. Use `--container` with paths under
+`Documents/` (`--documents` refuses to list `/`), and put the commands after `--`, since afcclient would
+otherwise take their options for its own. It exits with 0 even when a command fails, so check the result:
+
+```sh
+afcclient -u <udid> --container org.ppsspp.headless -- ls -l Documents
+afcclient -u <udid> --container org.ppsspp.headless -- put dump.ppdmp Documents/dump.ppdmp
+afcclient -u <udid> --container org.ppsspp.headless -- get -r Documents/shots shots   # shots must not exist
+```
+
+`put -r DIR DEST` copies into `DEST/DIR` if `DEST` exists. `rm -r` asks for confirmation on stdin. Many
+commands go faster as one session, one per line on stdin (with `quit` at the end).
+`frametests.py --ios` does all of this for iOS 15 and 16 (see [frametest.md](frametest.md#running-on-ios)).
 
 ### Debugging on iOS 15 (not tried yet)
 
 The above gets logs and crash reports, not a debugger. If we need lldb on an iOS 15 device,
 [ios-deploy](https://github.com/ios-control/ios-deploy) (`brew install ios-deploy`) is the likely route.
 It's made for devices before iOS 17, and installs, launches and attaches lldb through the device's
-`debugserver`:
+`debugserver`, which needs the developer disk image above:
 
 ```sh
 ios-deploy -i <udid> --debug --bundle build-ios-device/Debug-iphoneos/PPSSPP.app   # install, launch, lldb
@@ -68,12 +108,9 @@ ios-deploy -i <udid> --noinstall --debug --bundle ...      # debug what's alread
 ios-deploy -i <udid> --justlaunch --bundle ... --args "--graphics=metal"
 ```
 
-The catch: `debugserver` comes from the developer disk image for that iOS version, which ios-deploy mounts,
-and current Xcode ships none (Xcode 27 has no `Platforms/iPhoneOS.platform/DeviceSupport` folder at all).
-The iOS 15 image (`DeveloperDiskImage.dmg` and its `.signature`) is in older Xcodes (13.x), under
-`Contents/Developer/Platforms/iPhoneOS.platform/DeviceSupport/15.x/`. Copying that folder into the
-current Xcode's (or pointing `DEVELOPER_DIR` at an Xcode that has one) should let ios-deploy find it. Its
-lookup has broken with new Xcodes before (an open issue about iOS 26, #608), so expect some fiddling.
+ios-deploy looks for the image in Xcode's `DeviceSupport` folder, so copy it there (as
+`DeviceSupport/15.8/`), or mount it first as above. Its lookup has broken with new Xcodes before (an
+open issue about iOS 26, #608), so expect some fiddling.
 
 ## When the app crashes at startup
 
