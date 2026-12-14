@@ -1820,7 +1820,7 @@ Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, G
 		if (fresh) {
 			break;
 		}
-		if (iter.contentsHash == imageHash && iter.tex->Width() == width && iter.tex->Height() == height && iter.tex->Format() == texFormat) {
+		if (iter.contentsHash == imageHash && iter.srcFormat == srcPixelFormat && iter.tex->Width() == width && iter.tex->Height() == height && iter.tex->Format() == texFormat) {
 			iter.frameNumber = frameNumber;
 			gpuStats.perFrame.numCachedUploads++;
 			return iter.tex;
@@ -1840,6 +1840,7 @@ Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, G
 		iter.frameNumber = frameNumber;
 		// We need to update the hash for future matching.
 		iter.contentsHash = imageHash;
+		iter.srcFormat = srcPixelFormat;
 		return iter.tex;
 	}
 
@@ -1870,7 +1871,7 @@ Draw::Texture *FramebufferManagerCommon::MakePixelTexture(const u8 *srcPixels, G
 
 	// INFO_LOG(Log::G3D, "Creating drawPixelsCache texture: %dx%d", tex->Width(), tex->Height());
 
-	DrawPixelsEntry entry{ tex, imageHash, frameNumber };
+	DrawPixelsEntry entry{ tex, imageHash, frameNumber, srcPixelFormat };
 	drawPixelsCache_.push_back(entry);
 	gpuStats.perFrame.numUploads++;
 	return tex;

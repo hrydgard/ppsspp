@@ -311,6 +311,8 @@ struct DrawPixelsEntry {
 	Draw::Texture *tex;
 	uint64_t contentsHash;
 	int frameNumber;
+	// The same bytes make different textures in different formats, even when the texture formats match.
+	GEBufferFormat srcFormat;
 };
 
 struct GPUDebugBuffer;
