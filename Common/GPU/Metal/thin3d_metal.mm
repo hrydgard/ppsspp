@@ -759,8 +759,14 @@ uint32_t MetalDrawContext::GetDataFormatSupport(DataFormat fmt) const {
 	case DataFormat::R16G16B16A16_FLOAT:
 	case DataFormat::R8_UNORM:
 	case DataFormat::R16_FLOAT:
-	case DataFormat::R32_FLOAT:
 		support |= FMT_RENDERTARGET | FMT_AUTOGEN_MIPS;
+		break;
+	case DataFormat::R32_FLOAT:
+		// Mipmap generation filters, and Apple GPUs before Apple9 can't filter 32-bit float.
+		support |= FMT_RENDERTARGET;
+		if (rm_->SupportsAppleFamily(MTLGPUFamilyApple9)) {
+			support |= FMT_AUTOGEN_MIPS;
+		}
 		break;
 	default:
 		break;
@@ -1128,7 +1134,8 @@ void MetalDrawContext::CopyFramebufferImage(Framebuffer *srcfb, int level, int x
 			const bool depth = copyDepth;
 			const MTLBlitOption option = depth ? MTLBlitOptionDepthFromDepthStencil : MTLBlitOptionStencilFromDepthStencil;
 			const int bytesPerRow = width * (depth ? 4 : 1);
-			MetalPushAlloc alloc = rm_->Push().Allocate(bytesPerRow * height, 16);
+			// Apple2 needs 64-byte alignment for texture-to-buffer copies (16 on later families).
+			MetalPushAlloc alloc = rm_->Push().Allocate(bytesPerRow * height, 64);
 			rm_->CopyTextureToBuffer(src->depth, level, srcOrigin, size, alloc.buffer, alloc.offset, bytesPerRow, bytesPerRow * height, option);
 			rm_->CopyBufferToTexture(alloc.buffer, alloc.offset, bytesPerRow, bytesPerRow * height, size, dst->depth, 0, dstLevel, dstOrigin, option, false);
 		}

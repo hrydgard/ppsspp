@@ -79,6 +79,7 @@ private:
 
 	// Hardware texture scaling, with the same compute shaders as the Vulkan backend.
 	void CompileScalingShader();
+	void LoadScalingShader();
 	void ClearScalingShaders();
 	bool HasScalingShader() const { return singlePassCS_ != nil || !multipassCS_.empty(); }
 	id<MTLComputePipelineState> CompileComputeShader(const std::string &source, const char *tag);

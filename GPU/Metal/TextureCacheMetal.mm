@@ -145,12 +145,26 @@ id<MTLComputePipelineState> TextureCacheMetal::CompileComputeShader(const std::s
 	id<MTLComputePipelineState> pipeline = [rm_->Device() newComputePipelineStateWithFunction:function error:&nsError];
 	if (!pipeline) {
 		ERROR_LOG(Log::G3D, "Failed to create texture scaling pipeline %s: %s", tag, nsError.localizedDescription.UTF8String);
+		return nil;
+	}
+	// NNEDI3 4x needs about 19.5 KB of threadgroup memory, more than the 16 KB of Apple2 and Apple3, so it isn't available there.
+	if (pipeline.staticThreadgroupMemoryLength > rm_->Device().maxThreadgroupMemoryLength) {
+		ERROR_LOG(Log::G3D, "Texture scaling shader %s needs %d bytes of threadgroup memory, the GPU has %d", tag, (int)pipeline.staticThreadgroupMemoryLength, (int)rm_->Device().maxThreadgroupMemoryLength);
+		return nil;
 	}
 	return pipeline;
 }
 
 // Compiles synchronously, which only happens when the setting changes or the game starts.
 void TextureCacheMetal::CompileScalingShader() {
+	LoadScalingShader();
+	// A GPU upscaler the device can't run means no scaling, not the CPU scaler.
+	if (g_Config.bTexHardwareScaling && !HasScalingShader()) {
+		standardScaleFactor_ = 1;
+	}
+}
+
+void TextureCacheMetal::LoadScalingShader() {
 	if (!rm_) {
 		return;
 	}
@@ -395,8 +409,9 @@ void TextureCacheMetal::BuildTexture(TexCacheEntry *const entry) {
 
 	int tw, th;
 	plan.GetMipSize(0, &tw, &th);
-	tw = std::min(tw, 16384);
-	th = std::min(th, 16384);
+	const int maxSize = (int)draw_->GetDeviceCaps().maxTextureSize;
+	tw = std::min(tw, maxSize);
+	th = std::min(th, maxSize);
 
 	MTLTextureDescriptor *td = [MTLTextureDescriptor new];
 	td.textureType = plan.depth > 1 ? MTLTextureType3D : MTLTextureType2D;
