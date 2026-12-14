@@ -34,10 +34,10 @@
 #include "Core/Loaders.h"
 
 // The XMB reads every entry when it opens the list.
-static constexpr size_t MAX_IMAGES = 50;
+static constexpr size_t MAX_IMAGES = 150;
 // Images that aren't PSP games (other consoles' discs, UMD Video) don't count towards MAX_IMAGES,
 // but have to be opened to find out.
-static constexpr size_t MAX_IMAGES_TO_OPEN = 150;
+static constexpr size_t MAX_IMAGES_TO_OPEN = 200;
 static constexpr s64 MAX_PART_SIZE = 16 * 1024 * 1024;
 
 static const char * const EBOOT_NAME = "EBOOT.PBP";
@@ -280,9 +280,17 @@ std::vector<PSPFileInfo> DiscImageMemstickFileSystem::GetDirListing(std::string_
 	const std::vector<std::string_view> components = SplitPath(path);
 	if (IsInGameFolder(components) && components.size() == 2) {
 		WaitForScan();
-		for (const Image &image : images_) {
-			listing.push_back(MakeInfo(image, PathKind::IMAGE_FOLDER));
+		// Before the real folders, after "." and "..".
+		size_t insertPos = 0;
+		while (insertPos < listing.size() && (listing[insertPos].name == "." || listing[insertPos].name == "..")) {
+			insertPos++;
 		}
+		std::vector<PSPFileInfo> imageFolders;
+		imageFolders.reserve(images_.size());
+		for (const Image &image : images_) {
+			imageFolders.push_back(MakeInfo(image, PathKind::IMAGE_FOLDER));
+		}
+		listing.insert(listing.begin() + insertPos, imageFolders.begin(), imageFolders.end());
 	}
 	return listing;
 }

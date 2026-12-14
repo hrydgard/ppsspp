@@ -356,7 +356,7 @@ extern const std::string INDEX_FILENAME;
 
 // The folder whose disc images go in the XMB's game list. Empty for none, or if it's not the XMB we boot.
 static Path GetXMBDiscImageFolder() {
-	if (g_CoreParameter.fileToStart.GetFilename() != "vshmain.prx") {
+	if (g_CoreParameter.fileToStart.GetFilename() != "vshmain.prx" || g_Config.iXmbDiscImageSource == (int)XmbDiscImageSource::OFF) {
 		return Path();
 	}
 	const Path memstickISO = g_Config.memStickDirectory / "ISO";

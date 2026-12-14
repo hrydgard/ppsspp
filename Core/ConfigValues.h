@@ -342,8 +342,9 @@ enum class RemoteISOShareType : int {
 
 // Where the disc images in the XMB's game list come from.
 enum class XmbDiscImageSource : int {
-	CURRENT_FOLDER = 0,  // Config::currentDirectory
-	MEMSTICK_ISO = 1,  // ms0:/ISO, like custom firmware
+	OFF = 0,
+	CURRENT_FOLDER = 1,  // Config::currentDirectory
+	MEMSTICK_ISO = 2,  // ms0:/ISO, like custom firmware
 };
 
 enum class GameBrowserViewMode : int {

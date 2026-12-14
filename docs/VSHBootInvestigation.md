@@ -96,8 +96,8 @@ Two separate things:
   back to the XMB, as on a PSP. The Saved Data Utility lists saves: it needed the raw stick device
   `msstor0p1:/` (pspautotests `io/msstor/msstor`) and `sceSdGetLastIndex` without a key.
   PSP disc images (ISO, CSO, ZSO, CHD) in PPSSPP's current games folder, or in `ms0:/ISO`
-  (`XmbDiscImageSource`, on the PSP firmware screen), are in the list too: the newest ones, up to
-  `MAX_IMAGES`. `DiscImageMemstickFileSystem` is `ms0:` with a made-up folder in `PSP/GAME` for each,
+  (`XmbDiscImageSource`, on the PSP firmware screen, which can also turn it off), are in the list
+  too, before the real folders: the newest ones, up to `MAX_IMAGES`. `DiscImageMemstickFileSystem` is `ms0:` with a made-up folder in `PSP/GAME` for each,
   holding an `EBOOT.PBP` with the disc's icon, pictures, sound and `PARAM.SFO`. The `PARAM.SFO` has its
   category changed from UG to MG (or "The data is corrupted") and its `PSP_SYSTEM_VER` lowered (or the
   XMB wants a system update). Launching one boots the disc image, and the XMB comes back with
