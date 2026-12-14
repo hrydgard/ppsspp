@@ -786,6 +786,10 @@ bool CISOFileBlockDevice::ReadBlock(int blockNumber, u8 *outPtr, bool uncached)
 		z.next_out = frameSize == (u32)GetBlockSize() ? outPtr : zlibBuffer;
 		z.avail_out = frameSize;
 		z.next_in = readBuffer;
+		if (z.next_out == zlibBuffer) {
+			// A failed inflate leaves it half overwritten.
+			zlibBufferFrame = numFrames;
+		}
 
 		int status = inflate(&z, Z_FINISH);
 		if (status != Z_STREAM_END) {
@@ -905,6 +909,10 @@ bool CISOFileBlockDevice::ReadBlocks(u32 minBlock, int count, u8 *outPtr) {
 			z.next_out = frameBlocks == blocksPerFrame ? outPtr : zlibBuffer;
 			z.avail_out = frameSize;
 			z.next_in = rawBuffer;
+			if (z.next_out == zlibBuffer) {
+				// A failed inflate leaves it half overwritten.
+				zlibBufferFrame = numFrames;
+			}
 
 			int status = inflate(&z, Z_FINISH);
 			if (status != Z_STREAM_END) {
