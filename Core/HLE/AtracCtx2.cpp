@@ -891,8 +891,8 @@ u32 Atrac2::DecodeInternal(u32 outbufAddr, int *SamplesNum, int *finish) {
 	context_->codec.inBuf = inAddr;
 	context_->codec.outBuf = outbufAddr;
 
-	// The decoder reads a whole frame.
-	if (!Memory::IsValidRange(inAddr, info.sampleSize)) {
+	// The decoder reads a whole frame. info is in guest memory, and a size of 0 would pass any address.
+	if (info.sampleSize == 0 || !Memory::IsValidRange(inAddr, info.sampleSize)) {
 		ERROR_LOG(Log::Atrac, "DecodeInternal: Bad inAddr %08x (frame size %d)", inAddr, info.sampleSize);
 		return SCE_ERROR_ATRAC_API_FAIL;
 	}
