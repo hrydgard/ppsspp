@@ -668,8 +668,14 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			window.setNavigationBarContrastEnforced(true);  // we do want this on the nav bar, for now.
 		}
 
-		window.setStatusBarColor(Color.TRANSPARENT);
-		window.setNavigationBarColor(0x80000000);
+		// setStatusBarColor makes a binder call (setTaskDescription) even when the color doesn't change,
+		// and this runs on every focus and configuration change. That call has been slow enough to ANR.
+		if (window.getStatusBarColor() != Color.TRANSPARENT) {
+			window.setStatusBarColor(Color.TRANSPARENT);
+		}
+		if (window.getNavigationBarColor() != 0x80000000) {
+			window.setNavigationBarColor(0x80000000);
+		}
 
 		controller.setSystemBarsBehavior(
 			WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
