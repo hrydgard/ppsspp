@@ -54,7 +54,8 @@ What's new in 2.0.1
   - Firmware 1.00 can boot the XMB ([#23341]). Firmware updaters are no longer started as games, and the install screen shows the installed firmware and can launch the XMB ([#23316])
 
 - Performance
-  - Fixed slowdowns in 2.0 on phones, in Wipeout Pure, God of War, Burnout Dominator and others ([#23384], [#23413])
+  - Fixed slowdowns in 2.0 on phones, in Wipeout Pure, God of War, Burnout Dominator and others ([#23384], [#23413]). Vulkan no longer uses centroid sampling, which slowed down many mid- and high-end phones ([#23379])
+  - Fast memory is turned back on for everyone who had turned it off, since the CPU emulation is much slower without it. The setting moved to the developer settings ([#23441])
   - MotorStorm: Arctic Edge and MX vs. ATV Untamed are much faster at higher rendering resolutions ([#23395], [#23399]), and so is the blur in Dragon Ball Z: Tenkaichi Tag Team ([#23400])
   - OpenGL on Mali is much faster in games that copy the screen a lot, like God of War: Chains of Olympus and Jak and Daxter ([#23464], [#23465]). Curved surfaces are faster on Mali ([#23449])
   - Audio is mixed on the emulation thread by default, which is faster on phones ([#23416], [#23440])
@@ -70,7 +71,6 @@ What's new in 2.0.1
 
 - User interface
   - "Take screenshot" in the pause menu ([#23341]). Slider values can be typed with the system keyboard on Android ([#23382], [#23338]). Popups stay centered when the window is resized ([#23448])
-  - The Fast memory setting moved to the developer settings ([#23441])
   - A leftover assets folder from an older version no longer slows everything down ([#23371])
 
 - Platform support
@@ -929,3 +929,4 @@ See [history.md](history.md).
 [#23464]: https://github.com/hrydgard/ppsspp/issues/23464 "OpenGL: Copy color between framebuffers with glCopyTexSubImage2D"
 [#23465]: https://github.com/hrydgard/ppsspp/issues/23465 "OpenGL: Blit depth before the current pass when it hasn't used depth yet"
 [#23466]: https://github.com/hrydgard/ppsspp/issues/23466 "Line expansion: Offset UVs by one texel again, not the whole texture"
+[#23379]: https://github.com/hrydgard/ppsspp/issues/23379 "Vulkan: Stop interpolating texture coordinates and colors at the centroid"
