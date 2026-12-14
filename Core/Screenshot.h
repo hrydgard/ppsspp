@@ -54,6 +54,7 @@ const u8 *ConvertBufferToScreenshot(const GPUDebugBuffer &buf, bool alpha, u8 *&
 // If the callback is passed in, the saving action happens on a background thread.
 void ScheduleScreenshot(const Path &filename, ScreenshotFormat fmt, ScreenshotType type, int maxRes, std::function<void(ScreenshotResult)> &&callback);
 
+// Returns true if it read back a framebuffer, successfully or not, which can end the current render pass.
 bool ScreenshotNotifyPostGameRender(Draw::DrawContext *draw);
 bool ScreenshotNotifyEndOfFrame(Draw::DrawContext *draw);
 
