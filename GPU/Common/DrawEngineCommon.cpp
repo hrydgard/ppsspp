@@ -212,12 +212,8 @@ bool DrawEngineCommon::TestBoundingBox(const void *vdata, const void *inds, int 
 
 	if ((vertType & 0xFFFFFF) == GE_VTYPE_POS_FLOAT && !inds) {
 		// Most games that use bbox use floating point bboxes (Outrun, Tekken 6, Smash Court Tennis 3, Need for Speed Carbon etc).
-		// Misaligned float loads fault on 32-bit ARM.
-		if (((uintptr_t)vdata & 3) == 0) {
-			verts = (float *)vdata;
-		} else {
-			memcpy(verts, vdata, sizeof(float) * 3 * vertexCount);
-		}
+		// memcpy(verts, vdata, sizeof(float) * 3 * vertexCount);
+		verts = (float *)vdata;
 	} else if ((vertType & 0xFFFFFF) == GE_VTYPE_POS_8BIT && !inds) {
 		const s8 *vtx = (const s8 *)vdata;
 		for (int i = 0; i < vertexCount * 3; i++) {
@@ -839,9 +835,7 @@ bool DrawEngineCommon::TestBoundingBoxThrough(GEPrimitiveType prim, const void *
 		switch (vertType & GE_VTYPE_POS_MASK) {
 		case GE_VTYPE_POS_FLOAT:
 		{
-			// The game's pointer may be misaligned.
-			float pos[3];
-			memcpy(pos, (const u8 *)vdata + stride * index + posOffset, sizeof(pos));
+			const float *pos = (const float*)((const u8 *)vdata + stride * index + posOffset);
 			x = pos[0];
 			y = pos[1];
 			z = pos[2];
@@ -948,9 +942,7 @@ bool DrawEngineCommon::EstimateThroughPrimSafeSize(const void *verts, const void
 		}
 		case GE_VTYPE_POS_FLOAT:
 		{
-			// The game's pointer may be misaligned.
-			float pos[2];
-			memcpy(pos, posPtr, sizeof(pos));
+			const float_le *pos = (const float_le *)posPtr;
 			x = pos[0];
 			y = pos[1];
 			break;

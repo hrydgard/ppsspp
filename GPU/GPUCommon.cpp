@@ -1510,7 +1510,7 @@ void GPUCommon::Execute_BoundingBox(u32 op, u32 diff) {
 	const VertexDecoder *dec = drawEngineCommon_->GetVertexDecoder(vertType);
 	int bytesRead = (useInds ? 1 : dec->VertexSize()) * count;
 
-	if (!Memory::IsValidRange(gstate_c.vertexAddr, bytesRead)) {
+	if (!Memory::IsValidRange(gstate_c.vertexAddr, bytesRead) || IsMisalignedFloatVertexData(gstate_c.vertexAddr, vertType)) {
 		ERROR_LOG(Log::G3D, "Bad bounding box data: %06x", count);
 		// Data seems invalid. Let's assume the box test passed.
 		currentList->bboxResult = true;
