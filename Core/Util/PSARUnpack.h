@@ -93,6 +93,12 @@ struct PSARUnpackOptions {
 	// created without checking for them first, and written on several threads. Through Android's
 	// storage framework every check and create is a slow round trip, so this saves most of the time.
 	bool outputDirIsEmpty = false;
+	// Refuse an archive that's stored decrypted, which skips the hash checks. For installs nobody
+	// asked for, like the automatic one from a game's disc.
+	bool requireEncrypted = false;
+	// InstallFirmware: only replace the installed firmware if the archive's own version is newer
+	// than this (as FirmwareVersionToInt gives it). 0 for any.
+	int mustBeNewerThan = 0;
 };
 
 struct PSARUnpackStats {
