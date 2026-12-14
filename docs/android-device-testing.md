@@ -224,11 +224,30 @@ Two things about reading such a profile on an in-order core like the Cortex-A53:
 ## VR (Quest)
 
 - The VR flavor is a separate package: `./gradlew :android:assembleVrDebug`, installing as
-  `org.ppsspp.ppssppvr`. It can sit alongside the normal build.
+  `org.ppsspp.ppssppvr`. It can sit alongside the normal build. For running games, build
+  `assembleVrOptimized` instead (optimized native code, debug-signed, in
+  `android/build/outputs/apk/vr/optimized/`). `Tools/android_run.py` only knows the normal package,
+  so install and start it by hand:
+
+      adb install -r -d android/build/outputs/apk/vr/optimized/android-vr-optimized.apk
+      adb shell am start -S -n org.ppsspp.ppssppvr/org.ppsspp.ppsspp.PpssppActivity
+
+- **Wireless adb** (`adb tcpip 5555`, then `adb connect IP:5555`) is lost whenever the headset
+  reboots, and its address can change between sessions. Get it from the headset over USB with
+  `adb -d shell ip -f inet addr show wlan0` rather than reusing the old one. `adb mdns services`
+  lists every device on the network with wireless debugging on, not just the headset, so an
+  `unauthorized` entry there may be a phone or TV that is waiting for its own prompt. With the
+  headset on USB and Wi-Fi at once, every command needs `-d` (USB) or `-s IP:5555`, or it fails
+  with `more than one device/emulator`.
+- Stopping a Gradle build from a script that runs it in the background (TaskStop) leaves its `ninja` and
+  `clang` running until the build is done. Wait for `ninja` to exit before switching branches: a
+  file checked out while it is being compiled gets an object newer than the new source, and the
+  next build keeps the stale object.
 - `adb exec-out screencap` returns solid black for an immersive app - it captures the 2D panel
   layer, which such an app does not have. Use the runtime's own line instead: a logcat entry like
   `VrApi: FPS=73/72 ... App=2.67ms` proves frames are being submitted and how much GPU time the app
-  spent on them. Zero app time means the render loop is not producing.
+  spent on them. Zero app time means the render loop is not producing. Grep the whole buffer
+  (`adb logcat -d | grep FPS=`); the Quest logs so much that `-t 400` often misses it.
 - `am start` makes the activity `topResumedActivity`, but the shell keeps focus, so the app never
   gets a surface and the render loop does not restart. Re-entering an immersive app has to be done
   from inside the headset. A fresh `am start -S` after a `force-stop` does work.

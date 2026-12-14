@@ -221,7 +221,8 @@ Path Recorder::WriteRecording() {
 	// A replay looks compat.ini up by this ID, so a PS1 game's dump gets the PS1 emulator's settings. The file
 	// name keeps the game's own.
 	const std::string gameID = PSP_CoreParameter().fileType == IdentifiedFileType::PSP_PS1_PBP ? POPS_COMPAT_ID : g_paramSFO.GetDiscID();
-	strncpy(header.gameID, gameID.c_str(), sizeof(header.gameID));
+	// Not null terminated when it fills the field (readers use strnlen).
+	memcpy(header.gameID, gameID.data(), std::min(gameID.size(), sizeof(header.gameID)));
 	fwrite(&header, sizeof(header), 1, fp);
 
 	u32 sz = (u32)commands.size();
