@@ -2244,13 +2244,13 @@ bool Native_IsWindowHidden() {
 	return g_windowHidden;
 }
 
-// In a small window, the UI shrinks along with the window's longest side once that's below this many dp,
-// down to half the chosen scale.
-static constexpr float SMALL_WINDOW_DP = 600.0f;
+// In a small window, the UI shrinks once the window's longest side is below this many dp, with the square
+// of the ratio so it gets going quickly, down to half the chosen scale (reached at about 70% of it).
+static constexpr float SMALL_WINDOW_DP = 700.0f;
 
 static float SmallWindowScale(int pixelWidth, int pixelHeight, float dpiScale) {
-	const float longestDp = std::max(pixelWidth, pixelHeight) * dpiScale;
-	return std::clamp(longestDp / SMALL_WINDOW_DP, 0.5f, 1.0f);
+	const float ratio = std::max(pixelWidth, pixelHeight) * dpiScale / SMALL_WINDOW_DP;
+	return std::clamp(ratio * ratio, 0.5f, 1.0f);
 }
 
 int Native_AddOutput(OutputRole role, const Draw::SwapchainDesc &desc) {
