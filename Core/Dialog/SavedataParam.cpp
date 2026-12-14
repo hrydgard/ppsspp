@@ -534,7 +534,7 @@ int SavedataParam::Save(SceUtilitySavedataParam* param, const std::string &saveD
 	if (tmpDataSize != 0)
 		memcpy(updatedList, tmpDataOrig, std::min(tmpDataSize, FILE_LIST_TOTAL_SIZE));
 	if (tmpDataSize < FILE_LIST_TOTAL_SIZE)
-		memset(updatedList + tmpDataSize, 0, FILE_LIST_TOTAL_SIZE - tmpDataSize);
+		memset((u8 *)updatedList + tmpDataSize, 0, FILE_LIST_TOTAL_SIZE - tmpDataSize);
 	// Leave a hash there and unchanged if it was already there.
 	if (secureMode && param->dataBuf.IsValid()) {
 		const std::string saveFilename = GetFileName(param);
