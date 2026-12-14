@@ -272,6 +272,34 @@ void GLRenderManager::CopyFramebuffer(GLRFramebuffer *src, GLRect2D srcRect, GLR
 	steps_.push_back(step);
 }
 
+// Whether the depth buffer's contents matter to, or are changed by, anything recorded in the pass so far.
+static bool PassHasUsedDepth(const GLRStep &step) {
+	// Passes start with the depth test off.
+	bool depthTest = false;
+	for (const GLRRenderData &c : step.commands) {
+		switch (c.cmd) {
+		case GLRRenderCommand::DEPTH:
+			depthTest = c.depth.enabled != 0;
+			break;
+		case GLRRenderCommand::CLEAR:
+			if (c.clear.clearMask & GL_DEPTH_BUFFER_BIT) {
+				return true;
+			}
+			break;
+		case GLRRenderCommand::INVALIDATE:
+			return true;
+		case GLRRenderCommand::DRAW:
+			if (depthTest) {
+				return true;
+			}
+			break;
+		default:
+			break;
+		}
+	}
+	return false;
+}
+
 void GLRenderManager::BlitFramebuffer(GLRFramebuffer *src, GLRect2D srcRect, GLRFramebuffer *dst, GLRect2D dstRect, int aspectMask, bool filter, const char *tag) {
 	GLRStep *step = new GLRStep{ GLRStepType::BLIT };
 	step->blit.srcRect = srcRect;
@@ -285,6 +313,17 @@ void GLRenderManager::BlitFramebuffer(GLRFramebuffer *src, GLRect2D srcRect, GLR
 	bool fillsDst = dst && dstRect.x == 0 && dstRect.y == 0 && dstRect.w == dst->width && dstRect.h == dst->height;
 	if (!fillsDst)
 		step->dependencies.insert(dst);
+
+	// Depth often gets copied into a framebuffer just after the first draws to it, which may not use depth. Blit
+	// before the pass then, since splitting it in two is expensive on tiled GPUs. Colin McRae Rally 2005 does this
+	// twice per frame.
+	GLRStep *pass = curRenderStep_;
+	if (aspectMask == GL_DEPTH_BUFFER_BIT && src != dst && pass && !steps_.empty() && steps_.back() == pass &&
+		pass->stepType == GLRStepType::RENDER && pass->render.framebuffer == dst &&
+		pass->render.depth == GLRRenderPassAction::KEEP && !PassHasUsedDepth(*pass)) {
+		steps_.insert(steps_.end() - 1, step);
+		return;
+	}
 	steps_.push_back(step);
 }
 
