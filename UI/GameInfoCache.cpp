@@ -43,6 +43,7 @@
 #include "Core/System.h"
 #include "Core/Util/GameDB.h"
 #include "Core/Loaders.h"
+#include "Core/HLE/sceUmd.h"
 #include "Core/Util/GameManager.h"
 #include "Core/Util/PSARUnpack.h"
 #include "Core/Util/RecentFiles.h"
@@ -952,6 +953,20 @@ handleELF:
 				// Alright, let's fetch the PARAM.SFO.
 				if (flags_ & GameInfoFlags::PARAM_SFO) {
 					std::string paramSFOcontents;
+
+					// For launching: a disc with both a game and video asks which to start. Two small reads,
+					// with the directory tree already loaded.
+					u32 discType = 0;
+					bool bootable = false;
+					if (fileType == IdentifiedFileType::PSP_ISO) {
+						discType = DetectUmdDiscType(&umd, "");
+						bootable = (discType & PSP_UMD_TYPE_VIDEO) && UmdHasBootableGame(&umd);
+					}
+					{
+						std::lock_guard<std::mutex> lock(info_->lock);
+						info_->umdDiscType = discType;
+						info_->umdHasBootableGame = bootable;
+					}
 
 					if (ReadFileToString(&umd, join(gameRoot, "PARAM.SFO"), &paramSFOcontents, nullptr)) {
 						{
