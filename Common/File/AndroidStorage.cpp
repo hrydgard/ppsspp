@@ -29,7 +29,8 @@ static jmethodID computeRecursiveDirectorySize;
 // A global ref owned by whoever calls Android_StorageSetActivity, who may replace it and delete the old
 // one at any time. So we only look at it under the mutex, and call with a local ref of our own.
 static jobject g_nativeActivity;
-static std::mutex g_nativeActivityLock;
+// Never destroyed: other threads (the recent files scan) can still be checking files while exit runs the static destructors.
+static std::mutex &g_nativeActivityLock = *new std::mutex();
 static jclass g_classContentUri;
 
 void Android_StorageSetActivity(jobject nativeActivity) {
