@@ -81,7 +81,10 @@ bool AndroidAudio_Recording_SetSampleRate(AndroidAudioState *state, int sampleRa
 		ERROR_LOG(Log::Audio, "AndroidAudioState not initialized, cannot set recording sample rate");
 		return false;
 	}
-	state->input_sample_rate = sampleRate;
+	{
+		std::lock_guard<std::mutex> guard(g_ctxMutex);
+		state->input_sample_rate = sampleRate;
+	}
 	INFO_LOG(Log::Audio, "AndroidAudio_Recording_SetSampleRate=%d", sampleRate);
 	return true;
 }
