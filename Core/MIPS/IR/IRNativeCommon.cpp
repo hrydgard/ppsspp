@@ -540,6 +540,11 @@ IRNativeJit::IRNativeJit(MIPSState *mipsState)
 
 void IRNativeJit::Init(IRNativeBackend &backend) {
 	backend_ = &backend;
+	if (!backend.CodeBlock().GetBasePtr()) {
+		ERROR_LOG(Log::JIT, "Couldn't allocate the JIT's code space");
+		failed_ = true;
+		return;
+	}
 	backend_->SetProfiling(profiling_);
 	backend_->SetMIPSState(mips_);
 	backend_->GenerateFixedCode(mips_);

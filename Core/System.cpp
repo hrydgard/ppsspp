@@ -629,7 +629,13 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	LoadGameSymbolsIfEnabled();
 
 	currentMIPS = &mipsr4k;
+	const CPUCore requestedCore = g_CoreParameter.cpuCore;
 	mipsr4k.Reset();
+	if (g_CoreParameter.cpuCore != requestedCore) {
+		auto er = GetI18NCategory(I18NCat::ERRORS);
+		*errorString = er->T("JitOutOfMemory", "Not enough memory to start the JIT. Close other apps, or restart the device.");
+		return false;
+	}
 
 	CoreTiming::Init(&mipsr4k);
 	MMIO::Init();

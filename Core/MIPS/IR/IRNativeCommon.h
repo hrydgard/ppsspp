@@ -250,6 +250,9 @@ public:
 	const u8 *GetCodeBase() const override;
 	void GetStats(JitStats *stats) const override;
 
+	// The code space couldn't be allocated (out of address space on 32-bit), so nothing can run.
+	bool Failed() const { return failed_; }
+
 protected:
 	void Init(IRNativeBackend &backend);
 	CompileResult CompileTargetBlock(int block_num, const std::vector<IRInst> &instructions) override;
@@ -287,6 +290,7 @@ protected:
 	int64_t totalSamples_ = 0;
 
 	IRNativeBackend *backend_ = nullptr;
+	bool failed_ = false;
 	IRNativeHooks hooks_;
 };
 

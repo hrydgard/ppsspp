@@ -28,6 +28,8 @@
 #endif
 
 #include "Common/CommonTypes.h"
+#include "Common/Data/Text/I18n.h"
+#include "Common/System/OSD.h"
 #include "Common/Math/SIMDHeaders.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
@@ -335,17 +337,25 @@ void MIPSState::Init() {
 	if (IsMediaEngine()) {
 		// Replacement hooks are only the main CPU's.
 		const CPUCore core = PSP_CoreParameter().cpuCore;
+		jit = nullptr;
 		if ((core == CPUCore::JIT || core == CPUCore::JIT_IR) && MIPSComp::NativeJitRunsMediaEngine()) {
 			jit = MIPSComp::CreateNativeJit(this);
-		} else if (core != CPUCore::INTERPRETER) {
+		}
+		// Also if the native JIT is out of address space, which in practice means 32-bit, where the ME doesn't use it.
+		if (!jit && core != CPUCore::INTERPRETER) {
 			jit = new MIPSComp::IRInterpreterJit(this);
-		} else {
-			jit = nullptr;
 		}
 		return;
 	}
 	if (PSP_CoreParameter().cpuCore == CPUCore::JIT || PSP_CoreParameter().cpuCore == CPUCore::JIT_IR) {
 		jit = MIPSComp::CreateNativeJit(this);
+		if (!jit) {
+			// Out of address space (32-bit). At boot, CPU_Init fails on this. Later (a savestate load), keep going.
+			ERROR_LOG(Log::CPU, "Not enough memory for the JIT, switching to the interpreter");
+			auto er = GetI18NCategory(I18NCat::ERRORS);
+			g_OSD.Show(OSDType::MESSAGE_ERROR, er->T("JitOutOfMemory", "Not enough memory to start the JIT. Close other apps, or restart the device."));
+			PSP_CoreParameter().cpuCore = CPUCore::INTERPRETER;
+		}
 	} else if (PSP_CoreParameter().cpuCore == CPUCore::IR_INTERPRETER) {
 		jit = new MIPSComp::IRInterpreterJit(this);
 	} else {
@@ -415,6 +425,10 @@ void MIPSState::UpdateCore(CPUCore desired) {
 	case CPUCore::JIT_IR:
 		INFO_LOG(Log::CPU, "Switching to JIT%s", PSP_CoreParameter().cpuCore == CPUCore::JIT_IR ? " IR" : "");
 		newjit = MIPSComp::CreateNativeJit(this);
+		if (!newjit) {
+			ERROR_LOG(Log::CPU, "Not enough memory for the JIT, switching to the interpreter");
+			PSP_CoreParameter().cpuCore = CPUCore::INTERPRETER;
+		}
 		break;
 
 	case CPUCore::IR_INTERPRETER:
