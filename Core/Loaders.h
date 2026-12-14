@@ -179,6 +179,7 @@ u32 DetectUmdDiscType(FileLoader *fileLoader);
 bool UmdHasBootableGame(FileLoader *fileLoader);
 // The same for an image that's already open.
 bool UmdHasBootableGame(std::shared_ptr<BlockDevice> bd);
+bool UmdHasBootableGame(IFileSystem *umd);
 
 enum class ArchiveType {
 	ZIP,

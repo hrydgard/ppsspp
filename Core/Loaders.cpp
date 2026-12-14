@@ -491,17 +491,21 @@ bool UmdHasBootableGame(FileLoader *fileLoader) {
 bool UmdHasBootableGame(std::shared_ptr<BlockDevice> bd) {
 	SequentialHandleAllocator handles;
 	ISOFileSystem umd(&handles, bd);
+	return UmdHasBootableGame(&umd);
+}
+
+bool UmdHasBootableGame(IFileSystem *umd) {
 	for (const char *path : { "/PSP_GAME/SYSDIR/EBOOT.BIN", "/PSP_GAME/SYSDIR/BOOT.BIN" }) {
-		if (!umd.GetFileInfo(path).exists) {
+		if (!umd->GetFileInfo(path).exists) {
 			continue;
 		}
-		const int handle = umd.OpenFile(path, FILEACCESS_READ);
+		const int handle = umd->OpenFile(path, FILEACCESS_READ);
 		if (handle < 0) {
 			continue;
 		}
 		u8 head[4]{};
-		const size_t read = umd.ReadFile(handle, head, sizeof(head));
-		umd.CloseFile(handle);
+		const size_t read = umd->ReadFile(handle, head, sizeof(head));
+		umd->CloseFile(handle);
 		if (read == sizeof(head) && (memcmp(head, "~PSP", 4) == 0 || memcmp(head, "\x7F" "ELF", 4) == 0)) {
 			return true;
 		}
