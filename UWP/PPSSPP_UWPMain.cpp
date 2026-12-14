@@ -252,20 +252,6 @@ void PPSSPP_UWPMain::OnMouseWheel(float delta) {
 	// KeyInputFlags::UP is now sent automatically afterwards for mouse wheel events, see NativeKey.
 }
 
-bool PPSSPP_UWPMain::OnBackRequested() {
-	if (NativeIsAtTopLevel())
-		return false;
-
-	KeyInput key{};
-	key.deviceId = DEVICE_ID_DEFAULT;
-	key.keyCode = NKCODE_BACK;
-	key.flags = KeyInputFlags::DOWN;
-	NativeKey(key);
-	key.flags = KeyInputFlags::UP;
-	NativeKey(key);
-	return true;
-}
-
 void PPSSPP_UWPMain::OnTouchEvent(TouchInputFlags flags, int touchId, float x, float y, double timestamp) {
 	// We get the coordinate in Windows' device independent pixels already. So let's undo that,
 	// and then apply our own "dpi".

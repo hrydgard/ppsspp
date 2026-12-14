@@ -151,7 +151,10 @@ void App::SetWindow(const CoreWindow& window) {
 }
 
 void App::App_BackRequested(const IInspectable& sender, const BackRequestedEventArgs& e) {
-	e.Handled(m_main ? m_main->OnBackRequested() : true);
+	// Always handled, so the system never closes the app. On Xbox the controller's B button raises this
+	// too, and it already reaches us as a gamepad button: sending Back as well opened the pause menu in
+	// game, and leaving it unhandled at the main screen closed the app.
+	e.Handled(true);
 }
 
 void App::OnKeyDown(const CoreWindow& sender, const KeyEventArgs& args) {

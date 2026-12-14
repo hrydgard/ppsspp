@@ -51,8 +51,6 @@ public:
 
 	void OnMouseWheel(float delta);
 
-	bool OnBackRequested();
-
 	// Save state fast if we can!
 	void OnSuspend();
 	void Close();
