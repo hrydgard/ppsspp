@@ -1429,15 +1429,21 @@ void DrawEngineCommon::SubmitCurve(const void *control_points, const void *indic
 		ERROR_LOG(Log::G3D, "Something went really wrong, vertex size: %d vs %d", vertexSize, (int)sizeof(SimpleVertex));
 	}
 
-	// The same culling and clipping checks as for PRIM. A patch lies within the convex hull of its control
-	// points, so testing those is enough: only a patch with points outside the clip volume in Z needs
-	// software transform to clip it.
+	// The same culling check as for PRIM. A patch lies within the convex hull of its control points, so
+	// testing those is enough to skip one that's entirely outside. Software clipping transforms the whole
+	// tessellated patch on the CPU, so it's only used where nothing else works: a GPU without clip distances
+	// can't clip at the PSP's near plane, and a patch reaching behind it stretches across the screen (Test
+	// Drive Unlimited's hills over the sky, on a Mali-G57). The rest is left to the GPU.
 	ClipInfoFlags clipInfoFlags{};
 	if (!(origVertType & GE_VTYPE_THROUGH)) {
 		const int numTested = index_upper_bound - index_lower_bound + 1;
-		if (!TestBoundingBoxFast(gstate_c.cullMatrix, simplified_control_points + index_lower_bound, nullptr, numTested, vdecoder, vertType & ~GE_VTYPE_IDX_MASK, &clipInfoFlags)) {
+		bool behindNear = false;
+		if (!TestBoundingBoxFast(gstate_c.cullMatrix, simplified_control_points + index_lower_bound, nullptr, numTested, vdecoder, vertType & ~GE_VTYPE_IDX_MASK, &clipInfoFlags, false, &behindNear)) {
 			gpuStats.perFrame.numCulledDraws++;
 			return;
+		}
+		if (!behindNear || gstate_c.Use(GPU_USE_CLIP_DISTANCE)) {
+			clipInfoFlags &= ~ClipInfoFlags::SoftClipCull;
 		}
 	}
 
