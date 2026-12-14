@@ -213,6 +213,10 @@ inline void ClearDisassemblyCache() {}
 void ClearDisassemblyCache();
 #endif
 
+// One instruction's line, for an opcode read from memory the disassembly manager doesn't analyze
+// (the Media Engine's).
+void DisassembleOpcodeLine(u32 address, MIPSOpcode op, bool insertSymbols, DisassemblyLineInfo &dest, DebugInterface *cpuDebug);
+
 bool isInInterval(u32 start, u32 size, u32 value);
 bool IsLikelyStringAt(uint32_t addr);
 

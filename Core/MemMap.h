@@ -344,6 +344,8 @@ struct AddressSpace {
 	bool IsValidAddress(u32 address) const;
 	bool IsValid2AlignedAddress(u32 address) const;
 	bool IsValid4AlignedAddress(u32 address) const;
+	// How much of size bytes from the address is memory (contiguous on the host too).
+	u32 ClampValidSizeAt(u32 address, u32 size) const;
 	bool IsMediaEngine() const { return edramSize != 0; }
 
 	u8 *GetPointerUnchecked(u32 address) const {

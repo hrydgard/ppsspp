@@ -42,6 +42,12 @@ public:
 		// What the ME has written by now: a main CPU polling a mailbox here sees it as on a PSP.
 		if (mips == currentMIPS)
 			CoreTiming::CatchUpOtherCPUs(mips);
+		return Peek(mips, offset, size, value);
+	}
+
+	bool Peek(MIPSState *mips, u32 offset, int size, u32 *value) override {
+		if (offset + size > Memory::BOOT_PAGE_SIZE)
+			return false;
 		const u8 *ptr = Memory::GetBootPage() + offset;
 		switch (size) {
 		case 1: *value = *ptr; break;
@@ -211,6 +217,11 @@ u32 Read(MIPSState *mips, u32 address, int size) {
 		return value;
 	WARN_LOG(Log::CPU, "Unhandled MMIO Read%d at %08x%s%s", size * 8, address, device ? " in " : "", device ? device->Name() : "");
 	return UNHANDLED_READ;
+}
+
+bool Peek(MIPSState *mips, u32 address, int size, u32 *value) {
+	MMIODevice *device = FindDevice(address);
+	return device && device->Peek(mips, address - device->Base(), size, value);
 }
 
 void Write(MIPSState *mips, u32 address, int size, u32 value) {

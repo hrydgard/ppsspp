@@ -21,9 +21,14 @@
 #include <cstddef>
 
 struct MemMap;
+namespace Memory {
+struct AddressSpace;
+}
 
 class DebugInterface {
 public:
+	virtual ~DebugInterface() {}
+
 	virtual u32 GetPC() const = 0;
 	virtual u32 GetRA() const = 0;
 	virtual u32 GetHi() const = 0;
@@ -39,4 +44,7 @@ public:
 	virtual u32 GetRegValue(int cat, int index) const = 0;
 	virtual void PrintRegValue(int cat, int index, char *out, size_t outSize) const = 0;
 	virtual void SetRegValue(int cat, int index, u32 value) {}
+
+	// What this CPU sees of memory. The main CPU's by default.
+	virtual const Memory::AddressSpace &Space() const;
 };

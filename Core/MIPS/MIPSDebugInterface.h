@@ -36,6 +36,8 @@ public:
 	void clearAllBreakpoints();
 	void toggleBreakpoint(unsigned int address);
 	unsigned int readMemory(unsigned int address) const;
+	const Memory::AddressSpace &Space() const override;
+	MIPSState *GetCPU() const { return cpu; }
 	int getColor(unsigned int address, bool darkMode) const;
 
 	u32 GetGPR32Value(int reg) const override { return cpu->r[reg]; }

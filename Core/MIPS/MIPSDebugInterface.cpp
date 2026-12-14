@@ -29,6 +29,7 @@
 #include "Core/Debugger/Breakpoints.h"
 #include "Core/Debugger/SymbolMap.h"
 #include "Core/Debugger/DebugInterface.h"
+#include "Core/MIPS/MeCore.h"
 #include "Core/MIPS/MIPSDebugInterface.h"
 #include "Core/MIPS/MIPSVFPUUtils.h"
 #include "Core/HLE/sceKernelThread.h"
@@ -174,7 +175,7 @@ public:
 		if (referenceIndex == REF_INDEX_USEC)
 			return (uint32_t)CoreTiming::GetGlobalTimeUs();  // Loses information
 		if (referenceIndex == REF_INDEX_TICKS)
-			return (uint32_t)CoreTiming::GetTicks(currentMIPS);
+			return (uint32_t)(cpu->Space().IsMediaEngine() ? MeCore::GetTicks() : CoreTiming::GetTicks(currentMIPS));
 		if (referenceIndex == REF_INDEX_VCOUNT)
 			return (uint32_t)__DisplayGetVCount();
 		if (referenceIndex == REF_INDEX_FLIPS)
@@ -196,10 +197,11 @@ public:
 	bool getMemoryValue(uint32_t address, int size, uint32_t& dest, std::string *error) override {
 		// We allow, but ignore, bad access.
 		// If we didn't, log/condition statements that reference registers couldn't be configured.
-		uint32_t valid = Memory::ClampValidSizeAt(address, size);
+		const Memory::AddressSpace &space = cpu->Space();
+		uint32_t valid = space.ClampValidSizeAt(address, size);
 		uint8_t buf[4]{};
 		if (valid != 0)
-			memcpy(buf, Memory::GetPointerUnchecked(address), valid);
+			memcpy(buf, space.GetPointerUnchecked(address), valid);
 
 		switch (size) {
 		case 1:
@@ -221,9 +223,18 @@ private:
 	const DebugInterface *cpu;
 };
 
+const Memory::AddressSpace &DebugInterface::Space() const {
+	return Memory::g_mainSpace;
+}
+
+const Memory::AddressSpace &MIPSDebugInterface::Space() const {
+	return cpu->space ? *cpu->space : Memory::g_mainSpace;
+}
+
 unsigned int MIPSDebugInterface::readMemory(unsigned int address) const {
-	if (Memory::IsValidRange(address, 4))
-		return Memory::ReadUnchecked_Instruction(address).encoding;
+	const Memory::AddressSpace &space = Space();
+	if (space.ClampValidSizeAt(address, 4) == 4)
+		return space.ReadUnchecked_U32(address);
 	return 0;
 }
 

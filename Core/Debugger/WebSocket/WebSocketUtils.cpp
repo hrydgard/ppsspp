@@ -23,6 +23,8 @@
 #include "Common/StringUtils.h"
 #include "Core/Debugger/WebSocket/WebSocketUtils.h"
 #include "Core/MemMap.h"
+#include "Core/MIPS/MeCore.h"
+#include "Core/MIPS/MIPS.h"
 
 inline void DebuggerJsonAddTicket(JsonWriter &writer, const JsonGet &data) {
 	const JsonNode *value = data.get("ticket");
@@ -207,6 +209,30 @@ bool DebuggerRequest::ParamF64(const char *name, double *out, DebuggerParamType 
 
 	Fail(StringFromFormat("Invalid '%s' parameter type", name));
 	return false;
+}
+
+bool DebuggerRequest::ParamCPU(bool *mediaEngine) {
+	std::string cpu = "main";
+	if (!ParamString("cpu", &cpu, DebuggerParamType::OPTIONAL))
+		return false;
+	if (cpu != "main" && cpu != "me") {
+		Fail("Invalid 'cpu' parameter, must be main or me");
+		return false;
+	}
+	*mediaEngine = cpu == "me";
+	return true;
+}
+
+MIPSDebugInterface *DebuggerCPUFromRequest(DebuggerRequest &req) {
+	bool mediaEngine;
+	if (!req.ParamCPU(&mediaEngine))
+		return nullptr;
+	if (!mediaEngine)
+		return currentDebugMIPS;
+	MIPSDebugInterface *me = MeCore::GetDebugInterface();
+	if (!me)
+		req.Fail("The Media Engine isn't emulated");
+	return me;
 }
 
 bool DebuggerRequest::ParamBool(const char *name, bool *out, DebuggerParamType type) {

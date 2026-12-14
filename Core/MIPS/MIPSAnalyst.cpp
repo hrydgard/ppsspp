@@ -1550,14 +1550,17 @@ namespace MIPSAnalyst {
 		MipsOpcodeInfo info;
 		memset(&info, 0, sizeof(info));
 
-		if (!Memory::IsValidAddress(address)) {
+		// The memory that CPU sees (the Media Engine has its own).
+		const Memory::AddressSpace &space = cpu->Space();
+		if (!space.IsValidAddress(address)) {
 			info.opcodeAddress = address;
 			return info;
 		}
 
 		info.cpu = cpu;
 		info.opcodeAddress = address;
-		info.encodedOpcode = Memory::Read_Instruction(address);
+		_dbg_assert_((address & 3) == 0);
+		info.encodedOpcode = MIPSOpcode((address & 3) ? 0 : space.ReadUnchecked_U32(address));
 
 		MIPSOpcode op = info.encodedOpcode;
 		MIPSInfo opInfo = MIPSGetInfo(op);
