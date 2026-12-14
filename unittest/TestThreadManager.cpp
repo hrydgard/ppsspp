@@ -1,3 +1,6 @@
+#include "ppsspp_config.h"
+
+#include <atomic>
 #include <thread>
 #include <vector>
 #include <cstdio>
@@ -124,7 +127,57 @@ bool TestMultithreadedScheduling() {
 	return true;
 }
 
+// Stands in for an IO task stuck in a slow system call. On Android it outlives the manager, as one can at shutdown.
+class SlowIOTask : public Task {
+public:
+	SlowIOTask(std::atomic<bool> *started, std::atomic<bool> *done) : started_(started), done_(done) {}
+	TaskType Type() const override { return TaskType::IO_BLOCKING; }
+	TaskPriority Priority() const override { return TaskPriority::NORMAL; }
+	void Run() override {
+		*started_ = true;
+		sleep_ms(2500, "test-slow-io");
+		*done_ = true;
+	}
+private:
+	std::atomic<bool> *started_;
+	std::atomic<bool> *done_;
+};
+
+static bool TestTeardownWithStuckTask() {
+	static std::atomic<bool> started{ false };
+	static std::atomic<bool> done{ false };
+	ThreadManager *manager = new ThreadManager();
+	manager->Init(1, 1);
+	manager->EnqueueTask(new SlowIOTask(&started, &done));
+	while (!started) {
+		sleep_ms(1, "test-teardown");
+	}
+	const double start = time_now_d();
+	manager->Teardown();
+	const double elapsed = time_now_d() - start;
+	delete manager;
+	printf("Teardown with a stuck task took %0.2f s\n", elapsed);
+#if PPSSPP_PLATFORM(ANDROID)
+	// Only Android gives up on it.
+	EXPECT_TRUE(elapsed < 2.4);
+	EXPECT_FALSE(done.load());
+#else
+	EXPECT_TRUE(done.load());
+#endif
+	// The thread it left behind finishes the task, and exits.
+	const double waitStart = time_now_d();
+	while (!done && time_now_d() - waitStart < 5.0) {
+		sleep_ms(50, "test-teardown");
+	}
+	EXPECT_TRUE(done.load());
+	return true;
+}
+
 bool TestThreadManager() {
+	if (!TestTeardownWithStuckTask()) {
+		return false;
+	}
+
 	ThreadManager manager;
 	manager.Init(8, 1);
 

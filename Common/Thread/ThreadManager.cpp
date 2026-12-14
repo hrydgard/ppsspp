@@ -8,6 +8,7 @@
 #include <mutex>
 #include <vector>
 #include <atomic>
+#include <chrono>
 
 #include "Common/Log.h"
 #include "Common/Thread/ThreadUtil.h"
@@ -47,6 +48,7 @@ struct TaskThreadContext {
 	int index;
 	TaskType type;
 	std::atomic<bool> cancelled;
+	bool exited = false;  // Under mutex, signalled through cond.
 	char name[16];
 };
 
@@ -92,15 +94,52 @@ void ThreadManager::Teardown() {
 		global_->io_queue_size = 0;
 	}
 
+	// Now wait for the threads to exit. An idle thread wakes up from the notify above and exits right
+	// away. A thread in the middle of a task finishes that task first, since tasks can't be interrupted,
+	// and then exits. When a thread exits, it sets its exited flag under its own mutex and notifies its
+	// own cond (see the end of WorkerThreadFunc), which is what we wait for here. After that it's safe to
+	// join it and delete its context.
+	//
+	// On Android, a task stuck in a slow system call (opening a content URI through a slow provider)
+	// would hold up shutdown, which runs on the UI thread, long enough for an ANR. So there we only wait
+	// until a shared deadline, 2 seconds from now. A thread that hasn't exited by then is detached
+	// instead of joined, and its context is leaked, not deleted: when its task eventually returns, the
+	// thread sees it's cancelled, exits, and touches nothing but that context on the way out, so it
+	// doesn't matter that the rest of the thread manager has moved on (or been initialized again).
+	//
+	// Elsewhere we wait as long as it takes. Shutdown is followed by exit there, and a thread left behind
+	// could still be running when static destructors run.
+#if PPSSPP_PLATFORM(ANDROID)
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+#endif
 	for (TaskThreadContext *&threadCtx : global_->threads_) {
-		threadCtx->thread.join();
-		// Same reasoning as above - anything left in a thread's private queue at this
-		// point will never run, since the thread has already exited.
-		for (size_t i = 0; i < TASK_PRIORITY_COUNT; ++i) {
-			for (Task *task : threadCtx->private_queue[i]) {
-				TeardownTask(task);
+		bool exited;
+		std::deque<Task *> leftover;
+		{
+			std::unique_lock<std::mutex> lock(threadCtx->mutex);
+#if PPSSPP_PLATFORM(ANDROID)
+			exited = threadCtx->cond.wait_until(lock, deadline, [threadCtx]() { return threadCtx->exited; });
+#else
+			threadCtx->cond.wait(lock, [threadCtx]() { return threadCtx->exited; });
+			exited = true;
+#endif
+			// Same reasoning as above - anything left in a thread's private queue will never run, since a
+			// cancelled thread takes nothing more from it. Collected here under the lock, torn down outside it.
+			for (size_t i = 0; i < TASK_PRIORITY_COUNT; ++i) {
+				leftover.insert(leftover.end(), threadCtx->private_queue[i].begin(), threadCtx->private_queue[i].end());
+				threadCtx->private_queue[i].clear();
 			}
 		}
+		for (Task *task : leftover) {
+			TeardownTask(task);
+		}
+		if (!exited) {
+			// Android only, past the deadline. threadCtx is intentionally leaked, see above.
+			WARN_LOG(Log::System, "ThreadManager::Teardown: %s is still busy, leaving it behind", threadCtx->name);
+			threadCtx->thread.detach();
+			continue;
+		}
+		threadCtx->thread.join();
 		delete threadCtx;
 	}
 	global_->threads_.clear();
@@ -202,6 +241,13 @@ static void WorkerThreadFunc(GlobalThreadContext *global, TaskThreadContext *thr
 	if (thread->type == TaskType::IO_BLOCKING) {
 		DetachThreadFromJNI();
 	}
+
+	// Only our own context from here on: Teardown may have given up on us and moved on.
+	{
+		std::unique_lock<std::mutex> lock(thread->mutex);
+		thread->exited = true;
+	}
+	thread->cond.notify_all();
 }
 
 void ThreadManager::Init(int numRealCores, int numLogicalCoresPerCpu) {
