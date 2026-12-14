@@ -536,6 +536,10 @@ IRJit::CompileResult IRJit::CompileBlock(u32 em_address, std::vector<IRInst> &in
 
 IRJit::CompileResult IRInterpreterJit::CompileTargetBlock(int block_num, const std::vector<IRInst> &instructions) {
 	if (arena_.empty()) {
+		// 8 MB, so a typical game doesn't regrow (and copy) it over and over. The ME runs far less code.
+		if (!mips_->IsMediaEngine()) {
+			arena_.reserve(1024 * 1024);
+		}
 		// Offset 0 would mean "no block" in the block shadow, and 1 a replacement hook.
 		arena_.push_back(IRInst{ IROp::Bad });
 		arena_.push_back(IRInst{ IROp::Bad });
