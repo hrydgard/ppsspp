@@ -1079,6 +1079,19 @@ void Core_ExecException(u32 address, u32 pc, ExecExceptionType type) {
 	Core_Break(BreakReason::CpuException, address);
 }
 
+// Ignore and Log let the guest run on. A guest looping on an exception stretches a frame out for seconds
+// (an ANR on Android), like bad accesses do, so past the same limit per frame we break instead.
+static bool TooManyIgnoredThisFrame(ExceptionAction action) {
+	if (action == ExceptionAction::Break) {
+		return false;
+	}
+	if (Memory::IgnoredBadAccessLimitReached()) {
+		return true;
+	}
+	Memory::CountIgnoredBadAccess();
+	return false;
+}
+
 void Core_BreakException(u32 pc) {
 	MIPSExceptionInfo e{};
 	e.type = MIPSExceptionType::BREAK;
@@ -1090,7 +1103,11 @@ void Core_BreakException(u32 pc) {
 	char msg[512];
 	snprintf(msg, sizeof(msg), "CPU exception: break instruction hit at %08x%s. Ignoring (use --break=log for more details or --break=break to break)", pc, pcSuffix.c_str());
 
-	const ExceptionAction action = ResolveExceptionAction((ExceptionAction)g_Config.iExceptionActionBreak);
+	ExceptionAction action = ResolveExceptionAction((ExceptionAction)g_Config.iExceptionActionBreak);
+	if (TooManyIgnoredThisFrame(action)) {
+		snprintf(msg, sizeof(msg), "CPU exception: break instruction hit at %08x%s (over %d ignored in one frame)", pc, pcSuffix.c_str(), Memory::MaxIgnoredBadAccessesPerFrame());
+		action = ExceptionAction::Break;
+	}
 	if (action == ExceptionAction::Ignore) {
 		// Simplest logging and continue.
 		Core_SendDebugOutput(LogLevel::LINFO, StringFromFormat("Ignoring CPU exception: break instruction hit at %08x%s", pc, pcSuffix.c_str()));
@@ -1129,14 +1146,18 @@ void Core_FPUException(u32 pc, FPUExceptionType type) {
 	const char *desc = FPUExceptionTypeAsString(type);
 	const std::string pcSuffix = ModuleAddressSuffix(pc);
 
-	const ExceptionAction action = ResolveExceptionAction((ExceptionAction)g_Config.iExceptionActionBreak);
+	ExceptionAction action = ResolveExceptionAction((ExceptionAction)g_Config.iExceptionActionBreak);
+	const bool tooMany = TooManyIgnoredThisFrame(action);
+	if (tooMany) {
+		action = ExceptionAction::Break;
+	}
 	if (action == ExceptionAction::Ignore) {
 		Core_SendDebugOutput(LogLevel::LINFO, StringFromFormat("Ignoring FPU exception: %s at %08x%s", desc, pc, pcSuffix.c_str()));
 		return;
 	}
 
 	char msg[512];
-	snprintf(msg, sizeof(msg), "FPU exception: %s at %08x%s, unmasked in fcr31 (%08x)", desc, pc, pcSuffix.c_str(), currentMIPS->fcr31);
+	snprintf(msg, sizeof(msg), "FPU exception: %s at %08x%s, unmasked in fcr31 (%08x)%s", desc, pc, pcSuffix.c_str(), currentMIPS->fcr31, tooMany ? " (too many ignored in one frame)" : "");
 
 	const std::string stackTrace = FormatStackTrace(WalkCurrentStack(-1));
 	Core_SendDebugOutput(LogLevel::LERROR, StringFromFormat("%s\nMIPS call stack:\n%s", msg, stackTrace.c_str()));

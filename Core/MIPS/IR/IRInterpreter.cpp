@@ -1572,6 +1572,14 @@ u32 IRInterpret(MIPSState *mips, const IRInst *inst, const IRInst *chainArena) {
 
 		IR_CASE(Break)
 			Core_BreakException(mips->pc);
+			if (coreState != CORE_RUNNING_CPU) {
+				// The break stopped the core. ForceCheck is the main CPU's: it runs the other CPUs.
+				if (mips->IsMediaEngine()) {
+					mips->downcount = -1;
+				} else {
+					CoreTiming::ForceCheck(mips);
+				}
+			}
 			return mips->pc + 4;
 
 		IR_CASE(Breakpoint)
