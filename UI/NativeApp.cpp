@@ -2244,13 +2244,13 @@ bool Native_IsWindowHidden() {
 	return g_windowHidden;
 }
 
-// In a small window, the UI shrinks once the window's longest side is below this many dp, with the square
-// of the ratio so it gets going quickly, down to half the chosen scale (reached at about 70% of it).
-static constexpr float SMALL_WINDOW_DP = 700.0f;
+// In a small window, the UI shrinks once the window's longest side is below this many dp, with a power of
+// of the ratio so it gets going quickly.
+static constexpr float SMALL_WINDOW_DP = 650.0f;
 
 static float SmallWindowScale(int pixelWidth, int pixelHeight, float dpiScale) {
 	const float ratio = std::max(pixelWidth, pixelHeight) * dpiScale / SMALL_WINDOW_DP;
-	return std::clamp(ratio * ratio, 0.5f, 1.0f);
+	return std::clamp(powf(ratio, 1.5f), 0.5f, 1.0f);
 }
 
 int Native_AddOutput(OutputRole role, const Draw::SwapchainDesc &desc) {
@@ -2301,6 +2301,11 @@ bool Native_RemoveOutputAndWait(int id) {
 }
 
 bool Native_UpdateScreenScale(int pixel_width, int pixel_height, float customScale) {
+	// Only used by desktop applications.
+	// But just to be safe, let's ifdef it.
+#if defined(MOBILE_DEVICE)
+	return false;
+#else
 	INFO_LOG(Log::System, "Native_UpdateScreenScale: %dx%d, customScale=%f", pixel_width, pixel_height, customScale);
 
 	_dbg_assert_(customScale > 0.1f);
@@ -2322,4 +2327,5 @@ bool Native_UpdateScreenScale(int pixel_width, int pixel_height, float customSca
 	} else {
 		return false;
 	}
+#endif
 }
