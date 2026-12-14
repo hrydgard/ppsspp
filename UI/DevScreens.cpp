@@ -938,7 +938,7 @@ void TouchTestScreen::CreateViews() {
 #endif
 
 #if PPSSPP_PLATFORM(ANDROID)
-	choiceGroup->Add(new Choice(gr->T("Recreate Activity"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT)))->OnClick.Add([this](UI::EventParams&) {
+	choiceGroup->Add(new Choice(gr->T("Recreate Activity"), new LinearLayoutParams(WRAP_CONTENT, ITEM_HEIGHT)))->OnClick.Add([](UI::EventParams&) {
 		RecreateActivity();
 	});
 #endif

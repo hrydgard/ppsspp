@@ -29,9 +29,24 @@
 
 #include "GPU/GPUCommon.h"
 
-// These fonts, created by ttf2pgf, don't have complete glyph info and need to be identified.
+// These fonts, created by JPCSP's ttf2pgf (PPSSPP shipped them as stand-ins for the firmware's fonts
+// once), point every glyph at metric table entry 0, which doesn't fit any of them. The real libfont
+// uses it as it is (font/charinfo, font/shadowinfo).
 static bool isJPCSPFont(const char *fontName) {
 	return !strcmp(fontName, "Liberation Sans") || !strcmp(fontName, "Liberation Serif") || !strcmp(fontName, "Sazanami") || !strcmp(fontName, "UnDotum") || !strcmp(fontName, "Microsoft YaHei");
+}
+
+// getBits() reads whole words, so a read near the end of the font data can touch up to a word
+// past it. fontData is allocated with this much zeroed slack.
+static const size_t FONT_DATA_PADDING = 8;
+
+// A glyph's header, all four metrics stored in full rather than as table indices.
+static const size_t MAX_GLYPH_HEADER_BITS = 14 + 7 * 4 + 6 + 2 + 2 + 3 + 9 + 4 * 64;
+
+static u8 *AllocFontData(size_t size) {
+	u8 *data = new u8[size + FONT_DATA_PADDING];
+	memset(data + size, 0, FONT_DATA_PADDING);
+	return data;
 }
 
 // Gets a number of bits from an offset.
@@ -123,7 +138,7 @@ struct GlyphFromPGF1State {
 };
 
 void PGF::DoState(PointerWrap &p) {
-	auto s = p.Section("PGF", 1, 2);
+	auto s = p.Section("PGF", 1, 3);
 	if (!s)
 		return;
 
@@ -142,7 +157,7 @@ void PGF::DoState(PointerWrap &p) {
 			return;
 		}
 		if (fontDataSize) {
-			fontData = new u8[fontDataSize];
+			fontData = AllocFontData(fontDataSize);
 			DoArray(p, fontData, (int)fontDataSize);
 		}
 	} else if (fontDataSize) {
@@ -176,9 +191,15 @@ void PGF::DoState(PointerWrap &p) {
 		Do(p, shadowGlyphs);
 	}
 	Do(p, firstGlyph);
+	if (s >= 3) {
+		Do(p, legacyShadows_);
+	} else {
+		// shadowGlyphs is per glyph here, and the shadow map it would take to redo it isn't saved.
+		legacyShadows_ = true;
+	}
 }
 
-bool PGF::ReadPtr(const u8 *ptr, size_t dataSize) {
+bool PGF::ReadPtr(const u8 *ptr, size_t dataSize, bool fixConverterMetrics) {
 	const u8 *const startPtr = ptr;
 
 	if (dataSize < sizeof(header)) {
@@ -190,6 +211,7 @@ bool PGF::ReadPtr(const u8 *ptr, size_t dataSize) {
 	ptr += sizeof(header);
 
 	fileName = header.fontName;
+	fixConverterMetrics_ = fixConverterMetrics && isJPCSPFont(fileName.c_str());
 
 	if (header.revision == 3) {
 		if (dataSize < sizeof(header) + sizeof(rev3extra)) {
@@ -306,7 +328,7 @@ bool PGF::ReadPtr(const u8 *ptr, size_t dataSize) {
 	u32 fontDataOffset = (u32)(uptr - startPtr);
 
 	fontDataSize = dataSize - fontDataOffset;
-	fontData = new u8[fontDataSize];
+	fontData = AllocFontData(fontDataSize);
 	memcpy(fontData, uptr, fontDataSize);
 
 	// charmap.resize();
@@ -314,8 +336,8 @@ bool PGF::ReadPtr(const u8 *ptr, size_t dataSize) {
 	int charmap_compr_len = header.revision == 3 ? 7 : 1;
 	charmap_compr.resize(charmap_compr_len * 4);
 	glyphs.resize(header.charPointerLength);
-	shadowGlyphs.resize(header.charPointerLength);
 	firstGlyph = header.firstGlyph;
+	legacyShadows_ = false;
 
 	// Parse out the char map (array where each entry is an irregular number of bits)
 	// BPE = bits per entry, I think.
@@ -339,30 +361,31 @@ bool PGF::ReadPtr(const u8 *ptr, size_t dataSize) {
 		ReadCharGlyph(fontData, charPtr, glyphs[i]);
 	}
 
-	// And shadow glyphs.
-	for (size_t i = 0; i < glyphs.size(); i++) {
-		size_t shadowId = glyphs[i].shadowID;
-		if (shadowId < shadowMap.size()) {
-			size_t charId = shadowMap[shadowId];
-			if (charId < shadowGlyphs.size() && charPointers[charId] >= 0) {
-				size_t charPtr = (size_t)charPointers[charId] * 4 * 8;
-				// TODO: check for pre existing shadow glyph
-				ReadShadowGlyph(fontData, charPtr, shadowGlyphs[charId]);
-			}
-		}
+	// Shadows, one per shadow ID. The shadow map holds a character code for each, and the shadow's
+	// bitmap is stored right after that character's glyph. Characters with the same ID share it.
+	shadowGlyphs.clear();
+	shadowGlyphs.resize(shadowMap.size(), Glyph{});
+	for (size_t i = 0; i < shadowMap.size(); i++) {
+		const int glyphIndex = GlyphIndex(shadowMap[i]);
+		if (glyphIndex < 0 || glyphIndex >= (int)charPointers.size() || charPointers[glyphIndex] < 0)
+			continue;
+		ReadShadowGlyph(fontData, (size_t)charPointers[glyphIndex] * 4 * 8, shadowGlyphs[i]);
 	}
 
 	return true;
 }
 
-int PGF::GetCharIndex(int charCode, const std::vector<int> &charmapCompressed) {
-	int charIndex = 0;
-	for (size_t i = 0; i < charmapCompressed.size(); i += 2) {
-		if (charCode >= charmapCompressed[i] && charCode < charmapCompressed[i] + charmapCompressed[i + 1]) {
-			charIndex += charCode - charmapCompressed[i];
-			return charIndex;
+// In a revision 3 font (kr0), the char map only covers the ranges in the first compression
+// table, (start, count) pairs laid end to end. -1 if charCode isn't in any of them.
+int PGF::CompressedCharMapIndex(int charCode) const {
+	const std::vector<int> &starts = charmapCompressionTable1[0];
+	const std::vector<int> &counts = charmapCompressionTable1[1];
+	int index = 0;
+	for (size_t i = 0; i < starts.size() && i < counts.size(); i++) {
+		if (charCode >= starts[i] && charCode < starts[i] + counts[i]) {
+			return index + charCode - starts[i];
 		}
-		charIndex += charmapCompressed[i + 1];
+		index += counts[i];
 	}
 	return -1;
 }
@@ -431,43 +454,41 @@ void PGF::GetFontInfo(PGFFontInfo *fi) const {
 	fi->BPP = header.bpp;
 }
 
+// charPtr is the start of the character the shadow follows. The shadow has a header of its own,
+// six bytes, then its bitmap, with its own direction (often not the character's).
 bool PGF::ReadShadowGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
-	// Most of the glyph info is from the char data.
-	if (!ReadCharGlyph(fontdata, charPtr, glyph))
+	if (charPtr + 14 > fontDataSize * 8)
 		return false;
-
-	// Skip over the char data.
-	if (charPtr + 96 > fontDataSize * 8)
+	size_t shadowPtr = charPtr + (size_t)getBits(14, fontdata, charPtr) * 8;
+	if (shadowPtr + 48 > fontDataSize * 8)
 		return false;
-	charPtr += getBits(14, fontdata, charPtr) * 8;
-	if (charPtr + 96 > fontDataSize * 8)
-		return false;
+	const size_t start = shadowPtr;
 
 	// Skip size.
-	charPtr += 14;
+	shadowPtr += 14;
 
-	glyph.w = consumeBits(7, fontdata, charPtr);
-	glyph.h = consumeBits(7, fontdata, charPtr);
+	glyph.w = consumeBits(7, fontdata, shadowPtr);
+	glyph.h = consumeBits(7, fontdata, shadowPtr);
 
-	glyph.left = consumeBits(7, fontdata, charPtr);
+	glyph.left = consumeBits(7, fontdata, shadowPtr);
 	if (glyph.left >= 64) {
 		glyph.left -= 128;
 	}
 
-	glyph.top = consumeBits(7, fontdata, charPtr);
+	glyph.top = consumeBits(7, fontdata, shadowPtr);
 	if (glyph.top >= 64) {
 		glyph.top -= 128;
 	}
 
-	glyph.ptr = (u32)(charPtr / 8);
+	glyph.flags = consumeBits(2, fontdata, shadowPtr);
+	glyph.ptr = (u32)(start / 8 + 6);
 	return true;
 }
 
 bool PGF::ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
-	// The glyph header reads below stay within a few hundred bits, but
-	// validate the offset here so this function is safe regardless of caller.
-	// charPtr is a bit offset; fontDataSize is in bytes.
-	if (charPtr + 1024 > (size_t)fontDataSize * 8) {
+	// charPtr is a bit offset; fontDataSize is in bytes. A glyph can end right at the end of the
+	// data (jpn0's last one, for U+FFFF, does), so this mustn't be any stricter.
+	if (charPtr + MAX_GLYPH_HEADER_BITS > (size_t)fontDataSize * 8) {
 		return false;
 	}
 
@@ -504,7 +525,7 @@ bool PGF::ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
 			glyph.dimensionHeight = dimensionTable[1][dimensionIndex];
 		}
 
-		if (dimensionIndex == 0 && isJPCSPFont(fileName.c_str())) {
+		if (dimensionIndex == 0 && fixConverterMetrics_) {
 			// Fonts created by ttf2pgf do not contain complete Glyph information.
 			// Provide default values.
 			glyph.dimensionWidth = glyph.w << 6;
@@ -526,7 +547,7 @@ bool PGF::ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
 			glyph.xAdjustV = xAdjustTable[1][xAdjustIndex];
 		}
 
-		if (xAdjustIndex == 0 && isJPCSPFont(fileName.c_str()))
+		if (xAdjustIndex == 0 && fixConverterMetrics_)
 		{
 			// Fonts created by ttf2pgf do not contain complete Glyph information.
 			// Provide default values.
@@ -549,7 +570,7 @@ bool PGF::ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
 			glyph.yAdjustV = yAdjustTable[1][yAdjustIndex];
 		}
 
-		if (yAdjustIndex == 0 && isJPCSPFont(fileName.c_str()))
+		if (yAdjustIndex == 0 && fixConverterMetrics_)
 		{
 			// Fonts created by ttf2pgf do not contain complete Glyph information.
 			// Provide default values.
@@ -582,23 +603,80 @@ bool PGF::ReadCharGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph) {
 	return true;
 }
 
-bool PGF::GetCharGlyph(int charCode, int glyphType, Glyph &glyph) const {
+// The glyph for a character, or -1 if the font has none.
+int PGF::GlyphIndex(int charCode) const {
 	if (charCode < firstGlyph)
-		return false;
-	charCode -= firstGlyph;
-	if (charCode < (int)charmap.size()) {
-		charCode = charmap[charCode];
-	}
-	if (glyphType == FONT_PGF_CHARGLYPH) {
-		if (charCode >= (int)glyphs.size())
-			return false;
-		glyph = glyphs[charCode];
+		return -1;
+	int index;
+	if (header.revision == 3) {
+		index = CompressedCharMapIndex(charCode);
+		if (index < 0)
+			return -1;
 	} else {
-		if (charCode >= (int)shadowGlyphs.size())
-			return false;
-		glyph = shadowGlyphs[charCode];
+		index = charCode - firstGlyph;
 	}
+	if (index < (int)charmap.size()) {
+		index = charmap[index];
+	}
+	return index < (int)glyphs.size() ? index : -1;
+}
+
+bool PGF::GetCharGlyph(int charCode, int glyphType, Glyph &glyph) const {
+	const int index = GlyphIndex(charCode);
+	if (index < 0)
+		return false;
+	glyph = glyphs[index];
+	if (glyphType == FONT_PGF_CHARGLYPH)
+		return true;
+
+	if (legacyShadows_) {
+		// From an old savestate, indexed per glyph.
+		if (index >= (int)shadowGlyphs.size())
+			return false;
+		glyph = shadowGlyphs[index];
+		return true;
+	}
+
+	// The character's metrics, with the bitmap of the shadow for its ID. A shadow that's missing
+	// leaves a 0x0 bitmap.
+	Glyph shadow{};
+	if (glyph.shadowID >= 0 && glyph.shadowID < (int)shadowGlyphs.size()) {
+		shadow = shadowGlyphs[glyph.shadowID];
+	}
+	glyph.w = shadow.w;
+	glyph.h = shadow.h;
+	glyph.left = shadow.left;
+	glyph.top = shadow.top;
+	glyph.flags = (glyph.flags & ~FONT_PGF_BMP_OVERLAY) | (shadow.flags & FONT_PGF_BMP_OVERLAY);
+	glyph.ptr = shadow.ptr;
 	return true;
+}
+
+// A composite glyph's data, where a bitmap would be, is the character codes of its parts, 16 bits
+// each, ending at a zero or at the end of the glyph.
+int PGF::GetCompositeParts(const Glyph &glyph, int *parts, int maxParts) const {
+	// Back to the start of the glyph, where its size is. The header is whole bytes.
+	size_t headerBits = 14 + 7 * 4 + 6 + 2 + 2 + 3 + 9;
+	static const int metricFlags[] = { FONT_PGF_METRIC_DIMENSION_INDEX, FONT_PGF_METRIC_BEARING_X_INDEX, FONT_PGF_METRIC_BEARING_Y_INDEX, FONT_PGF_METRIC_ADVANCE_INDEX };
+	for (int flag : metricFlags) {
+		headerBits += (glyph.flags & flag) ? 8 : 64;
+	}
+	const size_t pos = (size_t)glyph.ptr * 8;
+	if (pos < headerBits || pos > fontDataSize * 8) {
+		return 0;
+	}
+	const size_t start = pos - headerBits;
+	const size_t end = std::min(start + (size_t)getBits(14, fontData, start) * 8, fontDataSize * 8);
+
+	int count = 0;
+	for (size_t bit = pos; bit + 16 <= end && count < maxParts; bit += 16) {
+		const int code = getBits(16, fontData, bit);
+		if (code == 0) {
+			break;
+		}
+		parts[count++] = code;
+	}
+	return count;
 }
 
 static const u8 fontPixelSizeInBytes[] = { 0, 0, 1, 3, 4 };  // 0 means 2 pixels per byte
@@ -634,6 +712,26 @@ void PGF::DrawCharacter(const GlyphImage *image, int clipX, int clipY, int clipW
 
 	if (glyph.w <= 0 || glyph.h <= 0) {
 		DEBUG_LOG(Log::sceFont, "Glyph with negative size, not rendering");
+		return;
+	}
+
+	if ((glyph.flags & FONT_PGF_BMP_OVERLAY) == FONT_PGF_BMP_OVERLAY && glyphType == FONT_PGF_CHARGLYPH) {
+		// A composite, like kr0's Hangul syllables: drawn as its parts, each at the same position.
+		int parts[MAX_COMPOSITE_PARTS];
+		const int count = GetCompositeParts(glyph, parts, MAX_COMPOSITE_PARTS);
+		for (int i = 0; i < count; i++) {
+			const int part = parts[i];
+			Glyph partGlyph;
+			if (!GetCharGlyph(part, glyphType, partGlyph) || (partGlyph.flags & FONT_PGF_BMP_OVERLAY) == FONT_PGF_BMP_OVERLAY) {
+				continue;
+			}
+			// A bitmap is drawn with its top left corner at the position, so move each part by how
+			// far its corner is from the composite's.
+			GlyphImage partImage = *image;
+			partImage.xPos64 = image->xPos64 + (partGlyph.left - glyph.left) * 64;
+			partImage.yPos64 = image->yPos64 + (glyph.top - partGlyph.top) * 64;
+			DrawCharacter(&partImage, clipX, clipY, clipWidth, clipHeight, part, -1, glyphType);
+		}
 		return;
 	}
 

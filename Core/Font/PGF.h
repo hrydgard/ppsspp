@@ -262,7 +262,9 @@ public:
 	PGF();
 	~PGF();
 
-	bool ReadPtr(const u8 *ptr, size_t dataSize);
+	// fixConverterMetrics: make up the metrics a ttf2pgf font lacks, from its bitmaps. For fonts
+	// standing in for the firmware's, not ones a game opens itself, which get them as on hardware.
+	bool ReadPtr(const u8 *ptr, size_t dataSize, bool fixConverterMetrics = false);
 
 	bool GetCharInfo(int charCode, PGFCharInfo *ci, int altCharCode, int glyphType = FONT_PGF_CHARGLYPH) const;
 	void GetFontInfo(PGFFontInfo *fi) const;
@@ -277,8 +279,10 @@ private:
 	bool ReadShadowGlyph(const u8 *fontdata, size_t charPtr, Glyph &glyph);
 	bool GetCharGlyph(int charCode, int glyphType, Glyph &glyph) const;
 
-	// Unused
-	int GetCharIndex(int charCode, const std::vector<int> &charmapCompressed);
+	int CompressedCharMapIndex(int charCode) const;
+	int GlyphIndex(int charCode) const;
+	static const int MAX_COMPOSITE_PARTS = 8;
+	int GetCompositeParts(const Glyph &glyph, int *parts, int maxParts) const;
 
 	void SetFontPixel(u32 base, int bpl, int bufWidth, int bufHeight, int x, int y, int pixelColor, FontPixelFormat pixelformat) const;
 
@@ -295,7 +299,7 @@ private:
 	std::vector<int> yAdjustTable[2];
 	std::vector<int> advanceTable[2];
 
-	// Unused
+	// Revision 3 only. The second table's use is unknown.
 	std::vector<int> charmapCompressionTable1[2];
 	std::vector<int> charmapCompressionTable2[2];
 
@@ -303,6 +307,11 @@ private:
 	std::vector<int> charmap;
 
 	std::vector<Glyph> glyphs;
+	// One per shadow ID: just the bitmap, its direction and placement.
 	std::vector<Glyph> shadowGlyphs;
+	// Set from savestates before version 3, where shadowGlyphs is per glyph.
+	bool legacyShadows_ = false;
+	// Only used while reading the glyphs.
+	bool fixConverterMetrics_ = false;
 	int firstGlyph;
 };
