@@ -1033,6 +1033,14 @@ int SoftGPU::RunVertexCount(u32 count, u32 vertexSize) {
 	return (int)total;
 }
 
+// SubmitCurve culls patches with gstate_c.cullMatrix, which the hardware backends update before each
+// draw. Nothing else here does (only bounding box tests), and it isn't in savestates. Its inputs
+// include the projection, viewport and scissor, so recompute it all: a curve costs far more anyway.
+void SoftGPU::UpdateCurveCullMatrix() {
+	gstate_c.Dirty(DIRTY_VIEW_PROJ_MATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
+	UpdateMatrixProducts();
+}
+
 void SoftGPU::Execute_Bezier(u32 op, u32 diff) {
 	// This also make skipping drawing very effective.
 	if (gstate_c.skipDrawReason & (SKIPDRAW_SKIPFRAME | SKIPDRAW_NON_DISPLAYED_FB)) {
@@ -1077,6 +1085,7 @@ void SoftGPU::Execute_Bezier(u32 op, u32 diff) {
 	int bytesRead = 0;
 	drawEngine_->transformUnit.SetDirty(dirtyFlags_);
 	drawEngine_->transformUnit.SetGeneratedNormals((gstate.vertType & GE_VTYPE_NRM_MASK) == 0);
+	UpdateCurveCullMatrix();
 	drawEngineCommon_->SubmitCurve(control_points, indices, surface, gstate.vertType, &bytesRead, "bezier");
 	drawEngine_->transformUnit.SetGeneratedNormals(false);
 	dirtyFlags_ = drawEngine_->transformUnit.GetDirty();
@@ -1136,6 +1145,7 @@ void SoftGPU::Execute_Spline(u32 op, u32 diff) {
 	int bytesRead = 0;
 	drawEngine_->transformUnit.SetDirty(dirtyFlags_);
 	drawEngine_->transformUnit.SetGeneratedNormals((gstate.vertType & GE_VTYPE_NRM_MASK) == 0);
+	UpdateCurveCullMatrix();
 	drawEngineCommon_->SubmitCurve(control_points, indices, surface, vertType, &bytesRead, "spline");
 	drawEngine_->transformUnit.SetGeneratedNormals(false);
 	dirtyFlags_ = drawEngine_->transformUnit.GetDirty();
