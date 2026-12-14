@@ -716,6 +716,12 @@ jobs:
     - name: Fix git detected dubious ownership in repository
       run: |
         chown -R $(id -u):$(id -g) $PWD
+        git config --global --add safe.directory $PWD
+
+    - name: Fetch tags
+      # This is required for git describe --always to work for git-version.cpp.
+      run: |
+        git fetch --deepen=15000 --no-recurse-submodules --tags || exit 0
 
     - name: Setup ccache
       uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
@@ -750,6 +756,12 @@ jobs:
     - name: Fix git detected dubious ownership in repository
       run: |
         chown -R $(id -u):$(id -g) $PWD
+        git config --global --add safe.directory $PWD
+
+    - name: Fetch tags
+      # This is required for git describe --always to work for git-version.cpp.
+      run: |
+        git fetch --deepen=15000 --no-recurse-submodules --tags || exit 0
 
     - name: Build
       shell: bash
@@ -785,6 +797,11 @@ jobs:
       run: |
         chown -R $(id -u):$(id -g) $PWD
         git config --global --add safe.directory $PWD
+
+    - name: Fetch tags
+      # This is required for git describe --always to work for git-version.cpp.
+      run: |
+        git fetch --deepen=15000 --no-recurse-submodules --tags || exit 0
 
     - name: Cache SDL3
       id: cache-sdl
