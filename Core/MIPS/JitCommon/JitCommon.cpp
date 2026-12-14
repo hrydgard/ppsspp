@@ -95,18 +95,25 @@ namespace MIPSComp {
 
 	JitInterface *CreateNativeJit(MIPSState *mipsState) {
 #if PPSSPP_ARCH(ARM)
-		return new MIPSComp::ArmIRJit(mipsState);
+		IRNativeJit *jit = new MIPSComp::ArmIRJit(mipsState);
 #elif PPSSPP_ARCH(ARM64)
-		return new MIPSComp::Arm64IRJit(mipsState);
+		IRNativeJit *jit = new MIPSComp::Arm64IRJit(mipsState);
 #elif PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
-		return new MIPSComp::X64IRJit(mipsState);
+		IRNativeJit *jit = new MIPSComp::X64IRJit(mipsState);
 #elif PPSSPP_ARCH(RISCV64)
-		return new MIPSComp::RiscVJit(mipsState);
+		IRNativeJit *jit = new MIPSComp::RiscVJit(mipsState);
 #elif PPSSPP_ARCH(LOONGARCH64)
-		return new MIPSComp::LoongArch64Jit(mipsState);
+		IRNativeJit *jit = new MIPSComp::LoongArch64Jit(mipsState);
 #else
 		// No native JIT for this architecture.
 		return new MIPSComp::IRInterpreterJit(mipsState);
+#endif
+#if PPSSPP_ARCH(ARM) || PPSSPP_ARCH(ARM64) || PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(RISCV64) || PPSSPP_ARCH(LOONGARCH64)
+		if (jit->Failed()) {
+			delete jit;
+			return nullptr;
+		}
+		return jit;
 #endif
 	}
 

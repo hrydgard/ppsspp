@@ -874,10 +874,15 @@ std::vector<std::string> Camera::getDeviceList() {
 
 int Camera::startCapture() {
 	int width, height;
-	getCameraResolution(config->type, &width, &height);
+	config->mode = Camera::Mode::Video;
+	if (getCameraResolution(config->type, &width, &height) != 0) {
+		// A 0x0 capture makes Android's YuvImage throw. Reads get the red placeholder instead.
+		ERROR_LOG(Log::HLE, "%s: unknown resolution, not starting the camera", __FUNCTION__);
+		onCaptureFailed();
+		return -1;
+	}
 	INFO_LOG(Log::HLE, "%s resolution: %dx%d", __FUNCTION__, width, height);
 
-	config->mode = Camera::Mode::Video;
 	#ifdef HAVE_WIN32_CAMERA
 		if (winCamera) {
 			if (winCamera->isShutDown()) {

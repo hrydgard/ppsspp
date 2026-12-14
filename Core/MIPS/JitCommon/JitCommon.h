@@ -219,6 +219,7 @@ namespace MIPSComp {
 
 	void DoDummyJitState(PointerWrap &p, const MIPSState *mips);
 
+	// Null if the code space couldn't be allocated (out of address space on 32-bit).
 	JitInterface *CreateNativeJit(MIPSState *mipsState);
 	// Whether the native JIT's dispatcher can run the Media Engine.
 	bool NativeJitRunsMediaEngine();

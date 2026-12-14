@@ -532,6 +532,13 @@ void ScreenManager::processFinishDialog() {
 		bool erased = false;
 		for (size_t i = 0; i < stack_.size(); ++i) {
 			if (stack_[i].screen == finished) {
+				// It was on top when it finished, so popups above it were opened after that (a tap queued in the
+				// same frame as Back). Their callbacks point at it, so they go with it.
+				while (i + 1 < stack_.size() && (stack_[i + 1].flags & LAYER_TRANSPARENT)) {
+					WARN_LOG(Log::UI, "Closing a popup opened by a screen that had already finished");
+					delete stack_[i + 1].screen;
+					stack_.erase(stack_.begin() + i + 1);
+				}
 				stack_[i].screen->focusChanged(ScreenFocusChange::FOCUS_LOST_TOP);
 				stack_.erase(stack_.begin() + i);
 				erased = true;

@@ -97,7 +97,22 @@ bool IsValidIndexedDrawRange(u32 vertexAddr, u32 indexAddr, int count, u32 vertT
 
 // Checks that the indices of a draw, and every vertex they can reach, are in valid memory.
 // Inline since it runs on every draw, and nearly all of them are non-indexed.
+// 32-bit ARM faults on misaligned float loads, and the PSP can't read them either (a float vertex
+// is 4-aligned), so only a game that has gone off the rails sends one. Not a problem elsewhere.
+inline bool IsMisalignedFloatVertexData(u32 vertexAddr, u32 vertType) {
+#if PPSSPP_ARCH(ARM)
+	// Each component's format is 2 bits, with float as 3: TC, normal, position and weight.
+	const u32 floatFields = vertType & (vertType >> 1) & ((1 << 0) | (1 << 5) | (1 << 7) | (1 << 9));
+	return floatFields != 0 && (vertexAddr & 3) != 0;
+#else
+	return false;
+#endif
+}
+
 inline bool IsValidDrawRange(u32 vertexAddr, u32 indexAddr, int count, u32 vertType, int vertexSize) {
+	if (IsMisalignedFloatVertexData(vertexAddr, vertType)) {
+		return false;
+	}
 	if ((vertType & GE_VTYPE_IDX_MASK) == GE_VTYPE_IDX_NONE) {
 		return Memory::IsValidRange(vertexAddr, count * vertexSize);
 	}
