@@ -340,6 +340,13 @@ enum class RemoteISOShareType : int {
 	LOCAL_FOLDER,
 };
 
+// Where the disc images in the XMB's game list come from.
+enum class XmbDiscImageSource : int {
+	OFF = 0,
+	CURRENT_FOLDER = 1,  // Config::currentDirectory
+	MEMSTICK_ISO = 2,  // ms0:/ISO, like custom firmware
+};
+
 enum class GameBrowserViewMode : int {
 	GRID = 0,
 	LIST = 1,  // XMB-style, with full size icons and the ICON1.PMF video. Old configs may have 2 (the large list) here.

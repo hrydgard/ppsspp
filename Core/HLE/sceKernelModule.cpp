@@ -3137,8 +3137,16 @@ static bool RebootFromVSHInto(const std::string &filename) {
 	};
 
 	const Path disc = __UmdGetPath();
+	const Path listedImage = pspFileSystem.GetDiscImage(filename);
 	Path hostPath;
-	if (filename == "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN" || filename == "disc0:/PSP_GAME/SYSDIR/BOOT.BIN") {
+	if (!listedImage.empty()) {
+		// A disc image that we put in the game list, see DiscImageMemstickFileSystem.
+		BootRequest request;
+		request.fileToStart = listedImage;
+		request.launchedFromVSH = VSHLaunch{ PSP_CoreParameter().fileToStart, g_vshmainArgs, disc };
+		PSP_RequestBoot(request);
+		return true;
+	} else if (filename == "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN" || filename == "disc0:/PSP_GAME/SYSDIR/BOOT.BIN") {
 		if (isExecutable("disc0:/PSP_GAME/SYSDIR/EBOOT.BIN") || isExecutable("disc0:/PSP_GAME/SYSDIR/BOOT.BIN")) {
 			hostPath = disc;
 		}
@@ -3246,6 +3254,15 @@ static std::vector<u8> VshmainReturnArgs(const std::vector<u8> &launchArgs) {
 	return args;
 }
 
+// What goes in the drive when the XMB comes back.
+static Path DiscForReturnToVSH() {
+	const std::optional<VSHLaunch> &launchedFromVSH = PSP_CoreParameter().launchedFromVSH;
+	if (launchedFromVSH && launchedFromVSH->previousDisc) {
+		return *launchedFromVSH->previousDisc;
+	}
+	return __UmdGetPath();
+}
+
 // For a game the XMB booted, or loaded in place under its own session: the boot that takes it back
 // to the XMB. False otherwise (or for the XMB itself, or the PS1 emulator, which has its own HOME menu
 // with its own way out).
@@ -3264,7 +3281,7 @@ static bool GetExitToVSHRequest(BootRequest *request) {
 	} else {
 		return false;
 	}
-	request->mountIso = __UmdGetPath();
+	request->mountIso = DiscForReturnToVSH();
 	return true;
 }
 
@@ -3290,7 +3307,7 @@ bool __KernelExitToVSH(MIPSState *mips) {
 	if (launchedFromVSH) {
 		BootRequest request;
 		request.fileToStart = launchedFromVSH->vshmain;
-		request.mountIso = __UmdGetPath();
+		request.mountIso = DiscForReturnToVSH();
 		request.vshmainArgs = VshmainReturnArgs(launchedFromVSH->vshmainArgs);
 		PSP_RequestBoot(request);
 		__KernelSwitchOffThread("back to the XMB");

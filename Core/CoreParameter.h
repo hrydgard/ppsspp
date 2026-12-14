@@ -38,6 +38,9 @@ enum GPUCore : int {
 struct VSHLaunch {
 	Path vshmain;  // Host path of vshmain.prx.
 	std::vector<u8> vshmainArgs;  // What the XMB passed when it launched the game.
+	// For a disc image started from the XMB's memory stick list: what was in the drive (empty if
+	// nothing), to go back to. Otherwise, the XMB gets whatever is in the drive when the game exits.
+	std::optional<Path> previousDisc;
 };
 
 enum class FPSLimit {

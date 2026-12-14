@@ -811,6 +811,7 @@ SOURCES_CXX += \
 	       $(COREDIR)/FileSystems/BlockDevices.cpp \
 	       $(COREDIR)/FileSystems/CSOCompress.cpp \
 	       $(COREDIR)/FileSystems/BlobFileSystem.cpp \
+	       $(COREDIR)/FileSystems/DiscImageMemstickFileSystem.cpp \
 	       $(COREDIR)/FileSystems/DirectoryFileSystem.cpp \
 	       $(COREDIR)/FileSystems/FileSystem.cpp \
 	       $(COREDIR)/FileSystems/ISOFileSystem.cpp \

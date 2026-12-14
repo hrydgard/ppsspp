@@ -95,6 +95,15 @@ Two separate things:
   `sceKernelLoadExecVSHMs4` (0x143) before that. A game that exits goes
   back to the XMB, as on a PSP. The Saved Data Utility lists saves: it needed the raw stick device
   `msstor0p1:/` (pspautotests `io/msstor/msstor`) and `sceSdGetLastIndex` without a key.
+  PSP disc images (ISO, CSO, ZSO, CHD) in PPSSPP's current games folder, or in `ms0:/ISO`
+  (`XmbDiscImageSource`, on the PSP firmware screen, which can also turn it off), are in the list
+  too: the newest ones, up to `MAX_IMAGES`. The XMB sorts them in among the real folders by date. `DiscImageMemstickFileSystem` is `ms0:` with a made-up folder in `PSP/GAME` for each,
+  holding an `EBOOT.PBP` with the disc's icon, pictures, sound and `PARAM.SFO`. The `PARAM.SFO` has its
+  category changed from UG to MG (or "The data is corrupted") and its `PSP_SYSTEM_VER` lowered (or the
+  XMB wants a system update). Launching one boots the disc image, and the XMB comes back with
+  whatever was in the drive before. Deleting one from the XMB fails. With ARK installed, `ms0:/ISO` is
+  left to its vshctrl, which lists the images there. To try it in headless, set `CurrentDirectory` in
+  an ini file given with `--appendconfig`.
 - **Photo**: folders under `PICTURE/` list with thumbnails, and JPEG and PNG open full screen (R
   for the next one). **Camera** (top of the column, `camera_plugin.prx` on `sceUsbCam`) takes
   photos and records movies (R) into `ms0:/DCIM/101MSDCF` (`DSCnnnnn.JPG`, and Motion JPEG

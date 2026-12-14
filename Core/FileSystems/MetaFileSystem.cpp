@@ -652,6 +652,16 @@ int MetaFileSystem::ReadEntireFile(const std::string &filename, std::vector<u8> 
 	return 0;
 }
 
+Path MetaFileSystem::GetDiscImage(std::string_view path) {
+	std::lock_guard<std::recursive_mutex> guard(lock);
+	std::string of;
+	IFileSystem *system;
+	if (MapFilePath(path, &of, &system) != 0) {
+		return Path();
+	}
+	return system->GetDiscImage(of);
+}
+
 u64 MetaFileSystem::FreeDiskSpace(const std::string &path) {
 	std::lock_guard<std::recursive_mutex> guard(lock);
 	std::string of;

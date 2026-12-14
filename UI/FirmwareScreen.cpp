@@ -118,6 +118,12 @@ void FirmwareScreen::CreateContentViews(UI::ViewGroup *parent) {
 	contentSettings->Add(new CheckBox(&g_Config.bAutoUpgradeFirmware, sy->T("Install or upgrade firmware from game discs"),
 		sy->T("AutoUpgradeFirmwareDesc", "Most game discs carry a firmware updater. Install it when there's no firmware yet, or when the disc's is newer.")));
 
+	if (info_.hasVsh) {
+		// XmbDiscImageSource
+		static const char *discImageSources[] = {"Off", "Current games folder", "ISO folder on the memory stick"};
+		contentSettings->Add(new PopupMultiChoice(&g_Config.iXmbDiscImageSource, sy->T("Show ISOs in the XMB from"), discImageSources, 0, ARRAY_SIZE(discImageSources), I18NCat::SYSTEM, screenManager()));
+	}
+
 	if (!scanned_) {
 		auto mm = GetI18NCategory(I18NCat::MAINMENU);
 		list->Add(new TextView(mm->T("Loading..."), ALIGN_LEFT, false));

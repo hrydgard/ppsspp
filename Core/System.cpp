@@ -74,6 +74,7 @@
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/FileSystems/ISOFileSystem.h"
 #include "Core/FileSystems/DirectoryFileSystem.h"
+#include "Core/FileSystems/DiscImageMemstickFileSystem.h"
 #include "Core/LuaContext.h"
 #include "Core/Loaders.h"
 #include "Core/PSPLoaders.h"
@@ -353,6 +354,24 @@ static void ShowCompatWarnings(const Compatibility &compat) {
 
 extern const std::string INDEX_FILENAME;
 
+// The folder whose disc images go in the XMB's game list. Empty for none, or if it's not the XMB we boot.
+static Path GetXMBDiscImageFolder() {
+	if (g_CoreParameter.fileToStart.GetFilename() != "vshmain.prx" || g_Config.iXmbDiscImageSource == (int)XmbDiscImageSource::OFF) {
+		return Path();
+	}
+	const Path memstickISO = g_Config.memStickDirectory / "ISO";
+	const Path folder = g_Config.iXmbDiscImageSource == (int)XmbDiscImageSource::MEMSTICK_ISO ? memstickISO : g_Config.currentDirectory;
+	if (folder.empty() || !folder.IsLocalType()) {
+		return Path();
+	}
+	// With ARK installed, its vshctrl already lists the ones in ms0:/ISO.
+	if (folder == memstickISO && (File::Exists(GetSysDirectory(DIRECTORY_SAVEDATA) / "ARK_01234/FLASH0.ARK") ||
+		File::Exists(g_Config.nandRootDirectory / "flash0/kd/ark_vshctrl.prx"))) {
+		return Path();
+	}
+	return folder;
+}
+
 static void MountFileSystems() {
 	FileSystemFlags memstickFlags = FileSystemFlags::SIMULATE_FAT32 | FileSystemFlags::CARD;
 
@@ -363,7 +382,13 @@ static void MountFileSystems() {
 		memstickFlags |= FileSystemFlags::STRIP_PSP;
 	}
 
-	auto memstickSystem = std::make_shared<DirectoryFileSystem>(&pspFileSystem, g_Config.memStickDirectory, memstickFlags);
+	std::shared_ptr<DirectoryFileSystem> memstickSystem;
+	const Path discImageFolder = GetXMBDiscImageFolder();
+	if (!discImageFolder.empty()) {
+		memstickSystem = std::make_shared<DiscImageMemstickFileSystem>(&pspFileSystem, g_Config.memStickDirectory, memstickFlags, discImageFolder);
+	} else {
+		memstickSystem = std::make_shared<DirectoryFileSystem>(&pspFileSystem, g_Config.memStickDirectory, memstickFlags);
+	}
 
 	pspFileSystem.Mount("ms0:", memstickSystem);
 	pspFileSystem.Mount("fatms0:", memstickSystem);
