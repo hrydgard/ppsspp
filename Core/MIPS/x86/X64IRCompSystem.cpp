@@ -271,7 +271,9 @@ void X64JitBackend::CompIR_System(IRInst inst) {
 		ApplyRoundingMode(true);
 		MovFromPC(SCRATCH1);
 		LEA(32, SCRATCH1, MDisp(SCRATCH1, 4));
-		JMP(dispatcherPCInSCRATCH1_, true);
+		MovToPC(SCRATCH1);
+		// The break may have stopped the core.
+		JMP(dispatcherCheckCoreState_, true);
 		break;
 
 	default:

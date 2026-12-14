@@ -262,7 +262,9 @@ void ArmJitBackend::CompIR_System(IRInst inst) {
 		ApplyRoundingMode(true);
 		MovFromPC(SCRATCH1);
 		ADDI2R(SCRATCH1, SCRATCH1, 4, SCRATCH2);
-		B(dispatcherPCInSCRATCH1_);
+		MovToPC(SCRATCH1);
+		// The break may have stopped the core.
+		B(dispatcherCheckCoreState_);
 		break;
 
 	default:

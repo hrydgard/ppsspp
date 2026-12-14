@@ -249,7 +249,9 @@ void LoongArch64JitBackend::CompIR_System(IRInst inst) {
 		ApplyRoundingMode(true);
 		MovFromPC(SCRATCH1);
 		ADDI_D(SCRATCH1, SCRATCH1, 4);
-		QuickJ(R_RA, dispatcherPCInSCRATCH1_);
+		MovToPC(SCRATCH1);
+		// The break may have stopped the core.
+		QuickJ(R_RA, dispatcherCheckCoreState_);
 		break;
 
 	default:
