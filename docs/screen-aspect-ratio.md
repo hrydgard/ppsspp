@@ -28,6 +28,14 @@ The projection adjustment is applied in the shared `GetRenderProjMatrix()` path 
 
 The implementation uses PPSSPP's shared projection path and GLES shader uniform handling.
 
+## Original ultrawide behavior and FOV
+
+The original ultrawide presentation adjustment from the first project is retained. When automatic screen aspect is disabled, the legacy PSP-framing path is available for standard landscape output wider than 16:9, with the default scale and centered offsets. It does not override integer scaling, VR, overlay-hole layouts, custom offsets, or an enabled automatic-aspect mode.
+
+When automatic mode is enabled, that legacy crop path is bypassed: the perspective projection expands on the axis with extra display space, and the presentation rectangle follows the physical output so the image fills the screen without black bars. This does not stretch the rendered pixels.
+
+The official **Field of view scale** control remains intact and independent. Its value is preserved in the shared perspective-projection calculation; no replacement FOV setting is introduced.
+
 ## Compatibility notes
 
 Games may use non-standard projection matrices, fixed cameras, pre-rendered backgrounds, or unusual HUD layouts. Those cases require game-by-game runtime testing.
