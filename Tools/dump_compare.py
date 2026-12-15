@@ -49,6 +49,25 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEVICE_DIR = '/data/local/tmp/dump_compare'
 
 
+def find_assets(binary):
+    """The assets/ headless will use, or None. Without it there's no compat.ini, and games run without their
+    compat flags (Motorstorm took three times as long). Keep in sync with headless_bench.py."""
+    # Headless looks next to the executable and up to four directories above it (Headless.cpp).
+    for start in {os.path.abspath(binary), os.path.realpath(binary)}:
+        d = os.path.dirname(start)
+        for _ in range(5):
+            assets = os.path.join(d, 'assets')
+            if os.path.isdir(os.path.join(assets, 'flash0')):
+                return assets if os.path.isfile(os.path.join(assets, 'compat.ini')) else None
+            d = os.path.dirname(d)
+    if sys.platform.startswith('linux'):
+        for assets in ('/usr/local/share/ppsspp/assets', '/usr/local/share/games/ppsspp/assets',
+                       '/usr/share/ppsspp/assets', '/usr/share/games/ppsspp/assets'):
+            if os.path.isfile(os.path.join(assets, 'compat.ini')):
+                return assets
+    return None
+
+
 def md5(path):
     if not os.path.exists(path):
         return 'none'
@@ -139,6 +158,9 @@ def main():
     for b in (args.baseline, args.new):
         if not os.path.isfile(b) or (not args.adb and not os.access(b, os.X_OK)):
             parser.error('not an executable: ' + b)
+        if not args.adb and not find_assets(b):
+            parser.error('no assets/compat.ini next to %s or above it: headless would run without compat flags. '
+                         'Run it from its build directory, or put a link to assets/ next to it.' % b)
 
     root = os.path.expanduser(args.dumps)
     dumps = []

@@ -71,6 +71,25 @@ import time
 DEVICE_DIR = '/data/local/tmp/headless_bench'
 
 
+def find_assets(binary):
+    """The assets/ headless will use, or None. Without it there's no compat.ini, and games run without their
+    compat flags (Motorstorm took three times as long). Keep in sync with dump_compare.py."""
+    # Headless looks next to the executable and up to four directories above it (Headless.cpp).
+    for start in {os.path.abspath(binary), os.path.realpath(binary)}:
+        d = os.path.dirname(start)
+        for _ in range(5):
+            assets = os.path.join(d, 'assets')
+            if os.path.isdir(os.path.join(assets, 'flash0')):
+                return assets if os.path.isfile(os.path.join(assets, 'compat.ini')) else None
+            d = os.path.dirname(d)
+    if sys.platform.startswith('linux'):
+        for assets in ('/usr/local/share/ppsspp/assets', '/usr/local/share/games/ppsspp/assets',
+                       '/usr/share/ppsspp/assets', '/usr/share/games/ppsspp/assets'):
+            if os.path.isfile(os.path.join(assets, 'compat.ini')):
+                return assets
+    return None
+
+
 def on_mains_power():
     """True on mains power, False on battery, None if it can't tell (or there's no battery)."""
     system = platform.system()
@@ -334,6 +353,9 @@ def main():
     for b in binaries:
         if not os.access(b, os.X_OK):
             parser.error('not an executable: ' + b)
+        if not args.adb and not find_assets(b):
+            parser.error('no assets/compat.ini next to %s or above it: headless would run without compat flags. '
+                         'Run it from its build directory, or put a link to assets/ next to it.' % b)
     if args.steady is not None and args.steady >= args.emu_secs:
         parser.error('--steady has to be shorter than --emu-secs')
 
