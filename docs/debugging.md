@@ -272,6 +272,12 @@ anything else that uses the CPU, including a forgotten `usbhostfs_pc`, which can
 that exits with an error, misses `TIMEOUT (emulated)` or doesn't load its savestate stops the tool rather than
 passing as a fast run.
 
+Headless finds `assets/` (and in it `compat.ini`) next to its executable or up to four directories above it.
+A binary copied somewhere else, to keep a baseline build, runs every game without its compat flags:
+Motorstorm took three times as long that way, and a whole 1.20.4 comparison came out wrong. Both
+`headless_bench.py` and `dump_compare.py` refuse such a binary. Put a link to the matching build's `assets/`
+next to the copy.
+
 To measure the CPU emulation alone, use `--graphics=null` (headless only, `GPU/Null/GPU_Null.cpp`). It runs
 display lists, bounding boxes, matrix loads and block transfers, moves the vertex and index pointers past
 each draw, and charges the same GE time per draw, but draws nothing and creates no draw context. Games flip
