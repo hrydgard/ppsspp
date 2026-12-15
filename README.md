@@ -36,12 +36,13 @@ What's new in 2.0.1
   - UNO: the cards are dealt again ([#23346])
   - Star Wars: The Force Unleashed: the ad hoc host no longer freezes on "Game Abandoned" at the end of a match ([#23433])
   - Monster Hunter Portable 2nd G: no longer loses the connection when fast-forwarding while searching for a Gathering Hall ([#23435])
+  - Colin McRae Rally 2005 Plus: no longer stuck at normal speed (no fast-forward, no savestates) with networking on and no ad hoc server to connect to ([#23478])
   - Silent Hill: Shattered Memories: the left part of the screen is no longer unlit during door animations, and the flashlight no longer lights up the wall behind trees ([#23361], [#23419])
   - UFC Undisputed 2010 and SmackDown vs. Raw 2008: no more dark lines across the fighters' models ([#23466])
   - Infected: videos show properly again, and videos in Judie no Atelier are no longer stretched ([#23380])
   - The SBK Superbike games no longer complain about memory stick space, and can save ([#23409])
   - Dream Club: character outlines are no longer too wide ([#23391])
-  - Fixed a crash in PMP video playback ([#23367]). Reverb is more accurate, and the same on all platforms ([#23445])
+  - Fixed crashes in PMP video playback ([#23367], [#23479]). Reverb is more accurate, and the same on all platforms ([#23445])
 
 - Fonts, cheats and RetroAchievements
   - Game fonts are drawn by PPSSPP's own sceFont again instead of the game's copy of the real one, which moved the game's memory around. Cheats and RetroAchievements made with earlier versions (like in Gran Turismo) work again ([#23408]). The few games that need the real one still use it, and ours now picks the same fonts, and draws Korean text and text shadows like a PSP ([#23434])
@@ -70,7 +71,7 @@ What's new in 2.0.1
   - Ad hoc matching fixes, by dogo ([#23347], [#23348]). New ad hoc server: driftys aemu (India), by driftywinds ([#23332]). The ad hoc relay no longer crashes when it can't listen, or hangs on connection failures ([#23469])
 
 - User interface
-  - "Take screenshot" in the pause menu ([#23341]). Slider values can be typed with the system keyboard on Android ([#23382], [#23338]). Popups stay centered when the window is resized ([#23448])
+  - "Take screenshot" in the pause menu ([#23341]). Slider values can be typed with the system keyboard on Android ([#23382], [#23338]). Popups stay centered when the window is resized ([#23448]). Context menus scroll when they don't fit, and sit right below their button ([#23480])
   - A leftover assets folder from an older version no longer slows everything down ([#23371])
 
 - Platform support
@@ -937,3 +938,6 @@ See [history.md](history.md).
 [#23469]: https://github.com/hrydgard/ppsspp/issues/23469 "Translate the JIT out-of-memory error, update aemu_postoffice, add the 6.3-inch iPhone screenshot size"
 [#23475]: https://github.com/hrydgard/ppsspp/issues/23475 "Fix memory safety bugs in file format parsers, and guard firmware auto-install"
 [#23477]: https://github.com/hrydgard/ppsspp/issues/23477 "Graphics: Add '3D camera hacks', bringing back the VR camera offsets on all backends"
+[#23478]: https://github.com/hrydgard/ppsspp/issues/23478 "Adhoc: Lock the speed for a pending join only while the server is there"
+[#23479]: https://github.com/hrydgard/ppsspp/issues/23479 "sceMpeg: Don't count the PMP packet's padding as data"
+[#23480]: https://github.com/hrydgard/ppsspp/issues/23480 "UI: Make context menus scroll, and place them 12px below their button"
