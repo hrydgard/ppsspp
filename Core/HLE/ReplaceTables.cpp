@@ -2214,6 +2214,23 @@ static int Hook_splitsecond_sun_visibility(MIPSState *mips) {
 	return 0;
 }
 
+// Gran Turismo's "Display Optimisation: Screen Display" option (the default) antialiases using the slow
+// PSP LCD: while the game keeps up 60fps, every other frame its 3D camera is offset by half a pixel, by
+// adding 0.5/width and 0.5/height to the projection. That shows as shaking on any other display, and
+// more so at higher resolutions. "Video Out" turns it off. The hook is in the main render function,
+// where the offsets are stored into the camera wrapper (f4 for x, f0 for y), on the path that sets them;
+// zeroing them leaves the wrapper's projection unchanged.
+static int Hook_granturismo_lcd_jitter(MIPSState *mips) {
+	const u32 func = mips->pc - 0x22C;
+	// The hash masks immediates, so check these are the stores we expect.
+	if (Memory::Read_Instruction(func + 0x22C).encoding != 0xE7A40024 || Memory::Read_Instruction(func + 0x234).encoding != 0xE7A00028) {  // swc1 f4,0x24(sp) / swc1 f0,0x28(sp)
+		return 0;
+	}
+	mips->f[0] = 0.0f;
+	mips->f[4] = 0.0f;
+	return 0;
+}
+
 #define JITFUNC(f) (&MIPSComp::MIPSFrontendInterface::f)
 
 // Can either replace with C functions or functions emitted in Asm/ArmAsm.
@@ -2372,6 +2389,7 @@ static const ReplacementTableEntry entries[] = {
 	{ "socomftb3_read_luminance", &Hook_socomftb3_read_luminance, 0, REPFLAG_HOOK, 0x4C },
 	{ "splitsecond_sun_visibility", &Hook_splitsecond_sun_visibility, 0, REPFLAG_HOOK, 0x744 },
 	{ "kankabanchoutbr_bloom_threshold", &Hook_kankabanchoutbr_bloom_threshold, 0, REPFLAG_HOOK, 0x8 },
+	{ "granturismo_lcd_jitter", &Hook_granturismo_lcd_jitter, 0, REPFLAG_HOOK, 0x22C },
 	{}
 };
 

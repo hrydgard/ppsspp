@@ -526,6 +526,7 @@ static const HardHashTableEntry hardcodedHashes[] = {
 	{ 0xfa156c48461eeeb9, 24, "vf2id_q", },
 	{ 0xfb4253a1d9d9df9f, 20, "isnanf", },
 	{ 0xfd34a9ad94fa6241, 76, "__extendsfdf2", },
+	{ 0xfe1d389bb80250fb, 892, "granturismo_lcd_jitter", }, // Gran Turismo (EU)
 	{ 0xfe2566ad957054b7, 232, "suikoden1_and_2_download_frame_2", }, // Gensou Suikoden 1&2
 	{ 0xfe4f0280240008e9, 28, "vavg_q", },
 	{ 0xfe5dd338ab862291, 216, "memset", }, // Metal Gear Solid: Peace Walker demo
