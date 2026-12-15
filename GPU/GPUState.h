@@ -683,8 +683,11 @@ public:
 	// DST squared, used in Brave Story
 	bool dstSquared;
 
-	// The 3D projection hacks are off while the Screen button is held (latched once per host frame).
-	bool projectionHacksSuspended;
+	// The 3D camera hacks apply: on, not on VR, and the Screen button isn't held. Latched once per host frame.
+	bool cameraHacksActive;
+	// The camera offsets (GetRenderViewMatrix) apply, latched with the above. The view matrix then
+	// also depends on the projection, so changing the projection dirties the view too.
+	bool cameraOffsetActive;
 
 	// TODO: These should be accessed from the current VFB object directly.
 	u32 curRTWidth;
@@ -740,3 +743,7 @@ extern GPUStateCache gstate_c;
 
 // The projection matrix to render with: gstate.projMatrix, or that with the field of view hack applied, in temp.
 const float *GetRenderProjMatrix(float temp[16]);
+// The view matrix to render with (4x3, like gstate.viewMatrix): that, or that moved by the camera offsets, in temp.
+const float *GetRenderViewMatrix(float temp[12]);
+// Latches cameraHacksActive and cameraOffsetActive, once per host frame.
+void UpdateCameraHacksForFrame();

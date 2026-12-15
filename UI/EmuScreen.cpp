@@ -526,6 +526,13 @@ void EmuScreen::bootComplete() {
 		g_OSD.Show(OSDType::MESSAGE_WARNING, std::string(gr->T("Stereo rendering")) + ": " + std::string(di->T("Enabled")));
 	}
 
+	if (g_Config.b3DCameraHacks && System_GetPropertyInt(SYSPROP_DEVICE_TYPE) != DEVICE_TYPE_VR) {
+		// They change how games look, so say they're on.
+		auto gr = GetI18NCategory(I18NCat::GRAPHICS);
+		auto di = GetI18NCategory(I18NCat::DIALOG);
+		g_OSD.Show(OSDType::MESSAGE_WARNING, std::string(gr->T("3D camera hacks")) + ": " + std::string(di->T("Enabled")));
+	}
+
 	saveStateSlot_ = SaveState::GetCurrentSlot();
 
 	if (loadingViewColor_)

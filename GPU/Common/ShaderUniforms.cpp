@@ -143,7 +143,8 @@ void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBuffe
 		ConvertMatrix4x3To3x4Transposed(ub->world, gstate.worldMatrix);
 	}
 	if (dirtyUniforms & DIRTY_VIEWMATRIX) {
-		ConvertMatrix4x3To3x4Transposed(ub->view, gstate.viewMatrix);
+		float temp[12];
+		ConvertMatrix4x3To3x4Transposed(ub->view, GetRenderViewMatrix(temp));
 	}
 	if (dirtyUniforms & DIRTY_TEXMATRIX) {
 		ConvertMatrix4x3To3x4Transposed(ub->tex, gstate.tgenMatrix);

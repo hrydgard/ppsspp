@@ -1057,6 +1057,9 @@ static constexpr ConfigSetting graphicsSettings[] = {
 		.Label(I18NCat::GRAPHICS, "Low latency display"),
 	ConfigSetting("BloomHack", SETTING(g_Config, iBloomHack), 0, CfgFlag::PER_GAME | CfgFlag::REPORT)
 		.Label(I18NCat::GRAPHICS, "Lower resolution for effects").Choices(bloomHackNames),
+	// The 3D camera hacks. The camera offsets are in [VR], shared with headsets.
+	ConfigSetting("3DCameraHacks", SETTING(g_Config, b3DCameraHacks), false, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::GRAPHICS, "Enable 3D camera hacks"),
 	ConfigSetting("FieldOfViewPercentage", SETTING(g_Config, fFieldOfViewPercentage), 100.0f, CfgFlag::PER_GAME | CfgFlag::REPORT)
 		.Label(I18NCat::GRAPHICS, "Field of view scale").Range(50.0f, 200.0f, 10.0f).Units("%"),
 	ConfigSetting("ProjectionAspectRatio", SETTING(g_Config, fProjectionAspectRatio), 1.0f, CfgFlag::PER_GAME | CfgFlag::REPORT)
@@ -1622,10 +1625,17 @@ static constexpr ConfigSetting vrSettings[] = {
 		.Label(I18NCat::VR, "Enable passthrough"),
 	ConfigSetting("VRRescaleHUD", SETTING(g_Config, bRescaleHUD), true, CfgFlag::PER_GAME)
 		.Label(I18NCat::VR, "Heads-up display detection"),
-	ConfigSetting("VRCameraDistance", SETTING(g_Config, fCameraDistance), 0.0f, CfgFlag::PER_GAME),
-	ConfigSetting("VRCameraHeight", SETTING(g_Config, fCameraHeight), 0.0f, CfgFlag::PER_GAME),
-	ConfigSetting("VRCameraSide", SETTING(g_Config, fCameraSide), 0.0f, CfgFlag::PER_GAME),
-	ConfigSetting("VRCameraPitch", SETTING(g_Config, fCameraPitch), 0.0f, CfgFlag::PER_GAME),
+	ConfigSetting("VRFieldOfView", SETTING(g_Config, fVRFieldOfViewPercentage), 100.0f, CfgFlag::PER_GAME)
+		.Label(I18NCat::VR, "Field of view scale").Range(100.0f, 200.0f, 10.0f).Units("% of native FoV"),
+	// Also used by the 3D camera hacks, without a headset (GetRenderViewMatrix).
+	ConfigSetting("VRCameraDistance", SETTING(g_Config, fCameraDistance), 0.0f, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::VR, "Camera distance").Range(-150.0f, 150.0f, 0.1f),
+	ConfigSetting("VRCameraHeight", SETTING(g_Config, fCameraHeight), 0.0f, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::VR, "Camera up/down").Range(-150.0f, 150.0f, 0.1f),
+	ConfigSetting("VRCameraSide", SETTING(g_Config, fCameraSide), 0.0f, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::VR, "Camera left/right").Range(-150.0f, 150.0f, 0.1f),
+	ConfigSetting("VRCameraPitch", SETTING(g_Config, fCameraPitch), 0.0f, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::VR, "Camera tilt").Range(-90.0f, 90.0f, 0.5f).Units("°"),
 	ConfigSetting("VRCanvasDistance", SETTING(g_Config, fCanvasDistance), 12.0f, CfgFlag::DEFAULT)
 		.Label(I18NCat::VR, "Distance to 2D menus and scenes").Range(1.0f, 15.0f, 1.0f),
 	ConfigSetting("VRCanvas3DDistance", SETTING(g_Config, fCanvas3DDistance), 3.0f, CfgFlag::DEFAULT)
