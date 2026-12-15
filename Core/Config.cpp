@@ -271,6 +271,7 @@ static constexpr const char *backgroundAnimationNames[] = { "No animation", "Flo
 static constexpr const char *notificationPosNames[] = { "None", "Bottom Left", "Bottom Center", "Bottom Right", "Top Left", "Top Center", "Top Right", "Center Left", "Center Right" };
 
 static constexpr const char *screenshotModeNames[] = { "Final processed image", "Raw game image" };
+static constexpr const char *screenAspectModeNames[] = { "Automatic", "Custom" };
 
 // What has to happen when the UI changes these settings.
 static void OnInternalResolutionChanged() {
@@ -1064,6 +1065,10 @@ static constexpr ConfigSetting graphicsSettings[] = {
 		.Label(I18NCat::GRAPHICS, "Field of view scale").Range(50.0f, 200.0f, 10.0f).Units("%"),
 	ConfigSetting("ProjectionAspectRatio", SETTING(g_Config, fProjectionAspectRatio), 1.0f, CfgFlag::PER_GAME | CfgFlag::REPORT)
 		.Label(I18NCat::GRAPHICS, "Aspect Ratio").Range(0.5f, 2.0f, 0.05f),
+	ConfigSetting("ScreenAspectEnabled", SETTING(g_Config, bScreenAspectEnabled), false, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "Automatic screen aspect ratio"),
+	ConfigSetting("ScreenAspectMode", SETTING(g_Config, iScreenAspectMode), 0, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "Screen aspect mode").Choices(screenAspectModeNames),
 
 	ConfigSetting("TextureShader", SETTING(g_Config, sTextureShaderName), "Off", CfgFlag::PER_GAME),
 	ConfigSetting("ShaderChainRequires60FPS", SETTING(g_Config, bShaderChainRequires60FPS), false, CfgFlag::PER_GAME),

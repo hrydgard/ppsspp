@@ -130,7 +130,8 @@ void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, fl
 
 	bool rotated = rotation == ROTATION_LOCKED_VERTICAL || rotation == ROTATION_LOCKED_VERTICAL180;
 
-	bool stretch = config.bDisplayStretch && !config.bDisplayIntegerScale;
+	const bool screenAspectEnabled = g_Config.bScreenAspectEnabled;
+	bool stretch = (config.bDisplayStretch || screenAspectEnabled) && (!config.bDisplayIntegerScale || screenAspectEnabled);
 
 	float offsetX = config.fDisplayOffsetX;
 	float offsetY = config.fDisplayOffsetY;
@@ -154,9 +155,10 @@ void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, fl
 	float frameRatio = frame.w / frame.h;
 
 	if (stretch) {
-		// Automatically set aspect ratio to match the display, IF the rotation matches the output display ratio! Otherwise, just
-		// ignore it because actually stretching will just look silly.
-		if (rotated == (outputOrientation == DeviceOrientation::Portrait)) {
+		if (screenAspectEnabled) {
+			// Fit the presentation frame to the physical output in both automatic and custom modes.
+			origRatio = frameRatio;
+		} else if (rotated == (outputOrientation == DeviceOrientation::Portrait)) {
 			origRatio = frameRatio;
 		} else {
 			origRatio *= aspectRatioAdjust;

@@ -21,6 +21,7 @@
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Math/CrossSIMD.h"
+#include "Common/System/Display.h"
 #include <cmath>
 
 #include "Core/Config.h"
@@ -451,14 +452,25 @@ const float *GetRenderProjMatrix(float temp[16]) {
 	const float *m = gstate.projMatrix;
 	const float percent = g_Config.fFieldOfViewPercentage;
 	const float aspect = g_Config.fProjectionAspectRatio;
+	const bool automaticAspect = g_Config.bScreenAspectEnabled && g_Config.iScreenAspectMode == 0;
 	// Only perspective projections (Z feeds W). Orthographic ones are usually 2D, like a HUD.
-	if ((percent == 100.0f && aspect == 1.0f) || percent <= 0.0f || aspect <= 0.0f || m[11] == 0.0f || !gstate_c.cameraHacksActive) {
+	if ((!automaticAspect && percent == 100.0f && aspect == 1.0f) || percent <= 0.0f || aspect <= 0.0f || m[11] == 0.0f || !(gstate_c.cameraHacksActive || automaticAspect)) {
 		return m;
 	}
-	// Scaling clip X and Y by 1/k looks the same as scaling W by k (what VR's field of view setting
-	// does), but leaves depth alone. The aspect ratio, relative to 480:272, widens X only.
-	const float yScale = 100.0f / percent;
-	const float xScale = yScale / aspect;
+	const float fovScale = 100.0f / percent;
+	float xScale = automaticAspect ? fovScale : fovScale / aspect;
+	float yScale = fovScale;
+	if (automaticAspect && g_display.pixel_xres > 0 && g_display.pixel_yres > 0) {
+		const float displayAspect = (float)g_display.pixel_xres / (float)g_display.pixel_yres;
+		const DisplayLayoutConfig &layout = g_Config.GetDisplayLayoutConfig(g_display.GetDeviceOrientation());
+		const float nativeAspect = layout.InternalRotationIsPortrait() ? (272.0f / 480.0f) : (480.0f / 272.0f);
+		const float aspectScale = displayAspect / nativeAspect;
+		if (aspectScale > 1.0001f) {
+			xScale = fovScale / aspectScale;
+		} else if (aspectScale < 0.9999f) {
+			yScale = fovScale * aspectScale;
+		}
+	}
 	for (int i = 0; i < 16; i += 4) {
 		temp[i] = m[i] * xScale;
 		temp[i + 1] = m[i + 1] * yScale;
