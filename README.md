@@ -61,13 +61,13 @@ What's new in 2.0.1
   - Audio is mixed on the emulation thread by default, which is faster on phones ([#23416], [#23440])
 
 - Graphics
-  - New "3D projection hacks" settings: field of view scale and aspect ratio, on all backends, for a wider view or a widescreen picture. They replace the "VR camera" developer setting ([#23436], [#23448])
+  - New "3D camera hacks" settings, turned on per game: field of view scale and aspect ratio, for a wider view or a widescreen picture, and the camera offsets from VR (distance, up/down, left/right and tilt), which now work on all backends without a headset ([#23436], [#23448], [#23477])
   - OpenGL fixes for GL 3.0-3.2 drivers (Panfrost), S3TC textures, and a hang creating framebuffers ([#23403], [#23406])
   - GPU driver workarounds: shader compile crashes and wrong colors on PowerVR in Vulkan ([#23417], [#23423]), MSAA speckles on Adreno 6xx ([#23373]). Mali-G1-Ultra is recognized for hardware texture scaling, by Gong-Mi ([#23393])
   - Texture packs and texture dumping no longer pick up PPSSPP's own dialog font ([#23330])
 
 - Multiplayer
-  - Ad hoc matching fixes, by dogo ([#23347], [#23348]). New ad hoc server: driftys aemu (India), by driftywinds ([#23332])
+  - Ad hoc matching fixes, by dogo ([#23347], [#23348]). New ad hoc server: driftys aemu (India), by driftywinds ([#23332]). The ad hoc relay no longer crashes when it can't listen, or hangs on connection failures ([#23469])
 
 - User interface
   - "Take screenshot" in the pause menu ([#23341]). Slider values can be typed with the system keyboard on Android ([#23382], [#23338]). Popups stay centered when the window is resized ([#23448])
@@ -77,7 +77,7 @@ What's new in 2.0.1
   - Android
     - On AYN devices, the game no longer goes to a second display that isn't there. A new "Play on this screen" button brings the game back from a TV ([#23314])
     - Choosing "Use App Private Data" on the first start no longer makes saving settings fail ([#23394])
-    - Many crash and ANR fixes from Google Play reports ([#23368], [#23438], [#23456], [#23457], [#23459])
+    - Many crash and ANR fixes from Google Play reports ([#23368], [#23438], [#23456], [#23457], [#23459], [#23468])
   - iOS and Mac
     - Fixed the startup crash on the iPad Air 2, and other problems on older GPUs ([#23337], [#23366], [#23455], [#23463])
     - Games in iCloud Drive are downloaded in the background before they start, and the iPad app can run in a window ([#23321]). Overlay image fixes on iOS ([#23350]). New macOS app icons ([#23429])
@@ -85,6 +85,9 @@ What's new in 2.0.1
   - VR: fixed swapped eyes in Colin McRae Rally 2005, and a new setting to swap them ([#23372])
   - Nintendo Switch: fixed "Memory init failed" on some launches, by Davidkostanyan ([#23344])
   - libretro: shader caches are kept, by Baistus ([#23442])
+
+- Other
+  - Fixed memory corruption from damaged or crafted savedata, PARAM.SFO, PMF, PGF, ELF and CSO files. PS1 CHD images that store the track 1 pregap load correctly. A disc only installs its firmware updater automatically if the updater is encrypted and newer than the installed firmware ([#23475])
 
 What's new in 2.0
 -----------------
@@ -930,3 +933,7 @@ See [history.md](history.md).
 [#23465]: https://github.com/hrydgard/ppsspp/issues/23465 "OpenGL: Blit depth before the current pass when it hasn't used depth yet"
 [#23466]: https://github.com/hrydgard/ppsspp/issues/23466 "Line expansion: Offset UVs by one texel again, not the whole texture"
 [#23379]: https://github.com/hrydgard/ppsspp/issues/23379 "Vulkan: Stop interpolating texture coordinates and colors at the centroid"
+[#23468]: https://github.com/hrydgard/ppsspp/issues/23468 "Fix Play crashes: status bar ANR, spline buffer overrun, no render pass after screenshots with Skip buffer effects"
+[#23469]: https://github.com/hrydgard/ppsspp/issues/23469 "Translate the JIT out-of-memory error, update aemu_postoffice, add the 6.3-inch iPhone screenshot size"
+[#23475]: https://github.com/hrydgard/ppsspp/issues/23475 "Fix memory safety bugs in file format parsers, and guard firmware auto-install"
+[#23477]: https://github.com/hrydgard/ppsspp/issues/23477 "Graphics: Add '3D camera hacks', bringing back the VR camera offsets on all backends"
