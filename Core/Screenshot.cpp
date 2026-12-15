@@ -372,7 +372,8 @@ bool ScreenshotNotifyPostGameRender(Draw::DrawContext *draw) {
 
 	if (!gpu->GetCurrentFramebuffer(buf, g_pendingScreenshot.type == ScreenshotType::Render ? GPU_DBG_FRAMEBUF_RENDER : GPU_DBG_FRAMEBUF_DISPLAY, maxRes)) {
 		FailPendingScreenshot();
-		return false;
+		// A readback that failed may still have ended the render pass (GL only finds out by reading).
+		return true;
 	}
 
 	int w;
