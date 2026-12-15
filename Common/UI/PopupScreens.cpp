@@ -327,16 +327,19 @@ void AbstractContextMenuScreen::PositionBox(AnchorLayoutParams *ap, const Bounds
 
 	// Hacky: Override the position to look like a popup menu.
 	ap->centering = Centering::None;
+	// The source view's bounds are in screen coordinates, the anchors are relative to our root.
+	const Bounds content = GetContentBounds(*screenManager()->getUIContext());
+	const Bounds &source = sourceView_->GetBounds();
 	// TODO: Some more robust check here...
-	if (sourceView_->GetBounds().x2() > g_display.dp_xres - 300) {
+	if (source.x2() > g_display.dp_xres - 300) {
 		ap->left = NONE;
 		// NOTE: Right here is not distance from the left, but distance from the right. Doh.
-		ap->right = g_display.dp_xres - sourceView_->GetBounds().x2();
+		ap->right = content.x2() - source.x2();
 	} else {
-		ap->left = sourceView_->GetBounds().x;
+		ap->left = source.x - content.x;
 		ap->right = NONE;
 	}
-	ap->top = sourceView_->GetBounds().y2();
+	ap->top = source.y2() - content.y + 12.0f;
 	ap->bottom = NONE;
 }
 
