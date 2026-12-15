@@ -674,6 +674,23 @@ std::vector<std::pair<u32, u32>> __KernelModuleCodeRanges() {
 	return ranges;
 }
 
+std::vector<LoadedModuleCode> __KernelLoadedModuleCode() {
+	std::vector<LoadedModuleCode> modules;
+	u32 error;
+	for (SceUID moduleId : loadedModules) {
+		const PSPModule *module = kernelObjects.Get<PSPModule>(moduleId, error);
+		if (!module || module->isFake || module->textStart == 0 || module->textEnd < module->textStart) {
+			continue;
+		}
+		// textEnd is the last instruction.
+		modules.push_back({ std::string(module->nm.name, strnlen(module->nm.name, sizeof(module->nm.name))), module->textStart, module->textEnd + 4 - module->textStart });
+	}
+	std::sort(modules.begin(), modules.end(), [](const LoadedModuleCode &a, const LoadedModuleCode &b) {
+		return a.address < b.address;
+	});
+	return modules;
+}
+
 void __KernelModuleDoState(PointerWrap &p) {
 	auto s = p.Section("sceKernelModule", 1, 8);
 	if (!s)

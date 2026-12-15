@@ -36,6 +36,7 @@ extern "C" {
 #include "Core/Reporting.h"
 #include "Common/File/VFS/VFS.h"
 #include "Common/CPUDetect.h"
+#include "Common/Data/Format/JSONWriter.h"
 #include "Common/File/FileUtil.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/StringUtils.h"
@@ -112,6 +113,8 @@ namespace Reporting
 		int int3;
 		// Crash reports only: 1 if the user asked for it, 0 if automatic. -1 leaves the field out.
 		int crashManual = -1;
+		// Crash reports only: the loaded modules, as JSON. Empty leaves the field out.
+		std::string modules;
 		// Where to send it, if not the configured server.
 		std::string host;
 	};
@@ -618,6 +621,9 @@ namespace Reporting
 			if (payload.crashManual >= 0) {
 				postdata.Add("crash_manual", payload.crashManual ? "1" : "0");
 			}
+			if (!payload.modules.empty()) {
+				postdata.Add("modules", payload.modules);
+			}
 			// We tend to get corrupted data, this acts as a very primitive verification check.
 			postdata.Add("verify", payload.string1 + payload.string2);
 
@@ -727,7 +733,9 @@ namespace Reporting
 	}
 
 	bool MessageAllowed() {
-		if (!IsEnabled() || CheckSpamLimited())
+		// Checked directly: currentSupported, which IsEnabled() relies on, is only updated on config
+		// changes, and cheats switched on in game start a moment after that.
+		if (!IsEnabled() || CheatsOrPluginsInEffect() || CheckSpamLimited())
 			return false;
 		return true;
 	}
@@ -814,6 +822,25 @@ namespace Reporting
 		return true;
 	}
 
+	// To map a crash's addresses to the modules they're in, as
+	// [{"name": "...", "load_address": 142622720, "size": 1234}, ...] (a name can appear twice).
+	static std::string ModulesJson() {
+		const std::vector<LoadedModuleCode> modules = __KernelLoadedModuleCode();
+		if (modules.empty()) {
+			return "";
+		}
+		json::JsonWriter writer;
+		writer.beginArray();
+		for (const LoadedModuleCode &module : modules) {
+			json::JsonWriter::DictScope dict(writer);
+			writer.writeString("name", module.name);
+			writer.writeUint("load_address", module.address);
+			writer.writeUint("size", module.size);
+		}
+		writer.end();
+		return writer.str();
+	}
+
 	static std::string CrashKey(const std::string &formatted) {
 		return CurrentGameID() + " " + formatted;
 	}
@@ -857,6 +884,7 @@ namespace Reporting
 		payload.string1 = message;
 		payload.string2 = value;
 		payload.crashManual = userRequested ? 1 : 0;
+		payload.modules = ModulesJson();
 		if (userRequested) {
 			payload.host = DEFAULT_HOST;
 		}
