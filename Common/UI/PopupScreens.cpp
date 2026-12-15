@@ -327,17 +327,30 @@ void AbstractContextMenuScreen::PositionBox(AnchorLayoutParams *ap, const Bounds
 
 	// Hacky: Override the position to look like a popup menu.
 	ap->centering = Centering::None;
+	// The source view's bounds are in screen coordinates, the anchors are relative to our root.
+	const Bounds content = GetContentBounds(*screenManager()->getUIContext());
+	const Bounds &source = sourceView_->GetBounds();
 	// TODO: Some more robust check here...
-	if (sourceView_->GetBounds().x2() > g_display.dp_xres - 300) {
+	if (source.x2() > g_display.dp_xres - 300) {
 		ap->left = NONE;
 		// NOTE: Right here is not distance from the left, but distance from the right. Doh.
-		ap->right = g_display.dp_xres - sourceView_->GetBounds().x2();
+		ap->right = content.x2() - source.x2();
 	} else {
-		ap->left = sourceView_->GetBounds().x;
+		ap->left = source.x - content.x;
 		ap->right = NONE;
 	}
-	ap->top = sourceView_->GetBounds().y2();
+	ap->top = source.y2() - content.y + 12.0f;
 	ap->bottom = NONE;
+}
+
+UI::ViewGroup *AbstractContextMenuScreen::AddScrollingContents(UI::ViewGroup *parent) {
+	// The weight lets the scroll view shrink to the space left below the top of the menu.
+	ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+	scroll->SetShadows(false);
+	LinearLayout *contents = scroll->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+	// The same spacing as the popup box itself.
+	contents->SetSpacing(12.0f);
+	return contents;
 }
 
 PopupContextMenuScreen::PopupContextMenuScreen(const ContextMenuItem *items, size_t itemCount, I18NCat category, UI::View *sourceView)
@@ -349,6 +362,7 @@ PopupContextMenuScreen::PopupContextMenuScreen(const ContextMenuItem *items, siz
 
 void PopupContextMenuScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	auto category = GetI18NCategory(category_);
+	ViewGroup *contents = AddScrollingContents(parent);
 
 	for (size_t i = 0; i < itemCount_; i++) {
 		Choice *choice;
@@ -357,7 +371,7 @@ void PopupContextMenuScreen::CreatePopupContents(UI::ViewGroup *parent) {
 		} else {
 			choice = new Choice(category->T(items_[i].text));
 		}
-		parent->Add(choice);
+		contents->Add(choice);
 		if (enabled_[i]) {
 			choice->OnClick.Add([=](EventParams &p) {
 				TriggerFinish(DR_OK);
@@ -389,8 +403,9 @@ static void SetAutoResultRecursive(ViewGroup *group, DialogResult result) {
 }
 
 void PopupCallbackScreen::CreatePopupContents(ViewGroup *parent) {
-	createViews_(parent);
-	SetAutoResultRecursive(parent, DialogResult::DR_OK);
+	ViewGroup *contents = AddScrollingContents(parent);
+	createViews_(contents);
+	SetAutoResultRecursive(contents, DialogResult::DR_OK);
 }
 
 static std::string ChopTitle(std::string_view title) {

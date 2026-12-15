@@ -296,6 +296,8 @@ protected:
 	// Places the menu under its source view, which the screen below keeps (and lays out) while we're open.
 	void PositionBox(UI::AnchorLayoutParams *params, const Bounds &layoutBounds) override;
 	UI::View *sourceView_;
+	// Returns the view to add the menu items to, inside a scroll view in case they don't fit on screen.
+	UI::ViewGroup *AddScrollingContents(UI::ViewGroup *parent);
 };
 
 // Once a selection has been made,
