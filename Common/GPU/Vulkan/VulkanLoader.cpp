@@ -360,7 +360,8 @@ static const char * const so_names[] = {
 	"MoltenVK",
 	// For executables outside a bundle (headless): the app bundle built next to it, the Vulkan SDK's
 	// install (dlopen looks in /usr/local/lib), and Homebrew's.
-	"@executable_path/PPSSPPSDL.app/Contents/Frameworks/libMoltenVK.dylib",
+	"@executable_path/PPSSPP.app/Contents/Frameworks/libMoltenVK.dylib",
+	"@executable_path/PPSSPPGold.app/Contents/Frameworks/libMoltenVK.dylib",
 	"libMoltenVK.dylib",
 	"/opt/homebrew/lib/libMoltenVK.dylib",
 #else

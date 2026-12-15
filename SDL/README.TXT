@@ -29,11 +29,11 @@ Running with ASAN
 
 ./b.sh --sanitize
 
-build/PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL
+build/PPSSPP.app/Contents/MacOS/PPSSPP
 
 Running with UBSAN
 ==================
 
 ./b.sh --sanitize --sanitizeub
 
-UBSAN_OPTIONS=print_stacktrack=true build/PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL
+UBSAN_OPTIONS=print_stacktrack=true build/PPSSPP.app/Contents/MacOS/PPSSPP
