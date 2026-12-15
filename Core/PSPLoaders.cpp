@@ -437,6 +437,12 @@ static void InstallDrmBBPackage(const std::string &discId) {
 
 	bool hasEboot = false;
 	for (const DrmBBFile &file : files) {
+		// The names come from the package and are written into the game's folder.
+		if (!IsSafePathComponent(file.name)) {
+			WARN_LOG(Log::Loader, "Not installing %sEBOOT.PBP: bad file name '%s'", dir.c_str(), file.name.c_str());
+			g_OSD.RemoveProgressBar(osdId, false, 0.0f);
+			return;
+		}
 		if (file.name == "EBOOT.PBP") {
 			hasEboot = true;
 		} else if (endsWith(file.name, ".PRX")) {

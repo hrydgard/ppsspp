@@ -101,6 +101,9 @@ int AnalyzeAtracTrack(const u8 *buffer, u32 size, Track *track, std::string *err
 			DEBUG_LOG(Log::ME, "AnalyzeTrack: RIFF size %d exceeds mapped memory at %08x (%d)", maxSize, bufferAddr, maxSizeAtAddr);
 			maxSize = maxSizeAtAddr;
 		}
+	} else {
+		// A host buffer (the debugger's Atrac tool), with nothing past it.
+		maxSize = size;
 	}
 
 	bool bfoundData = false;

@@ -188,6 +188,10 @@ bool ParamSFOData::ReadSFO(const u8 *paramsfo, size_t size) {
 		if (key.empty())
 			continue;  // Likely ran into a truncated PARAMSFO.
 
+		// What the entry reserves ends up in WriteSFO's size sum and memsets, so it has to stay inside
+		// the file, as it does in real ones.
+		const u32 max_len = (u32)std::min((u64)indexTables[i].param_max_len, (u64)(size - data_offset));
+
 		switch (indexTables[i].param_fmt) {
 		case 0x0404:
 			{
@@ -195,7 +199,7 @@ bool ParamSFOData::ReadSFO(const u8 *paramsfo, size_t size) {
 					continue;
 				// Unsigned int
 				const u32_le *data = (const u32_le *)(paramsfo + data_offset);
-				SetValue(key, *data, indexTables[i].param_max_len);
+				SetValue(key, *data, max_len);
 				VERBOSE_LOG(Log::Loader, "%s %08x", key.c_str(), *data);
 			}
 			break;
@@ -206,16 +210,16 @@ bool ParamSFOData::ReadSFO(const u8 *paramsfo, size_t size) {
 					continue;
 				const u8 *utfdata = (const u8 *)(paramsfo + data_offset);
 				VERBOSE_LOG(Log::Loader, "%s %s", key.c_str(), utfdata);
-				SetValue(key, utfdata, indexTables[i].param_len, indexTables[i].param_max_len);
+				SetValue(key, utfdata, indexTables[i].param_len, max_len);
 			}
 			break;
 		case 0x0204:
 			// Regular UTF-8
 			{
 				// TODO: Likely should use param_len here, but there's gotta be a reason we avoided it before.
-				std::string str = readStringCapped(data_offset, indexTables[i].param_max_len);
+				std::string str = readStringCapped(data_offset, max_len);
 				VERBOSE_LOG(Log::Loader, "%s %s", key.c_str(), str.c_str());
-				SetValue(key, str, indexTables[i].param_max_len);
+				SetValue(key, str, max_len);
 			}
 			break;
 		default:

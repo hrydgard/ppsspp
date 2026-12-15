@@ -109,6 +109,10 @@ struct PMFPlayer {
 	int64_t frame_count; // Fallback for missing PTS
 	bool reached_end;
 	double last_time;  // What pmf_update was last asked for.
+	// What sws_ctx and the caller's buffer were set up for. A new SPS can change the decoder's size.
+	int width;
+	int height;
+	int pix_fmt;
 };
 
 // --- Custom IO Callbacks ---
@@ -211,8 +215,11 @@ int pmf_init(PMFPlayer* ps, const uint8_t* data, size_t size, int* out_w, int* o
 	ps->rgb_frame = av_frame_alloc();
 	ps->last_pts = -1.0;
 
-	*out_w = ps->video_ctx->width;
-	*out_h = ps->video_ctx->height;
+	ps->width = ps->video_ctx->width;
+	ps->height = ps->video_ctx->height;
+	ps->pix_fmt = ps->video_ctx->pix_fmt;
+	*out_w = ps->width;
+	*out_h = ps->height;
 
 	ps->sws_ctx = sws_getContext(ps->video_ctx->width, ps->video_ctx->height, ps->video_ctx->pix_fmt,
 		ps->video_ctx->width, ps->video_ctx->height, AV_PIX_FMT_RGBA,
@@ -256,13 +263,14 @@ bool pmf_update(PMFPlayer* ps, double current_time_seconds, uint8_t* user_rgba_b
 				ps->frame_count++;
 
 				// If we've reached the point in the stream the UI requested
-				if (pts >= current_time_seconds) {
+				const bool sameFormat = ps->frame->width == ps->width && ps->frame->height == ps->height && ps->frame->format == ps->pix_fmt;
+				if (pts >= current_time_seconds && sameFormat) {
 					// Wrap the user's RGBA32 buffer for the scaler
 					uint8_t* dest_data[4] = {user_rgba_buffer, nullptr, nullptr, nullptr};
-					int dest_linesize[4] = {ps->video_ctx->width * 4, 0, 0, 0};
+					int dest_linesize[4] = {ps->width * 4, 0, 0, 0};
 
 					sws_scale(ps->sws_ctx, ps->frame->data, ps->frame->linesize, 0,
-						ps->video_ctx->height, dest_data, dest_linesize);
+						ps->height, dest_data, dest_linesize);
 
 					av_packet_unref(&pkt);
 					return true;

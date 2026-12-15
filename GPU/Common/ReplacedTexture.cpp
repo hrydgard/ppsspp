@@ -590,7 +590,10 @@ ReplacedTexture::LoadLevelResult ReplacedTexture::LoadLevelData(VFSFileReference
 
 	// TODO: We no longer really need to have a split in this function, the upper and lower parts can be merged now.
 
-	if (good && mipLevel != 0) {
+	if (good && mipLevel != 0 && levels_.empty()) {
+		// The top level didn't load, so there's no size to check a mip against.
+		good = false;
+	} else if (good && mipLevel != 0) {
 		// If loading a low mip directly (through png most likely), check that the mipmap size is correct.
 		// Can't load mips of the wrong size.
 		if (level.w != std::max(1, (levels_[0].w >> mipLevel)) || level.h != std::max(1, (levels_[0].h >> mipLevel))) {
@@ -882,7 +885,8 @@ ReplacedTexture::LoadLevelResult ReplacedTexture::LoadLevelData(VFSFileReference
 			}
 			levels_.push_back(level);
 		} else {
-			good = false;
+			ERROR_LOG(Log::TexReplacement, "Failed to load ZIM replacement: %s", filename.c_str());
+			return LoadLevelResult::LOAD_ERROR;
 		}
 
 		return LoadLevelResult::CONTINUE;
