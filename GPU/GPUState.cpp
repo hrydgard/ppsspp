@@ -454,7 +454,7 @@ const float *GetRenderProjMatrix(float temp[16]) {
 	const float aspect = g_Config.fProjectionAspectRatio;
 	const bool automaticAspect = g_Config.bScreenAspectEnabled && g_Config.iScreenAspectMode == 0;
 	// Only perspective projections (Z feeds W). Orthographic ones are usually 2D, like a HUD.
-	if ((!automaticAspect && percent == 100.0f && aspect == 1.0f) || percent <= 0.0f || aspect <= 0.0f || m[11] == 0.0f || !(gstate_c.cameraHacksActive || automaticAspect)) {
+	if ((!automaticAspect && percent == 100.0f && aspect == 1.0f) || percent <= 0.0f || aspect <= 0.0f || m[11] == 0.0f || gstate_c.projectionHacksSuspended) {
 		return m;
 	}
 	const float fovScale = 100.0f / percent;
