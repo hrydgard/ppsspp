@@ -28,7 +28,6 @@
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/sceDisplay.h"
 #include "Core/HLE/sceGe.h"
-#include "Core/HLE/sceCtrl.h"
 #include "Core/HLE/scePower.h"
 #include "Core/Util/PPGeDraw.h"
 #include "Core/MemMapHelpers.h"
@@ -75,8 +74,8 @@ void GPUCommon::BeginHostFrame(const DisplayLayoutConfig &config) {
 	// TODO: Assume config may have changed - maybe move to resize.
 	gstate_c.Dirty(DIRTY_ALL);
 
-	// Holding Screen shows the game's own view (on VR, the flat view). DIRTY_ALL above picks up a change.
-	gstate_c.projectionHacksSuspended = (__CtrlPeekButtons() & CTRL_SCREEN) != 0;
+	// Holding Screen shows the game's own view. DIRTY_ALL above picks up a change.
+	UpdateCameraHacksForFrame();
 
 	UpdateCmdInfo();
 
@@ -1835,7 +1834,7 @@ void GPUCommon::Execute_ProjMtxNum(u32 op, u32 diff) {
 			if (dst[i] != newVal) {
 				Flush();
 				dst[i] = newVal;
-				gstate_c.Dirty(DIRTY_PROJMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
+				gstate_c.Dirty(DIRTY_PROJMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX | (gstate_c.cameraOffsetActive ? DIRTY_VIEWMATRIX : 0));
 			}
 			if (++i >= end) {
 				break;
@@ -1858,7 +1857,7 @@ void GPUCommon::Execute_ProjMtxData(u32 op, u32 diff) {
 	if (num < 16 && newVal != ((const u32 *)gstate.projMatrix)[num]) {
 		Flush();
 		((u32 *)gstate.projMatrix)[num] = newVal;
-		gstate_c.Dirty(DIRTY_PROJMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX);
+		gstate_c.Dirty(DIRTY_PROJMATRIX | DIRTY_WORLD_VIEW_PROJ_MATRIX | DIRTY_VIEW_PROJ_MATRIX | DIRTY_CULL_MATRIX | (gstate_c.cameraOffsetActive ? DIRTY_VIEWMATRIX : 0));
 	}
 	num++;
 	if (num <= 16)
@@ -2967,7 +2966,8 @@ void GPUCommon::UpdateMatrixProducts() {
 
 	// Compute any dirty product matrices.
 	if (gstate_c.IsDirty(DIRTY_VIEW_PROJ_MATRIX)) {
-		Mat4x3F32 view(gstate.viewMatrix);
+		float viewTemp[12];
+		Mat4x3F32 view(GetRenderViewMatrix(viewTemp));
 		float temp[16];
 		Mat4F32 proj(GetRenderProjMatrix(temp));
 		Mul4x3By4x4(view, proj).Store(gstate_c.viewproj);

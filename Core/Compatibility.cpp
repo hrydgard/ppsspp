@@ -30,6 +30,7 @@
 
 void Compatibility::Load(const std::string &gameID) {
 	Clear();
+	gameID_ = gameID;
 
 	// Allow ignoring compat settings by name (regardless of game ID.)
 	std::vector<std::string> ignored;
@@ -62,25 +63,33 @@ void Compatibility::Load(const std::string &gameID) {
 		}
 	}
 
-	const int deviceType = System_GetPropertyInt(SYSPROP_DEVICE_TYPE);
-	if (deviceType == DEVICE_TYPE_VR) {
-		{
-			IniFile compat;
-			// This loads from assets.
-			if (compat.LoadFromVFS(g_VFS, "compatvr.ini")) {
-				CheckVRSettings(compat, gameID);
-				filesLoaded_.push_back("assets/compatvr.ini");
-			}
-		}
+	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR) {
+		LoadVR();
+	}
+}
 
-		{
-			IniFile compat2;
-			// This one is user-editable. Need to load it after the system one.
-			Path path = GetSysDirectory(DIRECTORY_SYSTEM) / "compatvr.ini";
-			if (compat2.Load(path)) {
-				CheckVRSettings(compat2, gameID);
-				filesLoaded_.push_back(path.ToString());
-			}
+void Compatibility::LoadVR() {
+	if (vrLoaded_ || gameID_.empty() || ignored_.find("ALL") != ignored_.end()) {
+		return;
+	}
+	vrLoaded_ = true;
+
+	{
+		IniFile compat;
+		// This loads from assets.
+		if (compat.LoadFromVFS(g_VFS, "compatvr.ini")) {
+			CheckVRSettings(compat, gameID_);
+			filesLoaded_.push_back("assets/compatvr.ini");
+		}
+	}
+
+	{
+		IniFile compat2;
+		// This one is user-editable. Need to load it after the system one.
+		Path path = GetSysDirectory(DIRECTORY_SYSTEM) / "compatvr.ini";
+		if (compat2.Load(path)) {
+			CheckVRSettings(compat2, gameID_);
+			filesLoaded_.push_back(path.ToString());
 		}
 	}
 }
@@ -90,6 +99,8 @@ void Compatibility::Clear() {
 	vrCompat_ = {};
 	activeList_.clear();
 	filesLoaded_.clear();
+	gameID_.clear();
+	vrLoaded_ = false;
 }
 
 void Compatibility::CheckSettings(IniFile &iniFile, const std::string &gameID) {

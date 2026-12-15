@@ -480,7 +480,8 @@ void ComputeTransformState(TransformState *state, const VertexReader &vreader) {
 		float world[16];
 		float view[16];
 		float worldview[16];
-		ConvertMatrix4x3To4x4(view, gstate.viewMatrix);
+		float viewTemp[12];
+		ConvertMatrix4x3To4x4(view, GetRenderViewMatrix(viewTemp));
 		ConvertMatrix4x3To4x4(world, gstate.worldMatrix);
 		GECombineMatrices(worldview, world, view);
 

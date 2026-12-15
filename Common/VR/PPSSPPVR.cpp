@@ -741,9 +741,9 @@ void UpdateVRProjection(float* projMatrix, float* output) {
 			output[i] = 0;
 		}
 	}
-	// Like the 3D projection hacks, off while the Screen button forces the game's own view.
+	// Off while the Screen button forces the game's own view.
 	if (!vrFlatForced) {
-		output[11] *= g_Config.fFieldOfViewPercentage / 100.0f;
+		output[11] *= g_Config.fVRFieldOfViewPercentage / 100.0f;
 	}
 }
 
