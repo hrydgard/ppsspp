@@ -27,6 +27,69 @@ To download fresh development builds for Android, Windows and Mac, [go to the /d
 
 For game compatibility, see [community compatibility feedback](https://report.ppsspp.org/games).
 
+What's new in 2.0.1
+-------------------
+
+2.0.1 fixes the most common problems reported with 2.0, many crashes from Google Play reports, and several slowdowns on phones.
+
+- Game fixes
+  - UNO: the cards are dealt again ([#23346])
+  - Star Wars: The Force Unleashed: the ad hoc host no longer freezes on "Game Abandoned" at the end of a match ([#23433])
+  - Monster Hunter Portable 2nd G: no longer loses the connection when fast-forwarding while searching for a Gathering Hall ([#23435])
+  - Colin McRae Rally 2005 Plus: no longer stuck at normal speed (no fast-forward, no savestates) with networking on and no ad hoc server to connect to ([#23478])
+  - Silent Hill: Shattered Memories: the left part of the screen is no longer unlit during door animations, and the flashlight no longer lights up the wall behind trees ([#23361], [#23419])
+  - UFC Undisputed 2010 and SmackDown vs. Raw 2008: no more dark lines across the fighters' models ([#23466])
+  - Infected: videos show properly again, and videos in Judie no Atelier are no longer stretched ([#23380])
+  - The SBK Superbike games no longer complain about memory stick space, and can save ([#23409])
+  - Dream Club: character outlines are no longer too wide ([#23391])
+  - Fixed crashes in PMP video playback ([#23367], [#23479]). Reverb is more accurate, and the same on all platforms ([#23445])
+
+- Fonts, cheats and RetroAchievements
+  - Game fonts are drawn by PPSSPP's own sceFont again instead of the game's copy of the real one, which moved the game's memory around. Cheats and RetroAchievements made with earlier versions (like in Gran Turismo) work again ([#23408]). The few games that need the real one still use it, and ours now picks the same fonts, and draws Korean text and text shadows like a PSP ([#23434])
+  - The same fix for games that load the firmware's video library ([#23446])
+  - RetroAchievements fixes: homebrew PBP hashing, and hardcore mode now also blocks the WebSocket debugger ([#23335])
+
+- PSP firmware and XMB
+  - Disc images in the current games folder show up in the XMB's game list, like with custom firmware ([#23461])
+  - PS1 EBOOTs, including converted ones, can be launched from the XMB, and converted ones no longer hang with firmware 3.95 to 5.05 ([#23396])
+  - Firmware 1.00 can boot the XMB ([#23341]). Firmware updaters are no longer started as games, and the install screen shows the installed firmware and can launch the XMB ([#23316])
+
+- Performance
+  - Fixed slowdowns in 2.0 on phones, in Wipeout Pure, God of War, Burnout Dominator and others ([#23384], [#23413]). Vulkan no longer uses centroid sampling, which slowed down many mid- and high-end phones ([#23379])
+  - Fast memory is turned back on for everyone who had turned it off, since the CPU emulation is much slower without it. The setting moved to the developer settings ([#23441])
+  - MotorStorm: Arctic Edge and MX vs. ATV Untamed are much faster at higher rendering resolutions ([#23395], [#23399]), and so is the blur in Dragon Ball Z: Tenkaichi Tag Team ([#23400])
+  - OpenGL on Mali is much faster in games that copy the screen a lot, like God of War: Chains of Olympus and Jak and Daxter ([#23464], [#23465]). Curved surfaces are faster on Mali ([#23449])
+  - Audio is mixed on the emulation thread by default, which is faster on phones ([#23416], [#23440])
+
+- Graphics
+  - New "3D camera hacks" settings, turned on per game: field of view scale and aspect ratio, for a wider view or a widescreen picture, and the camera offsets from VR (distance, up/down, left/right and tilt), which now work on all backends without a headset ([#23436], [#23448], [#23477])
+  - OpenGL fixes for GL 3.0-3.2 drivers (Panfrost), S3TC textures, and a hang creating framebuffers ([#23403], [#23406])
+  - GPU driver workarounds: shader compile crashes and wrong colors on PowerVR in Vulkan ([#23417], [#23423]), MSAA speckles on Adreno 6xx ([#23373]). Mali-G1-Ultra is recognized for hardware texture scaling, by Gong-Mi ([#23393])
+  - Texture packs and texture dumping no longer pick up PPSSPP's own dialog font ([#23330])
+
+- Multiplayer
+  - Ad hoc matching fixes, by dogo ([#23347], [#23348]). New ad hoc server: driftys aemu (India), by driftywinds ([#23332]). The ad hoc relay no longer crashes when it can't listen, or hangs on connection failures ([#23469])
+
+- User interface
+  - "Take screenshot" in the pause menu ([#23341]). Slider values can be typed with the system keyboard on Android ([#23382], [#23338]). Popups stay centered when the window is resized ([#23448]). Context menus scroll when they don't fit, and sit right below their button ([#23480])
+  - A leftover assets folder from an older version no longer slows everything down ([#23371])
+
+- Platform support
+  - Android
+    - On AYN devices, the game no longer goes to a second display that isn't there. A new "Play on this screen" button brings the game back from a TV ([#23314])
+    - Choosing "Use App Private Data" on the first start no longer makes saving settings fail ([#23394])
+    - Many crash and ANR fixes from Google Play reports ([#23368], [#23438], [#23456], [#23457], [#23459], [#23468])
+  - iOS and Mac
+    - Fixed the startup crash on the iPad Air 2, and other problems on older GPUs ([#23337], [#23366], [#23455], [#23463])
+    - Games in iCloud Drive are downloaded in the background before they start, and the iPad app can run in a window ([#23321]). Overlay image fixes on iOS ([#23350]). New macOS app icons ([#23429])
+  - Windows: stays in fullscreen when minimized and restored ([#23370]). UWP: fixed a crash starting games on x64 ([#23339]), and B on Xbox no longer exits the app ([#23450])
+  - VR: fixed swapped eyes in Colin McRae Rally 2005, and a new setting to swap them ([#23372])
+  - Nintendo Switch: fixed "Memory init failed" on some launches, by Davidkostanyan ([#23344])
+  - libretro: shader caches are kept, by Baistus ([#23442])
+
+- Other
+  - Fixed memory corruption from damaged or crafted savedata, PARAM.SFO, PMF, PGF, ELF and CSO files. PS1 CHD images that store the track 1 pregap load correctly. A disc only installs its firmware updater automatically if the updater is encrypted and newer than the installed firmware ([#23475])
+
 What's new in 2.0
 -----------------
 
@@ -805,3 +868,76 @@ See [history.md](history.md).
 [#23268]: https://github.com/hrydgard/ppsspp/issues/23268 "Switch: Build against p-sam's SDL3 port now that it has our touch and audio fixes"
 [#23279]: https://github.com/hrydgard/ppsspp/issues/23279 "Syphon Filter: Fix the LS ladder landing and the DM catwalk cutscene at 60fps"
 [#23280]: https://github.com/hrydgard/ppsspp/issues/23280 "Vulkan: Turn off per-sample shading with MSAA on Adreno 7xx, 8xx and X"
+[#23314]: https://github.com/hrydgard/ppsspp/issues/23314 "Android: Don't show the game on a second display on AYN devices, add 'Play on this screen'"
+[#23316]: https://github.com/hrydgard/ppsspp/issues/23316 "Don't boot PSP firmware updaters; show the installed firmware and Launch XMB on the install screen"
+[#23321]: https://github.com/hrydgard/ppsspp/issues/23321 "iOS/macOS: Info.plist updates, and download iCloud games in the background before booting them"
+[#23330]: https://github.com/hrydgard/ppsspp/issues/23330 "TexCache: Don't dump, replace or scale the PPGe font atlas at its fake address"
+[#23332]: https://github.com/hrydgard/ppsspp/issues/23332 "Update adhoc-servers.json to include my server"
+[#23335]: https://github.com/hrydgard/ppsspp/issues/23335 "RetroAchievements: Fixes from a review (hardcore debugger bypass, PBP hashing, retired clients)"
+[#23337]: https://github.com/hrydgard/ppsspp/issues/23337 "Metal: GPU family checks for A8/A8X, fix texture and encoder leaks and other review findings"
+[#23338]: https://github.com/hrydgard/ppsspp/issues/23338 "UI: Keep focus in slider popups during live updates, and don't close them with Enter"
+[#23339]: https://github.com/hrydgard/ppsspp/issues/23339 "Fix x64 UWP JIT crash on game start, plus minor fixes"
+[#23341]: https://github.com/hrydgard/ppsspp/issues/23341 "XMB: Allow firmware 1.00 and fix the version warning; Pause screen: Add Take screenshot"
+[#23344]: https://github.com/hrydgard/ppsspp/issues/23344 "Horizon: Retry the memory base when the kernel refuses a view"
+[#23346]: https://github.com/hrydgard/ppsspp/issues/23346 "sceNetInet: Support socket type 10, which keeps each send's data apart"
+[#23347]: https://github.com/hrydgard/ppsspp/issues/23347 "Adhoc: Balance HLE call stack for internal sceNetAdhocPdpSend/Recv"
+[#23348]: https://github.com/hrydgard/ppsspp/issues/23348 "Adhoc: Fix P2P matching cancel/timeout ping-pong loop"
+[#23350]: https://github.com/hrydgard/ppsspp/issues/23350 "iOS: Fix overlays: Save picked overlay images as PNG, and create the target folder first"
+[#23361]: https://github.com/hrydgard/ppsspp/issues/23361 "Silent Hill: Shattered Memories: Fix the unlit left part of the screen during door animations, and stop recreating a 1024x64 framebuffer"
+[#23366]: https://github.com/hrydgard/ppsspp/issues/23366 "Metal: Fix the startup crash on A8/A8X (iPad Air 2), caused by texture swizzles"
+[#23367]: https://github.com/hrydgard/ppsspp/issues/23367 "sceMpeg: Fix double free in PMP playback from calling ~H264Frames() on a live object"
+[#23368]: https://github.com/hrydgard/ppsspp/issues/23368 "Fix three crashes and ANRs from the first v2.0 Play reports"
+[#23370]: https://github.com/hrydgard/ppsspp/issues/23370 "Windows: Stay in fullscreen when the window is minimized and restored"
+[#23371]: https://github.com/hrydgard/ppsspp/issues/23371 "UI atlas: Build the atlas without buttons.svg, and stop retrying a failed atlas every frame"
+[#23372]: https://github.com/hrydgard/ppsspp/issues/23372 "VR: Fix swapped stereo eyes in games that flip only Z, add a swap-eyes setting"
+[#23373]: https://github.com/hrydgard/ppsspp/issues/23373 "Vulkan: Turn off MSAA sample shading on Adreno 6xx too"
+[#23380]: https://github.com/hrydgard/ppsspp/issues/23380 "GPU: Fix video texture clamping for frames copied row by row and frames smaller than 480x272"
+[#23382]: https://github.com/hrydgard/ppsspp/issues/23382 "UI: Edit the slider popups' value in the system input dialog on Android"
+[#23384]: https://github.com/hrydgard/ppsspp/issues/23384 "Fix two 2.0 slowdowns on phones: inline depth raster on Android/iOS, no fragment depth clamp for skinned draws"
+[#23391]: https://github.com/hrydgard/ppsspp/issues/23391 "Depal: Don't treat a CLUT with a big jump as a smooth ramp"
+[#23393]: https://github.com/hrydgard/ppsspp/issues/23393 "Vulkan: Recognize Mali-G1-Ultra for hardware texture scaling"
+[#23394]: https://github.com/hrydgard/ppsspp/issues/23394 "Memstick setup: Create the PSP folders when choosing app private data"
+[#23395]: https://github.com/hrydgard/ppsspp/issues/23395 "Don't convert a framebuffer back after it was only read in another format"
+[#23396]: https://github.com/hrydgard/ppsspp/issues/23396 "Launch PS1 EBOOTs from the XMB, and fix converted ones hanging with firmware 3.95 to 5.05"
+[#23399]: https://github.com/hrydgard/ppsspp/issues/23399 "Self-texturing: Fix MotorStorm copying the whole render target 31 times a frame"
+[#23400]: https://github.com/hrydgard/ppsspp/issues/23400 "Depal: Convert framebuffers in a separate pass for filtered draws, in Vulkan and OpenGL"
+[#23403]: https://github.com/hrydgard/ppsspp/issues/23403 "OpenGL: Fix vertex shader compile errors and flat shading on GL 3.0-3.2 (Panfrost)"
+[#23406]: https://github.com/hrydgard/ppsspp/issues/23406 "OpenGL: Fix S3TC textures in GLES builds, a framebuffer creation hang, and CLUT lookups on GL 3.0-3.2"
+[#23408]: https://github.com/hrydgard/ppsspp/issues/23408 "sceFont: Use the HLE by default again, and the real libfont only for listed games"
+[#23409]: https://github.com/hrydgard/ppsspp/issues/23409 "Compat: Report a small memory stick to the SBK Superbike games"
+[#23413]: https://github.com/hrydgard/ppsspp/issues/23413 "GPU: Skip the fragment shader depth clamp for flat draws at the depth limits"
+[#23416]: https://github.com/hrydgard/ppsspp/issues/23416 "sceSas: Mix on the emulation thread by default"
+[#23417]: https://github.com/hrydgard/ppsspp/issues/23417 "Vulkan: Create shader modules and pipelines one at a time on PowerVR"
+[#23419]: https://github.com/hrydgard/ppsspp/issues/23419 "Silent Hill: Shattered Memories: Fix the flashlight lighting up the wall behind trees, and delete TolerantDepthEqual"
+[#23423]: https://github.com/hrydgard/ppsspp/issues/23423 "Vulkan: Skip the PowerVR EQUAL depth test workaround for depth from the same pass"
+[#23429]: https://github.com/hrydgard/ppsspp/issues/23429 "macOS: Modern app icons, with dark, tinted and clear variants on macOS 26"
+[#23433]: https://github.com/hrydgard/ppsspp/issues/23433 "Adhoc: Fix game mode waking a thread from an unrelated wait when it ends"
+[#23434]: https://github.com/hrydgard/ppsspp/issues/23434 "sceFont: Fix font selection, Korean glyphs and shadows, tested on a PSP"
+[#23435]: https://github.com/hrydgard/ppsspp/issues/23435 "Adhoc: Lock the speed while scanning or joining a group, not only once you are in one"
+[#23436]: https://github.com/hrydgard/ppsspp/issues/23436 "Graphics: Add 3D projection hacks (field of view scale and aspect ratio) on all backends, remove VRForce"
+[#23438]: https://github.com/hrydgard/ppsspp/issues/23438 "Fix crashes and ANRs from Play reports on v2.0 (ME event after LoadExec, 32-bit Vulkan mapping, loader checks, Android UI thread)"
+[#23440]: https://github.com/hrydgard/ppsspp/issues/23440 "sceAudio: Wait for a SAS mix on the SAS thread before mixing the channels"
+[#23441]: https://github.com/hrydgard/ppsspp/issues/23441 "Move Fast memory to the developer settings, and fix ignoring bad accesses in the JITs (incl. ARM32)"
+[#23442]: https://github.com/hrydgard/ppsspp/issues/23442 "OpenCFile: Accept mode 'ab' with the libretro VFS, so shader caches are kept"
+[#23445]: https://github.com/hrydgard/ppsspp/issues/23445 "sceSas: Make the reverb resampling filters integer, and fix the output filter's alignment"
+[#23446]: https://github.com/hrydgard/ppsspp/issues/23446 "sceUtility: Reserve as much memory for the real mpeg.prx as for our HLE"
+[#23448]: https://github.com/hrydgard/ppsspp/issues/23448 "Misc fixes: FOV slider unit, SoftGPU curve culling, popup centering on resize"
+[#23449]: https://github.com/hrydgard/ppsspp/issues/23449 "Curves: Software-clip a patch only without clip distances, and only at the near plane"
+[#23450]: https://github.com/hrydgard/ppsspp/issues/23450 "UWP: Always handle the system Back request, so B on Xbox doesn't exit the app"
+[#23455]: https://github.com/hrydgard/ppsspp/issues/23455 "Metal: Respect Apple2/Apple3 limits, and cap the render scale by the max texture size"
+[#23456]: https://github.com/hrydgard/ppsspp/issues/23456 "Android: Open, start and close the audio streams on a thread of their own"
+[#23457]: https://github.com/hrydgard/ppsspp/issues/23457 "Fix crashes from the v2.0 Play reports: misaligned bounding box reads, JIT out of memory, popups outliving their screen, and more"
+[#23459]: https://github.com/hrydgard/ppsspp/issues/23459 "Fix ANRs from a stuck render or worker thread: break loops, swapchain acquire, thread pool teardown"
+[#23461]: https://github.com/hrydgard/ppsspp/issues/23461 "VSH: List the disc images in the current games folder in the XMB's game list"
+[#23463]: https://github.com/hrydgard/ppsspp/issues/23463 "DrawPixels: Don't reuse a cached texture made from the same bytes in another format"
+[#23464]: https://github.com/hrydgard/ppsspp/issues/23464 "OpenGL: Copy color between framebuffers with glCopyTexSubImage2D"
+[#23465]: https://github.com/hrydgard/ppsspp/issues/23465 "OpenGL: Blit depth before the current pass when it hasn't used depth yet"
+[#23466]: https://github.com/hrydgard/ppsspp/issues/23466 "Line expansion: Offset UVs by one texel again, not the whole texture"
+[#23379]: https://github.com/hrydgard/ppsspp/issues/23379 "Vulkan: Stop interpolating texture coordinates and colors at the centroid"
+[#23468]: https://github.com/hrydgard/ppsspp/issues/23468 "Fix Play crashes: status bar ANR, spline buffer overrun, no render pass after screenshots with Skip buffer effects"
+[#23469]: https://github.com/hrydgard/ppsspp/issues/23469 "Translate the JIT out-of-memory error, update aemu_postoffice, add the 6.3-inch iPhone screenshot size"
+[#23475]: https://github.com/hrydgard/ppsspp/issues/23475 "Fix memory safety bugs in file format parsers, and guard firmware auto-install"
+[#23477]: https://github.com/hrydgard/ppsspp/issues/23477 "Graphics: Add '3D camera hacks', bringing back the VR camera offsets on all backends"
+[#23478]: https://github.com/hrydgard/ppsspp/issues/23478 "Adhoc: Lock the speed for a pending join only while the server is there"
+[#23479]: https://github.com/hrydgard/ppsspp/issues/23479 "sceMpeg: Don't count the PMP packet's padding as data"
+[#23480]: https://github.com/hrydgard/ppsspp/issues/23480 "UI: Make context menus scroll, and place them 12px below their button"
