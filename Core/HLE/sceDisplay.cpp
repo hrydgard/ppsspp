@@ -170,11 +170,10 @@ static double curFrameTime;
 static double lastFrameTime;
 static double nextFrameTime;
 static int numVBlanksSinceFlip;
-// Host timestamp of the last flip we let through, for the fast-forward flip limiter in
-// __DisplayFlip. Up here with the rest of them so a boot resets it - as a static inside the
-// function it kept a timestamp from whatever ran before, and the first flip of a new game was
-// compared against it.
-static double lastFlipHostTime;
+// Host time when emulation of the current host frame started, for the fast-forward flip limiter in
+// __DisplayFlip. Reset on boot, so the first flip of a new game isn't compared against a timestamp
+// from whatever ran before.
+static double hostFrameStartTime;
 
 const int PSP_DISPLAY_MODE_LCD = 0;
 
@@ -342,7 +341,7 @@ void __DisplayInit() {
 	curFrameTime = 0.0;
 	nextFrameTime = 0.0;
 	lastFrameTime = 0.0;
-	lastFlipHostTime = 0.0;
+	hostFrameStartTime = 0.0;
 
 	__KernelRegisterWaitTypeFuncs(WAITTYPE_VBLANK, __DisplayVblankBeginCallback, __DisplayVblankEndCallback);
 }
@@ -529,6 +528,10 @@ void __DisplayVblankEndCallback(SceUID threadID, SceUID prevCallbackId) {
 void __DisplaySetWasPaused() {
 	wasPaused = true;
 	ResetLagSyncWindow(time_now_d());
+}
+
+void __DisplayStartHostFrame() {
+	hostFrameStartTime = time_now_d();
 }
 
 // TODO: Should return 59.997?
@@ -899,14 +902,13 @@ void __DisplayFlip(int cyclesLate) {
 
 	g_frameTiming.ComputePresentMode(draw, refreshRateNeedsSkip);
 
-	// Alternative to frameskip fast-forward, where we draw everything.
-	// Useful if skipping a frame breaks graphics or for checking drawing speed.
+	// Fast-forward where the present would wait for vsync: keep emulating frames without flipping until
+	// this host frame has used up one refresh interval. That's measured from when the host frame started
+	// running the CPU, not from the last flip: after a flip, a FIFO present blocks for most of an interval,
+	// and counting that let every frame flip, which held fast-forward to one emulated frame per vsync.
 	if (g_frameTiming.FastForwardNeedsSkipFlip() && (!FrameTimingThrottled() || refreshRateNeedsSkip)) {
-		double now = time_now_d();
-		if ((now - lastFlipHostTime) < 1.0f / refreshRate) {
+		if (time_now_d() - hostFrameStartTime < 1.0f / refreshRate) {
 			forceNoFlip = true;
-		} else {
-			lastFlipHostTime = now;
 		}
 	}
 
