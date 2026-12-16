@@ -358,6 +358,7 @@ tests_good = [
   "io/file/file",
   "io/file/rename",
   "io/fatmsdevctl/fatmsdevctl",
+  "io/xmbdevctl/xmbdevctl",
   "io/directory/directory",
   "io/stat/stat",
   "io/stat/readonly",
