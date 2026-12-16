@@ -62,6 +62,7 @@ What's new in 2.0.1
   - MotorStorm: Arctic Edge and MX vs. ATV Untamed are much faster at higher rendering resolutions ([#23395], [#23399]), and so is the blur in Dragon Ball Z: Tenkaichi Tag Team ([#23400])
   - OpenGL on Mali is much faster in games that copy the screen a lot, like God of War: Chains of Olympus and Jak and Daxter ([#23464], [#23465]). Curved surfaces are faster on Mali ([#23449])
   - Audio is mixed on the emulation thread by default, which is faster on phones ([#23416], [#23440])
+  - Fast-forward is much faster with Vulkan when "Low latency display" is off, capped at 2000%, and no longer stutters when the GPU is the bottleneck ([#23498])
 
 - Graphics
   - New "3D camera hacks" settings, turned on per game: field of view scale and aspect ratio, for a wider view or a widescreen picture, and the camera offsets from VR (distance, up/down, left/right and tilt), which now work on all backends without a headset ([#23436], [#23448], [#23477], [#23493])
@@ -948,3 +949,4 @@ See [history.md](history.md).
 [#23491]: https://github.com/hrydgard/ppsspp/issues/23491 "Crash fixes from the v2.0 Play reports"
 [#23493]: https://github.com/hrydgard/ppsspp/issues/23493 "3D camera hacks: Relax culling when the view is changed, and update the sliders live"
 [#23494]: https://github.com/hrydgard/ppsspp/issues/23494 "GPU: Clip flat shaded draws at the near plane on the CPU, keeping hardware transform (Cars Race-O-Rama white dust on Mali)"
+[#23498]: https://github.com/hrydgard/ppsspp/issues/23498 "Fast-forward: Fix skip-flip fast-forward with FIFO presentation, and cap it at 2000%"
