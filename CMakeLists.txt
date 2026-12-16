@@ -359,7 +359,10 @@ if(IOS AND NOT LIBRETRO)
 	set(NO_OPENGL ON)
 endif()
 
-if(NOT OPENGL_LIBRARIES AND NOT NO_OPENGL)
+if(NOT OPENGL_LIBRARIES AND NOT NO_OPENGL AND APPLE)
+	# By name, for the reason given at the Cocoa framework below.
+	set(OPENGL_LIBRARIES "-framework OpenGL")
+elseif(NOT OPENGL_LIBRARIES AND NOT NO_OPENGL)
 	if(POLICY CMP0072)
 		cmake_policy(SET CMP0072 NEW)
 	endif()
@@ -435,9 +438,11 @@ endif()
 include(FindThreads)
 
 if(APPLE)
-	find_library(COCOA_LIBRARY Cocoa)
-	find_library(IOKIT_LIBRARY IOKit)
-	find_library(QUARTZ_CORE_LIBRARY QuartzCore)
+	# Link system frameworks by name, not find_library(): a full path adds -F for the SDK CMake found, which can differ
+	# from the compiler's default SDK (Command Line Tools vs Xcode), mixing the two SDKs' headers.
+	set(COCOA_LIBRARY "-framework Cocoa")
+	set(IOKIT_LIBRARY "-framework IOKit")
+	set(QUARTZ_CORE_LIBRARY "-framework QuartzCore")
 endif()
 
 include_directories("${CMAKE_SOURCE_DIR}")
