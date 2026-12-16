@@ -54,6 +54,11 @@ public:
 	GLRProgram *program;
 	uint64_t availableUniforms;
 	uint64_t dirtyUniforms = 0;
+	bool lastScreenAspectEnabled_ = false;
+	int lastScreenAspectMode_ = -1;
+	float lastProjectionAspect_ = -1.0f;
+	float lastDisplayAspect_ = -1.0f;
+	int lastDeviceOrientation_ = -1;
 
 	// Present attributes in the shader.
 	int attrMask;  // 1 << ATTR_ ... or-ed together.

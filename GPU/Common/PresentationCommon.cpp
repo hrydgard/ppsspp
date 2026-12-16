@@ -130,7 +130,8 @@ void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, fl
 
 	bool rotated = rotation == ROTATION_LOCKED_VERTICAL || rotation == ROTATION_LOCKED_VERTICAL180;
 
-	bool stretch = config.bDisplayStretch && !config.bDisplayIntegerScale;
+	const bool screenAspectEnabled = g_Config.bScreenAspectEnabled;
+	bool stretch = (config.bDisplayStretch || screenAspectEnabled) && (!config.bDisplayIntegerScale || screenAspectEnabled);
 
 	float offsetX = config.fDisplayOffsetX;
 	float offsetY = config.fDisplayOffsetY;
@@ -154,9 +155,13 @@ void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, fl
 	float frameRatio = frame.w / frame.h;
 
 	if (stretch) {
-		// Automatically set aspect ratio to match the display, IF the rotation matches the output display ratio! Otherwise, just
-		// ignore it because actually stretching will just look silly.
-		if (rotated == (outputOrientation == DeviceOrientation::Portrait)) {
+		if (screenAspectEnabled) {
+			if (g_Config.iScreenAspectMode == 0) {
+				origRatio = frameRatio;
+			} else {
+				origRatio *= g_Config.fProjectionAspectRatio;
+			}
+		} else if (rotated == (outputOrientation == DeviceOrientation::Portrait)) {
 			origRatio = frameRatio;
 		} else {
 			origRatio *= aspectRatioAdjust;
@@ -184,6 +189,19 @@ void CalculateDisplayOutputRect(const DisplayLayoutConfig &config, FRect *rc, fl
 		if (fabsf(frame.w / frame.h - 16.0f / 9.0f) < 0.0001f) {
 			outW *= 272.0f / 270.0f;
 			outH *= 272.0f / 270.0f;
+		}
+	}
+
+	// Preserve the PSP aspect ratio on ultrawide displays when automatic screen aspect is off.
+	if (!inOverlayHole && !rotated && !IsVREnabled() && !stretch &&
+	    !config.bDisplayIntegerScale && scale == 1.0f &&
+	    aspectRatioAdjust == 1.0f && offsetX == 0.5f && offsetY == 0.5f &&
+	    frameRatio > 16.0f / 9.0f) {
+		const float pixelCrop = frame.h / 270.0f;
+		const float commonWidescreenFraction = pixelCrop - floorf(pixelCrop);
+		if (commonWidescreenFraction == 0.0f && frame.w >= pixelCrop * 480.0f) {
+			outW = floorf(pixelCrop * 480.0f);
+			outH = floorf(pixelCrop * 272.0f);
 		}
 	}
 

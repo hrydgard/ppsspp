@@ -325,12 +325,24 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	page->Header();
 	page->Setting(&g_Config.iBloomHack).Disabled(&g_Config.bSoftwareRendering).Hint({I18NCat::GRAPHICS, "ReducesBloomArtifactsHint", "Reduces artifacts in visual effects like blooms at higher resolutions."});
 
-	// On VR, the VR tab has the camera settings.
+	// Screen aspect adaptation is independent of the 3D camera hacks toggle.
 	if (deviceType != DEVICE_TYPE_VR) {
+		page->Header("Screen aspect ratio");
+		page->Setting(&g_Config.bScreenAspectEnabled).OnChange([](UI::EventParams &) {
+			System_PostUIMessage(UIMessage::GPU_CONFIG_CHANGED);
+			System_PostUIMessage(UIMessage::GPU_RENDER_RESIZED);
+		});
+		page->Setting(&g_Config.iScreenAspectMode).Enabled(&g_Config.bScreenAspectEnabled).OnChange([](UI::EventParams &) {
+			System_PostUIMessage(UIMessage::GPU_CONFIG_CHANGED);
+			System_PostUIMessage(UIMessage::GPU_RENDER_RESIZED);
+		});
+
 		page->Header("3D camera hacks");
 		page->Setting(&g_Config.b3DCameraHacks);
 		page->Setting(&g_Config.fFieldOfViewPercentage).Enabled(&g_Config.b3DCameraHacks).Hint({I18NCat::GRAPHICS, "FieldOfViewScaleHint", "Widens or narrows the 3D view. Objects near the edges may pop in, since games skip drawing what they think is off screen."});
-		page->Setting(&g_Config.fProjectionAspectRatio).Enabled(&g_Config.b3DCameraHacks);
+		page->Setting(&g_Config.fProjectionAspectRatio).EnabledFunc([] {
+			return g_Config.b3DCameraHacks || (g_Config.bScreenAspectEnabled && g_Config.iScreenAspectMode == 1);
+		});
 		page->Setting(&g_Config.fCameraDistance).Enabled(&g_Config.b3DCameraHacks);
 		page->Setting(&g_Config.fCameraHeight).Enabled(&g_Config.b3DCameraHacks);
 		page->Setting(&g_Config.fCameraSide).Enabled(&g_Config.b3DCameraHacks);

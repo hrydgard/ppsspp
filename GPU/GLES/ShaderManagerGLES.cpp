@@ -47,6 +47,7 @@
 #include "GPU/Common/ShaderUniforms.h"
 #include "GPU/Common/TransformCommon.h"
 #include "GPU/GLES/ShaderManagerGLES.h"
+#include "Common/System/Display.h"
 #include "GPU/GLES/DrawEngineGLES.h"
 
 using namespace Lin;
@@ -293,6 +294,20 @@ void LinkedShader::use(const ShaderID &VSID) const {
 
 void LinkedShader::UpdateUniforms(const ShaderID &vsid, const ShaderLanguageDesc &shaderLanguage, bool pixelMapped) {
 	u64 dirty = dirtyUniforms & availableUniforms;
+	const float displayAspect = g_display.pixel_xres > 0 && g_display.pixel_yres > 0 ? (float)g_display.pixel_xres / (float)g_display.pixel_yres : 0.0f;
+	const int deviceOrientation = (int)g_display.GetDeviceOrientation();
+	if (lastScreenAspectEnabled_ != g_Config.bScreenAspectEnabled ||
+		lastScreenAspectMode_ != g_Config.iScreenAspectMode ||
+		fabsf(lastProjectionAspect_ - g_Config.fProjectionAspectRatio) > 0.0001f ||
+		fabsf(lastDisplayAspect_ - displayAspect) > 0.0001f ||
+		lastDeviceOrientation_ != deviceOrientation) {
+		dirty |= DIRTY_PROJMATRIX & availableUniforms;
+		lastScreenAspectEnabled_ = g_Config.bScreenAspectEnabled;
+		lastScreenAspectMode_ = g_Config.iScreenAspectMode;
+		lastProjectionAspect_ = g_Config.fProjectionAspectRatio;
+		lastDisplayAspect_ = displayAspect;
+		lastDeviceOrientation_ = deviceOrientation;
+	}
 	dirtyUniforms = 0;
 
 	if (!dirty)

@@ -7,6 +7,7 @@
 #include "Common/Math/lin/matrix4x4.h"
 #include "Common/Math/math_util.h"
 #include "Common/Math/CrossSIMD.h"
+#include "Common/System/Display.h"
 #include "Common/Math/lin/vec3.h"
 #include "Common/TimeUtil.h"
 #include "Common/VR/PPSSPPVR.h"
@@ -77,6 +78,25 @@ void CalcTexClamp(float texClamp[4], float texClampOffset[2]) {
 }
 
 void BaseUpdateUniforms(UB_VS_FS_Base *ub, uint64_t dirtyUniforms, bool useBufferedRendering, bool pixelMapped) {
+	static bool lastScreenAspectEnabled = false;
+	static int lastScreenAspectMode = -1;
+	static float lastProjectionAspect = -1.0f;
+	static float lastDisplayAspect = -1.0f;
+	static int lastDeviceOrientation = -1;
+	const float displayAspect = g_display.pixel_xres > 0 && g_display.pixel_yres > 0 ? (float)g_display.pixel_xres / (float)g_display.pixel_yres : 0.0f;
+	const int deviceOrientation = (int)g_display.GetDeviceOrientation();
+	if (lastScreenAspectEnabled != g_Config.bScreenAspectEnabled ||
+		lastScreenAspectMode != g_Config.iScreenAspectMode ||
+		fabsf(lastProjectionAspect - g_Config.fProjectionAspectRatio) > 0.0001f ||
+		fabsf(lastDisplayAspect - displayAspect) > 0.0001f ||
+		lastDeviceOrientation != deviceOrientation) {
+		dirtyUniforms |= DIRTY_PROJMATRIX;
+		lastScreenAspectEnabled = g_Config.bScreenAspectEnabled;
+		lastScreenAspectMode = g_Config.iScreenAspectMode;
+		lastProjectionAspect = g_Config.fProjectionAspectRatio;
+		lastDisplayAspect = displayAspect;
+		lastDeviceOrientation = deviceOrientation;
+	}
 	if (dirtyUniforms & DIRTY_TEXENV) {
 		Uint8x3ToFloat3(ub->texEnvColor, gstate.texenvcolor);
 	}
