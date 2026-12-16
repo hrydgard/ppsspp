@@ -18,6 +18,7 @@
 #include "ppsspp_config.h"
 #if PPSSPP_ARCH(X86) || PPSSPP_ARCH(AMD64)
 
+#include <algorithm>
 #include <cstddef>
 #include <map>
 #include "Common/StringUtils.h"
@@ -58,6 +59,13 @@ bool X64JitBackend::CompileBlock(int block_num, u32 startPC, const IRInst *instr
 	if (GetSpaceLeft() < 0x800)
 		return false;
 
+	// On W^X platforms (UWP), the pages we write have to be made writable first, and executable after.
+	// x86 instruction sizes vary a lot, so the range is also extended in the loop below as needed.
+	static constexpr size_t WRITE_MARGIN = 1024;
+	const size_t sizeEstimate = std::min((size_t)GetSpaceLeft(), (size_t)count * 64 + WRITE_MARGIN);
+	BeginWrite(sizeEstimate);
+	const u8 *writableEnd = GetCodePointer() + sizeEstimate;
+
 	bool wroteCheckedOffset = false;
 	if (jo.enableBlocklink && !jo.useBackJump) {
 		SetBlockCheckedOffset(block_num, (int)GetOffset(GetCodePointer()));
@@ -93,6 +101,12 @@ bool X64JitBackend::CompileBlock(int block_num, u32 startPC, const IRInst *instr
 		regs_.SetIRIndex(i);
 		addresses.push_back(GetCodePtr());
 
+		if (PlatformIsWXExclusive() && writableEnd - GetCodePointer() < (ptrdiff_t)WRITE_MARGIN) {
+			const size_t more = std::min((size_t)GetSpaceLeft(), (size_t)4096);
+			ContinueWrite(more);
+			writableEnd = GetCodePointer() + more;
+		}
+
 		CompileIRInst(inst);
 
 		if (jo.Disabled(JitDisable::REGALLOC_GPR) || jo.Disabled(JitDisable::REGALLOC_FPR))
@@ -100,6 +114,7 @@ bool X64JitBackend::CompileBlock(int block_num, u32 startPC, const IRInst *instr
 
 		// Safety check, in case we get a bunch of really large jit ops without a lot of branching.
 		if (GetSpaceLeft() < 0x800) {
+			EndWrite();
 			compilingBlockNum_ = -1;
 			return false;
 		}
@@ -167,6 +182,7 @@ bool X64JitBackend::CompileBlock(int block_num, u32 startPC, const IRInst *instr
 		}
 	}
 
+	EndWrite();
 	compilingBlockNum_ = -1;
 
 	return true;
