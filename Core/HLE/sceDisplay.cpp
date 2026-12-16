@@ -174,6 +174,10 @@ static int numVBlanksSinceFlip;
 // __DisplayFlip. Reset on boot, so the first flip of a new game isn't compared against a timestamp
 // from whatever ran before.
 static double hostFrameStartTime;
+// Host time the next frame may start at, to cap fast-forward speed when flips are skipped.
+static double fastForwardNextTime;
+// 2000%.
+constexpr double FAST_FORWARD_SKIP_FLIP_MAX_SPEED = 20.0;
 
 const int PSP_DISPLAY_MODE_LCD = 0;
 
@@ -342,6 +346,7 @@ void __DisplayInit() {
 	nextFrameTime = 0.0;
 	lastFrameTime = 0.0;
 	hostFrameStartTime = 0.0;
+	fastForwardNextTime = 0.0;
 
 	__KernelRegisterWaitTypeFuncs(WAITTYPE_VBLANK, __DisplayVblankBeginCallback, __DisplayVblankEndCallback);
 }
@@ -907,7 +912,21 @@ void __DisplayFlip(int cyclesLate) {
 	// running the CPU, not from the last flip: after a flip, a FIFO present blocks for most of an interval,
 	// and counting that let every frame flip, which held fast-forward to one emulated frame per vsync.
 	if (g_frameTiming.FastForwardNeedsSkipFlip() && (!FrameTimingThrottled() || refreshRateNeedsSkip)) {
-		if (time_now_d() - hostFrameStartTime < 1.0f / refreshRate) {
+		if (!throttle && !PSP_CoreParameter().headLess) {
+			// Without flips to wait for, this can run hundreds of times faster than real time, which is no
+			// use to someone playing. Cap it (not in headless, which runs tests as fast as it can).
+			double now = time_now_d();
+			const double step = numVBlanksSinceFlip * timePerVblank / FAST_FORWARD_SKIP_FLIP_MAX_SPEED;
+			// Don't build up a debt to catch up on, after a slow frame or a pause.
+			fastForwardNextTime = std::max(fastForwardNextTime + step, now - step);
+			if (now < fastForwardNextTime) {
+				WaitUntil(now, fastForwardNextTime, "fast-forward-cap");
+			}
+		}
+		// At most 60 flips a second, also on faster displays. Android reports the display's 120Hz while we
+		// ask it (with setFrameRate) to present at 60, and a shorter interval left half of each one waiting
+		// in present.
+		if (time_now_d() - hostFrameStartTime < 1.0f / std::min(refreshRate, 60.0f)) {
 			forceNoFlip = true;
 		}
 	}
