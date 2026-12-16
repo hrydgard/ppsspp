@@ -2275,6 +2275,13 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 					Log.i(TAG, "No microphone, not starting recording");
 					return true;
 				}
+				// RECORD_AUDIO is only requested from Android 6 on (uses-permission-sdk-23), so older versions
+				// don't have it, and opening the input stream without it crashes in libmedia on some.
+				if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M &&
+					getPackageManager().checkPermission(Manifest.permission.RECORD_AUDIO, getPackageName()) != PackageManager.PERMISSION_GRANTED) {
+					Log.i(TAG, "No microphone permission before Android 6, not starting recording");
+					return true;
+				}
 				int sampleRate = Integer.parseInt(params.replace("startRecording:", ""));
 				NativeApp.audioRecording_SetSampleRate(sampleRate);
 				if (!askForPermissions(permissionsForMicrophone, REQUEST_CODE_MICROPHONE_PERMISSION)) {

@@ -442,6 +442,9 @@ void ReportFinishScreen::CreateDialogViews(UI::ViewGroup *parent) {
 }
 
 void ReportFinishScreen::update() {
+	// First, so that the views (and resultNotice_) exist.
+	UIDialogScreen::update();
+
 	auto rp = GetI18NCategory(I18NCat::REPORTING);
 
 	if (!setStatus_) {
@@ -463,8 +466,6 @@ void ReportFinishScreen::update() {
 			break;
 		}
 	}
-
-	UIDialogScreen::update();
 }
 
 void ReportFinishScreen::ShowSuggestions() {
