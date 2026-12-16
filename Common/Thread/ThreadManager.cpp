@@ -9,6 +9,7 @@
 #include <vector>
 #include <atomic>
 #include <chrono>
+#include <system_error>
 
 #include "Common/Log.h"
 #include "Common/Thread/ThreadUtil.h"
@@ -276,13 +277,18 @@ void ThreadManager::EnqueueTask(Task *task) {
 #if !PPSSPP_PLATFORM(SWITCH)
 	// libnx can't detach threads, so there dedicated tasks go to the IO blocking threads below.
 	if (task->Type() == TaskType::DEDICATED_THREAD) {
-		std::thread th([=](Task *task) {
-			SetCurrentThreadName("DedicatedThreadTask");
-			task->Run();
-			task->Release();
-		}, task);
-		th.detach();
-		return;
+		try {
+			std::thread th([=](Task *task) {
+				SetCurrentThreadName("DedicatedThreadTask");
+				task->Run();
+				task->Release();
+			}, task);
+			th.detach();
+			return;
+		} catch (const std::system_error &e) {
+			// Out of threads or address space (seen on 32-bit). Fall back to the IO blocking threads.
+			WARN_LOG(Log::System, "Couldn't start a dedicated thread (%s), queuing the task instead", e.what());
+		}
 	}
 #endif
 
