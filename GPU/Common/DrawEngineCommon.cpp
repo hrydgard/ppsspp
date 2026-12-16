@@ -404,7 +404,7 @@ static inline Vec4F32 DivideExact(Vec4F32 a, Vec4F32 b) {
 static bool CpuCanClipAll() {
 	const GETexMapMode uvGen = gstate.getUVGenMode();
 	const bool normalTexGen = uvGen == GE_TEXMAP_ENVIRONMENT_MAP || (uvGen == GE_TEXMAP_TEXTURE_MATRIX && gstate.getUVProjMode() == GE_PROJMAP_NORMALIZED_NORMAL);
-	return gstate.getShadeMode() != GE_SHADE_FLAT && !(gstate.isTextureMapEnabled() && normalTexGen);
+	return !(gstate.isTextureMapEnabled() && normalTexGen);
 }
 
 // This optionally culls collections of points against the six planes, and always computes the min and max of Z and W.
@@ -1108,7 +1108,7 @@ void DrawEngineCommon::DepthRasterSubmitHW(GEPrimitiveType prim, int vertexCount
 bool DrawEngineCommon::CpuLightsClipped() const {
 	// With the clip distance, the GPU clips lit draws after lighting like the GE, but can't range cull what clipping
 	// makes.
-	return cpuLitStreamSupported_ && gstate.isLightingEnabled() && gstate.getShadeMode() != GE_SHADE_FLAT &&
+	return cpuLitStreamSupported_ && gstate.isLightingEnabled() &&
 		(!gstate_c.Use(GPU_USE_CLIP_DISTANCE) || PSP_CoreParameter().compat.flags().CorrectCullAfterClip);
 }
 
@@ -1168,8 +1168,7 @@ int DrawEngineCommon::ClipCullPrims(GEPrimitiveType prim, u8 *verts, const DecVt
 	// near plane. The new vertices are interpolated from the decoded ones, so the GPU transforms them like the rest.
 	// That's only right where the vertex outputs are linear in them: the GE interpolates the lit colors, so with
 	// lighting, the ends of the clipped edges are lit here (fmt.cpuLit), and the new vertices take those colors.
-	// Normal-based texgen and flat shading (whose provoking colors would have to move) are left to the GPU's clip
-	// distance, culling only what is culled whole.
+	// Normal-based texgen is left to the GPU's clip distance, culling only what is culled whole.
 	const bool rangeCulling = gstate_c.Use(GPU_USE_VS_RANGE_CULLING) && gstate_c.submitType == SubmitType::DRAW;
 	const bool canClip = CpuCanClipAll() && (!gstate.isLightingEnabled() || fmt.cpuLit);
 	const bool reversed = BatchTrianglesReversed();
@@ -1229,10 +1228,20 @@ int DrawEngineCommon::ClipCullPrims(GEPrimitiveType prim, u8 *verts, const DecVt
 		cpuLitColors_[v * 2 + 1] = lmode ? (c1.ToRGBA() & 0x00FFFFFF) : 0;
 	};
 
-	auto makeVertex = [&](int in, int outside, float t) {
-		u8 *dst = verts + vertCount * stride;
-		const u8 *a = verts + in * stride;
-		const u8 *b = verts + outside * stride;
+	// With flat shading, the triangles clipping makes all take the colors of the provoking vertex (the last) of the
+	// triangle they came from, like ProcessTriangle. Each has a vertex clipping made last, whose colors are set
+	// to those, or n, which is copied with them unless it's the provoking vertex itself. The triangles keep their
+	// vertex order, which the depth they rasterize at can depend on.
+	const bool flat = gstate.getShadeMode() == GE_SHADE_FLAT;
+	int provoking = 0;
+
+	// The colors of the vertex being made, from vertex in and outside at t.
+	auto setColors = [&](u8 *dst, int in, int outside, float t) {
+		if (flat) {
+			in = provoking;
+			outside = provoking;
+			t = 0.0f;
+		}
 		if (fmt.cpuLit) {
 			lightVertex(in);
 			lightVertex(outside);
@@ -1248,13 +1257,30 @@ int DrawEngineCommon::ClipCullPrims(GEPrimitiveType prim, u8 *verts, const DecVt
 			// Use them.
 			litDst[7] = 255;
 		}
+		const u8 *a = verts + in * stride;
+		const u8 *b = verts + outside * stride;
+		if (fmt.c0fmt) LerpComponent(fmt.c0fmt, dst + fmt.c0off, a + fmt.c0off, b + fmt.c0off, t);
+		if (fmt.c1fmt) LerpComponent(fmt.c1fmt, dst + fmt.c1off, a + fmt.c1off, b + fmt.c1off, t);
+	};
+
+	auto makeVertex = [&](int in, int outside, float t) {
+		u8 *dst = verts + vertCount * stride;
+		const u8 *a = verts + in * stride;
+		const u8 *b = verts + outside * stride;
+		setColors(dst, in, outside, t);
 		LerpComponent(DEC_FLOAT_3, dst + fmt.posoff, a + fmt.posoff, b + fmt.posoff, t);
 		if (fmt.nrmfmt) LerpComponent(fmt.nrmfmt, dst + fmt.nrmoff, a + fmt.nrmoff, b + fmt.nrmoff, t);
 		if (fmt.uvfmt) LerpComponent(fmt.uvfmt, dst + fmt.uvoff, a + fmt.uvoff, b + fmt.uvoff, t);
-		if (fmt.c0fmt) LerpComponent(fmt.c0fmt, dst + fmt.c0off, a + fmt.c0off, b + fmt.c0off, t);
-		if (fmt.c1fmt) LerpComponent(fmt.c1fmt, dst + fmt.c1off, a + fmt.c1off, b + fmt.c1off, t);
 		if (fmt.w0fmt) LerpComponent(fmt.w0fmt, dst + fmt.w0off, a + fmt.w0off, b + fmt.w0off, t);
 		if (fmt.w1fmt) LerpComponent(fmt.w1fmt, dst + fmt.w1off, a + fmt.w1off, b + fmt.w1off, t);
+		return (u16)vertCount++;
+	};
+
+	// For flat shading: vertex v, with the provoking vertex's colors.
+	auto copyVertex = [&](int v) {
+		u8 *dst = verts + vertCount * stride;
+		memcpy(dst, verts + v * stride, stride);
+		setColors(dst, v, v, 0.0f);
 		return (u16)vertCount++;
 	};
 
@@ -1304,7 +1330,7 @@ int DrawEngineCommon::ClipCullPrims(GEPrimitiveType prim, u8 *verts, const DecVt
 			madeOutside[j] = rangeCulling && NearPointOutsideRange(&clipPos_[from[j] * 4], &clipPos_[to[j] * 4], t[j]);
 		}
 
-		if (!canClip || vertCount + 2 > maxVerts) {
+		if (!canClip || vertCount + 3 > maxVerts) {
 			// Leave the clipping to the GPU, culling only if every part would be culled: b is in both halves.
 			if (!(numOutside == 1 ? madeOutside[1] : (madeOutside[0] || madeOutside[1]))) {
 				emit(tri);
@@ -1312,6 +1338,7 @@ int DrawEngineCommon::ClipCullPrims(GEPrimitiveType prim, u8 *verts, const DecVt
 			continue;
 		}
 
+		provoking = tri[2];
 		if (numOutside == 2) {
 			if (madeOutside[0] || madeOutside[1]) {
 				continue;
@@ -1337,7 +1364,7 @@ int DrawEngineCommon::ClipCullPrims(GEPrimitiveType prim, u8 *verts, const DecVt
 			emit(sub);
 		}
 		u16 sub[3];
-		sub[0] = p; sub[first] = b; sub[second] = n;
+		sub[0] = p; sub[first] = b; sub[second] = (flat && !reversed && n != provoking) ? copyVertex(n) : n;
 		emit(sub);
 	}
 
