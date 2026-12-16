@@ -473,6 +473,8 @@ void UpdateCameraHacksForFrame() {
 	gstate_c.cameraHacksActive = g_Config.b3DCameraHacks && !gstate_c.Use(GPU_USE_VIRTUAL_REALITY) && !(__CtrlPeekButtons() & CTRL_SCREEN);
 	gstate_c.cameraOffsetActive = gstate_c.cameraHacksActive &&
 		(g_Config.fCameraDistance != 0.0f || g_Config.fCameraHeight != 0.0f || g_Config.fCameraSide != 0.0f || g_Config.fCameraPitch != 0.0f);
+	gstate_c.cameraChanged = gstate_c.cameraOffsetActive ||
+		(gstate_c.cameraHacksActive && (g_Config.fFieldOfViewPercentage != 100.0f || g_Config.fProjectionAspectRatio != 1.0f));
 	if (gstate_c.cameraOffsetActive) {
 		// The offsets need the game's world scale and mirroring. Loaded here, so the hacks can be turned on in-game.
 		PSP_CoreParameter().compat.LoadVR();

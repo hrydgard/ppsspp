@@ -193,8 +193,9 @@ void DrawEngineCommon::DispatchSubmitImm(GEPrimitiveType prim, TransformedVertex
 //   - Only requires six plane evaluations then.
 bool DrawEngineCommon::TestBoundingBox(const void *vdata, const void *inds, int vertexCount, const VertexDecoder *dec, u32 vertType) {
 	// The scratch buffer is sized for 1024 vertices. Although this may lead to drawing that shouldn't happen,
-	// the viewport is more complex on VR. Let's always say objects are within bounds.
-	if (vertexCount > 1024 || gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
+	// the viewport is more complex on VR, and the 3D camera hacks show what the game thinks is off screen.
+	// Let's always say objects are within bounds.
+	if (vertexCount > 1024 || gstate_c.Use(GPU_USE_VIRTUAL_REALITY) || gstate_c.cameraChanged) {
 		return true;
 	}
 
@@ -752,6 +753,11 @@ bool DrawEngineCommon::TestBoundingBoxFast(const float *cullMatrix, const void *
 	// Although this may lead to drawing that shouldn't happen, the viewport is more complex on VR.
 	// Let's always say objects are within bounds.
 	if (gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
+		return true;
+	} else if (gstate_c.cameraChanged) {
+		// The 3D camera hacks show what the game thinks is off screen, and move triangles out of the range the
+		// PSP culls them at. Draw everything, with the depth handling of draws that skip this test.
+		*flags = UncheckedClipInfoFlags();
 		return true;
 	} else if (vertexCount == 0) {
 		return false;
