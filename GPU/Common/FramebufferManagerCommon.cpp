@@ -759,10 +759,15 @@ void FramebufferManagerCommon::SetDepthFrameBuffer(bool isClearingDepth) {
 		// Might make this more generic and upload the whole depth buffer if we find it's needed for something.
 		// Not over depth just copied from another framebuffer, which is newer than RAM.
 		if (newlyUsingDepth && !copiedDepth && draw_->GetDeviceCaps().fragmentShaderDepthWriteSupported) {
-			// Sanity check the depth buffer pointer.
-			if (Memory::IsValidRange(currentRenderVfb_->z_address, currentRenderVfb_->width * 2)) {
-				const u16 *src = (const u16 *)Memory::GetPointerUnchecked(currentRenderVfb_->z_address);
-				DrawPixels(currentRenderVfb_, 0, 0, (const u8 *)src, GE_FORMAT_DEPTH16, currentRenderVfb_->z_stride, currentRenderVfb_->width, currentRenderVfb_->height, RASTER_DEPTH, "Depth Upload");
+			// Sanity check the depth buffer pointer, and upload only the rows that are in memory.
+			const u32 zAddr = currentRenderVfb_->z_address;
+			const u32 rowBytes = currentRenderVfb_->width * 2;
+			const u32 strideBytes = std::max((u32)currentRenderVfb_->z_stride, (u32)currentRenderVfb_->width) * 2;
+			const u32 validBytes = Memory::ClampValidSizeAt(zAddr, strideBytes * currentRenderVfb_->height);
+			if (rowBytes != 0 && validBytes >= rowBytes) {
+				const int rows = std::min((int)currentRenderVfb_->height, (int)((validBytes - rowBytes) / strideBytes) + 1);
+				const u16 *src = (const u16 *)Memory::GetPointerUnchecked(zAddr);
+				DrawPixels(currentRenderVfb_, 0, 0, (const u8 *)src, GE_FORMAT_DEPTH16, currentRenderVfb_->z_stride, currentRenderVfb_->width, rows, RASTER_DEPTH, "Depth Upload");
 			}
 		}
 	}
