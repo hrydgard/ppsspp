@@ -150,9 +150,11 @@ public:
 
 	void GetContentDimensions(const UIContext &dc, float &w, float &h) const override {
 		const AtlasImage *image = dc.Draw()->GetAtlas()->getImage(roundId_);
+		const float imageW = image ? image->w : 0.0f;
+		const float imageH = image ? image->h : 0.0f;
 
-		w = (2.0f * baseActionButtonSpacing * spacing_) + image->w * scale_;
-		h = (2.0f * baseActionButtonSpacing * spacing_) + image->h * scale_;
+		w = (2.0f * baseActionButtonSpacing * spacing_) + imageW * scale_;
+		h = (2.0f * baseActionButtonSpacing * spacing_) + imageH * scale_;
 	}
 
 	float GetSpacing() const override { return spacing_; }
@@ -270,7 +272,7 @@ public:
 
 	void GetContentDimensions(const UIContext &dc, float &w, float &h) const override {
 		const AtlasImage *image = dc.Draw()->GetAtlas()->getImage(ImageID("I_DIR"));
-		w = 2.0f * D_pad_Radius * spacing_ + image->w * scale_;
+		w = 2.0f * D_pad_Radius * spacing_ + (image ? image->w : 0.0f) * scale_;
 		h = w;
 	};
 
