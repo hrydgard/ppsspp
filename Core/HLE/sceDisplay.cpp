@@ -174,6 +174,12 @@ static int numVBlanksSinceFlip;
 // __DisplayFlip. Reset on boot, so the first flip of a new game isn't compared against a timestamp
 // from whatever ran before.
 static double hostFrameStartTime;
+// The real time each frame took, waits for the GPU included, averaged over a window of host frames
+// (a single one is too noisy: with frames in flight, the GPU wait doesn't land in every host frame).
+constexpr double FRAME_TIME_WINDOW = 0.25;
+static double frameTimeWindowStart;
+static int frameTimeWindowFrames;
+static double frameTimePerFrame;
 // Host time the next frame may start at, to cap fast-forward speed when flips are skipped.
 static double fastForwardNextTime;
 // 2000%.
@@ -346,6 +352,9 @@ void __DisplayInit() {
 	nextFrameTime = 0.0;
 	lastFrameTime = 0.0;
 	hostFrameStartTime = 0.0;
+	frameTimeWindowStart = 0.0;
+	frameTimeWindowFrames = 0;
+	frameTimePerFrame = 0.0;
 	fastForwardNextTime = 0.0;
 
 	__KernelRegisterWaitTypeFuncs(WAITTYPE_VBLANK, __DisplayVblankBeginCallback, __DisplayVblankEndCallback);
@@ -536,7 +545,15 @@ void __DisplaySetWasPaused() {
 }
 
 void __DisplayStartHostFrame() {
-	hostFrameStartTime = time_now_d();
+	const double now = time_now_d();
+	if (now - frameTimeWindowStart >= FRAME_TIME_WINDOW) {
+		if (frameTimeWindowStart != 0.0) {
+			frameTimePerFrame = (now - frameTimeWindowStart) / std::max(frameTimeWindowFrames, 1);
+		}
+		frameTimeWindowStart = now;
+		frameTimeWindowFrames = 0;
+	}
+	hostFrameStartTime = now;
 }
 
 // TODO: Should return 59.997?
@@ -926,10 +943,18 @@ void __DisplayFlip(int cyclesLate) {
 		// At most 60 flips a second, also on faster displays. Android reports the display's 120Hz while we
 		// ask it (with setFrameRate) to present at 60, and a shorter interval left half of each one waiting
 		// in present.
-		if (time_now_d() - hostFrameStartTime < 1.0f / std::min(refreshRate, 60.0f)) {
+		const double flipInterval = 1.0 / std::min(refreshRate, 60.0f);
+		// Skipped frames are still drawn, so when the GPU is what limits speed, skipping flips doesn't go any
+		// faster. It only queues up several frames of GPU work, which then stalls emulation all at once:
+		// the screen updates a few times a second and the audio stutters. So if frames have recently been
+		// taking clearly longer than a flip interval each, flip every frame. When flipping every frame of a
+		// fast game, a FIFO present holds each frame to exactly one interval, which stays below this.
+		const bool slowFrames = frameTimePerFrame > flipInterval * 1.2;
+		if (!slowFrames && time_now_d() - hostFrameStartTime < flipInterval) {
 			forceNoFlip = true;
 		}
 	}
+	frameTimeWindowFrames++;
 
 	// Setting CORE_NEXTFRAME (which Core_NextFrame does) causes a swap.
 	const bool fbReallyDirty = gpu->FramebufferReallyDirty();
