@@ -42,6 +42,8 @@ What's new in 2.0.1
   - Infected: videos show properly again, and videos in Judie no Atelier are no longer stretched ([#23380])
   - The SBK Superbike games no longer complain about memory stick space, and can save ([#23409])
   - Dream Club: character outlines are no longer too wide ([#23391])
+  - Gran Turismo: the picture no longer shakes. The game moved the camera by half a pixel every other frame, to blend into antialiasing on the PSP's slow LCD ([#23486])
+  - Cars Race-O-Rama: no more white patches on the ground on Mali phones ([#23494])
   - Fixed crashes in PMP video playback ([#23367], [#23479]). Reverb is more accurate, and the same on all platforms ([#23445])
 
 - Fonts, cheats and RetroAchievements
@@ -62,7 +64,7 @@ What's new in 2.0.1
   - Audio is mixed on the emulation thread by default, which is faster on phones ([#23416], [#23440])
 
 - Graphics
-  - New "3D camera hacks" settings, turned on per game: field of view scale and aspect ratio, for a wider view or a widescreen picture, and the camera offsets from VR (distance, up/down, left/right and tilt), which now work on all backends without a headset ([#23436], [#23448], [#23477])
+  - New "3D camera hacks" settings, turned on per game: field of view scale and aspect ratio, for a wider view or a widescreen picture, and the camera offsets from VR (distance, up/down, left/right and tilt), which now work on all backends without a headset ([#23436], [#23448], [#23477], [#23493])
   - OpenGL fixes for GL 3.0-3.2 drivers (Panfrost), S3TC textures, and a hang creating framebuffers ([#23403], [#23406])
   - GPU driver workarounds: shader compile crashes and wrong colors on PowerVR in Vulkan ([#23417], [#23423]), MSAA speckles on Adreno 6xx ([#23373]). Mali-G1-Ultra is recognized for hardware texture scaling, by Gong-Mi ([#23393])
   - Texture packs and texture dumping no longer pick up PPSSPP's own dialog font ([#23330])
@@ -78,11 +80,11 @@ What's new in 2.0.1
   - Android
     - On AYN devices, the game no longer goes to a second display that isn't there. A new "Play on this screen" button brings the game back from a TV ([#23314])
     - Choosing "Use App Private Data" on the first start no longer makes saving settings fail ([#23394])
-    - Many crash and ANR fixes from Google Play reports ([#23368], [#23438], [#23456], [#23457], [#23459], [#23468])
+    - Many crash and ANR fixes from Google Play reports ([#23368], [#23438], [#23456], [#23457], [#23459], [#23468], [#23491])
   - iOS and Mac
     - Fixed the startup crash on the iPad Air 2, and other problems on older GPUs ([#23337], [#23366], [#23455], [#23463])
     - Games in iCloud Drive are downloaded in the background before they start, and the iPad app can run in a window ([#23321]). Overlay image fixes on iOS ([#23350]). New macOS app icons ([#23429])
-  - Windows: stays in fullscreen when minimized and restored ([#23370]). UWP: fixed a crash starting games on x64 ([#23339]), and B on Xbox no longer exits the app ([#23450])
+  - Windows: stays in fullscreen when minimized and restored ([#23370]). UWP: fixed crashes starting games on x64 ([#23339], [#23490]), and B on Xbox no longer exits the app ([#23450])
   - VR: fixed swapped eyes in Colin McRae Rally 2005, and a new setting to swap them ([#23372])
   - Nintendo Switch: fixed "Memory init failed" on some launches, by Davidkostanyan ([#23344])
   - libretro: shader caches are kept, by Baistus ([#23442])
@@ -941,3 +943,8 @@ See [history.md](history.md).
 [#23478]: https://github.com/hrydgard/ppsspp/issues/23478 "Adhoc: Lock the speed for a pending join only while the server is there"
 [#23479]: https://github.com/hrydgard/ppsspp/issues/23479 "sceMpeg: Don't count the PMP packet's padding as data"
 [#23480]: https://github.com/hrydgard/ppsspp/issues/23480 "UI: Make context menus scroll, and place them 12px below their button"
+[#23486]: https://github.com/hrydgard/ppsspp/issues/23486 "Gran Turismo: Turn off the half-pixel camera jitter meant for the PSP's LCD"
+[#23490]: https://github.com/hrydgard/ppsspp/issues/23490 "x64 IR JIT: Make compiled blocks writable, then executable, on W^X platforms (UWP)"
+[#23491]: https://github.com/hrydgard/ppsspp/issues/23491 "Crash fixes from the v2.0 Play reports"
+[#23493]: https://github.com/hrydgard/ppsspp/issues/23493 "3D camera hacks: Relax culling when the view is changed, and update the sliders live"
+[#23494]: https://github.com/hrydgard/ppsspp/issues/23494 "GPU: Clip flat shaded draws at the near plane on the CPU, keeping hardware transform (Cars Race-O-Rama white dust on Mali)"
