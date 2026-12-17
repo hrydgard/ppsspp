@@ -25,6 +25,8 @@
 #include "Common/CommonTypes.h"
 #include "Common/Log.h"
 #include "Common/Swap.h"
+#include "Core/Config.h"
+#include "Core/ConfigValues.h"
 #include "Core/System.h"
 #include "Core/CoreTiming.h"
 #include "Core/Debugger/Breakpoints.h"
@@ -2233,6 +2235,58 @@ static int Hook_granturismo_lcd_jitter(MIPSState *mips) {
 	return 0;
 }
 
+// Jeanne d'Arc's main loop measures each frame from the start of the frame before it. At the start of a
+// frame it sets last = the previous frame's start vcount and elapsed = now - last (its time step). Before
+// the flip it waits for vblanks until vcount - last > min (min is 2), then syncs with the GE and calls
+// sceDisplayWaitVblankCB, which returns at once while still in the vblank the wait ended in. Whether that
+// sync runs past the vblank decides if the flip comes then or a vblank later, so the cadence depends on
+// GE timing: 3, 1 vblanks between flips (uneven 30fps), or 1 (60fps) when the sync is quick. Its vblank
+// handler releases the main thread from any wait, sceGeDrawSync included, so making the GE look slower
+// doesn't reliably hold the flip back.
+// The hook is at the start of that wait (after the checks that skip it), and makes it end at the vblank
+// two after this frame's start, or one with the 30fps limit off. The flip comes in that vblank, or the next
+// if the GE is still busy. The game handles 60fps since its time step is measured. min is reloaded every
+// frame and only used here, and last is set again at the next frame's start.
+static int Hook_jeannedarc_frame_limit(MIPSState *mips) {
+	const u32 func = mips->pc - 0x19C;
+	// The hash masks immediates, so check the instructions and take the variables' addresses from them.
+	auto address = [&](u32 luiOffset, u32 hiMatch, u32 memOffset, u32 loMatch) -> u32 {
+		const u32 lui = Memory::Read_Instruction(func + luiOffset).encoding;
+		const u32 mem = Memory::Read_Instruction(func + memOffset).encoding;
+		if ((lui & 0xFFFF0000) != hiMatch || (mem & 0xFFFF0000) != loMatch) {
+			return 0;
+		}
+		return (lui << 16) + (u32)(s32)(s16)(mem & 0xFFFF);
+	};
+	const u32 lastAddr = address(0x38, 0x3C020000, 0x40, 0xAC430000);  // lui v0 / sw v1,last(v0)
+	const u32 curAddr = address(0x44, 0x3C030000, 0x48, 0xAC620000);  // lui v1 / sw v0,cur(v1)
+	const u32 elapsedAddr = address(0x54, 0x3C030000, 0x60, 0xAC620000);  // lui v1 / sw v0,elapsed(v1)
+	const u32 minAddr = address(0x1A4, 0x3C020000, 0x1A8, 0x8C420000);  // lui v0 / lw v0,min(v0)
+	if (!Memory::IsValidRange(lastAddr, 4) || !Memory::IsValidRange(curAddr, 4) || !Memory::IsValidRange(elapsedAddr, 4) || !Memory::IsValidRange(minAddr, 4)) {
+		return 0;
+	}
+
+	const bool limit30 = (FrameRateLimit30)g_Config.iLimitFrameRateTo30 != FrameRateLimit30::OFF;
+	const s32 min = (s32)Memory::ReadUnchecked_U32(minAddr);
+	if (limit30 && min < 2) {
+		// The game wants more than 30fps here.
+		return 0;
+	}
+	const u32 cur = Memory::ReadUnchecked_U32(curAddr);
+	const s32 elapsed = (s32)Memory::ReadUnchecked_U32(elapsedAddr);
+	// The wait ends at this vcount, and the flip comes right after.
+	const u32 waitUntil = cur + (limit30 ? 2 : 1);
+	if ((s32)((u32)__DisplayGetVCount() - waitUntil) < 0) {
+		// Enter the wait, and leave it at waitUntil. It sets elapsed to min + 1 on the way out, as usual.
+		Memory::WriteUnchecked_U32((u32)min, elapsedAddr);
+		Memory::WriteUnchecked_U32(waitUntil - (u32)min - 1, lastAddr);
+	} else if (elapsed <= min) {
+		// Skip it.
+		Memory::WriteUnchecked_U32((u32)(elapsed - 1), minAddr);
+	}
+	return 0;
+}
+
 #define JITFUNC(f) (&MIPSComp::MIPSFrontendInterface::f)
 
 // Can either replace with C functions or functions emitted in Asm/ArmAsm.
@@ -2392,6 +2446,7 @@ static const ReplacementTableEntry entries[] = {
 	{ "splitsecond_sun_visibility", &Hook_splitsecond_sun_visibility, 0, REPFLAG_HOOK, 0x744 },
 	{ "kankabanchoutbr_bloom_threshold", &Hook_kankabanchoutbr_bloom_threshold, 0, REPFLAG_HOOK, 0x8 },
 	{ "granturismo_lcd_jitter", &Hook_granturismo_lcd_jitter, 0, REPFLAG_HOOK, 0x22C },
+	{ "jeannedarc_frame_limit", &Hook_jeannedarc_frame_limit, 0, REPFLAG_HOOK, 0x19C },
 	{}
 };
 
