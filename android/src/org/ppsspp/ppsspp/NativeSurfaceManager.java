@@ -55,6 +55,11 @@ public class NativeSurfaceManager implements SurfaceHolder.Callback {
 		Point newDesired = new Point();
 		getDesiredBackbufferSize(newDesired);
 		if (newDesired.equals(desiredSize)) {
+			// The same fixed size (a window resized without changing its shape), so no surfaceChanged comes. Re-report
+			// the surface, so the native side's touch scale and DPI follow the new view size.
+			if (reportedWidth > 0) {
+				reportSurfaceSize(reportedWidth, reportedHeight);
+			}
 			return;
 		}
 		Log.i(TAG, "View resized, re-fixing surface size to " + newDesired.x + " x " + newDesired.y);
