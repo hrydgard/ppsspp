@@ -108,6 +108,17 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 	// sets LAYOUT_STABLE, so they keep the space of hidden bars.
 	private boolean statusBarsHidden = false;
 	private boolean navigationBarsHidden = false;
+	// For watchSystemBarsLegacy. The count is reset on focus and configuration changes, so a system that keeps showing
+	// the bars doesn't get a flickering loop.
+	private static final int MAX_REHIDE_ATTEMPTS = 3;
+	private int rehideAttempts = 0;
+	private int reportedSystemUiVisibility = 0;
+	private final Runnable rehideSystemBars = this::rehideSystemBars;
+	private final Runnable updateSystemUiVisibilityRunnable = () -> {
+		if (!isDestroyed()) {
+			updateSystemUiVisibility();
+		}
+	};
 	private Surface mSurface;
 
 	// For accelerometer sensing.
@@ -650,10 +661,13 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		return immersive.equals("1");
 	}
 
-	@SuppressLint("InlinedApi")
 	private void updateSystemUiVisibility() {
+		updateSystemUiVisibility(getResources().getConfiguration().orientation);
+	}
+
+	@SuppressLint("InlinedApi")
+	private void updateSystemUiVisibility(int orientation) {
 		Window window = getWindow();
-		int orientation = getResources().getConfiguration().orientation;
 
 		WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
 
@@ -701,6 +715,61 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		}
 
 		surfaceManager.updateDisplayMeasurements();
+	}
+
+	// Before Android 11, the bars are hidden with view flags, and the system can show them again while we still
+	// want them hidden (reported on an Xperia XZ1 on Android 9 at startup, where toggling the setting off and on
+	// fixed it). Swipes don't come here: with IMMERSIVE_STICKY they don't change the flags.
+	@SuppressWarnings("deprecation")
+	private void watchSystemBarsLegacy() {
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+			return;
+		}
+		final View decorView = getWindow().getDecorView();
+		decorView.setOnSystemUiVisibilityChangeListener(visibility -> {
+			reportedSystemUiVisibility = visibility;
+			if (hiddenBarsShown() == 0) {
+				return;
+			}
+			if (rehideAttempts >= MAX_REHIDE_ATTEMPTS) {
+				Log.w(TAG, "System bars shown again (visibility " + Integer.toHexString(visibility) + "), giving up hiding them");
+				return;
+			}
+			Log.i(TAG, "System bars we hid are shown (visibility " + Integer.toHexString(visibility) + "), hiding them again");
+			decorView.removeCallbacks(rehideSystemBars);
+			decorView.postDelayed(rehideSystemBars, 500);
+		});
+	}
+
+	// The flags of the bars we want hidden that the system last reported as shown.
+	@SuppressWarnings("deprecation")
+	private int hiddenBarsShown() {
+		int hideFlags = (navigationBarsHidden ? View.SYSTEM_UI_FLAG_HIDE_NAVIGATION : 0) | (statusBarsHidden ? View.SYSTEM_UI_FLAG_FULLSCREEN : 0);
+		return hideFlags & ~reportedSystemUiVisibility;
+	}
+
+	@SuppressWarnings("deprecation")
+	private void rehideSystemBars() {
+		if (isDestroyed() || !hasWindowFocus()) {
+			// onWindowFocusChanged applies them when we get focus back.
+			return;
+		}
+		// Hidden again since (by a focus change, or our own clear-and-set below).
+		if (hiddenBarsShown() == 0) {
+			return;
+		}
+		rehideAttempts++;
+		View decorView = getWindow().getDecorView();
+		int hideFlags = (navigationBarsHidden ? View.SYSTEM_UI_FLAG_HIDE_NAVIGATION : 0) | (statusBarsHidden ? View.SYSTEM_UI_FLAG_FULLSCREEN : 0);
+		int flags = decorView.getSystemUiVisibility();
+		if ((flags & hideFlags) == hideFlags) {
+			// Our flags still say hidden, so setting them again wouldn't reach the window manager (the view only
+			// reports changes). Clear them, and set them again after the next layout.
+			decorView.setSystemUiVisibility(flags & ~hideFlags);
+			decorView.postDelayed(updateSystemUiVisibilityRunnable, 100);
+			return;
+		}
+		updateSystemUiVisibility();
 	}
 
 	// Makes this the activity that owns the native side.
@@ -770,6 +839,7 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		takeOver();
 
 		WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+		watchSystemBarsLegacy();
 
 		// In case app launched from homescreen shortcut, get shortcut parameter
 		// using Intent extra string. Intent extra will be null if launch normal
@@ -926,6 +996,9 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		super.onWindowFocusChanged(hasFocus);
 		if (m_hasNoNativeBinary) {
 			return;
+		}
+		if (hasFocus) {
+			rehideAttempts = 0;
 		}
 		updateSustainedPerformanceMode();
 		updateSystemUiVisibility();
@@ -1238,6 +1311,10 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		}
 		Log.i(TAG, "onDestroy begin");
 
+		View decorView = getWindow().getDecorView();
+		decorView.removeCallbacks(rehideSystemBars);
+		decorView.removeCallbacks(updateSystemUiVisibilityRunnable);
+
 		mSurfaceView = null;
 		mSurface = null;
 
@@ -1449,7 +1526,8 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		}
 		// The surface size change that comes with it is what actually updates the native side.
 		// This re-measures the display, so the density check below sees the new value.
-		updateSystemUiVisibility();
+		rehideAttempts = 0;
+		updateSystemUiVisibility(newConfig.orientation);
 		// A density change doesn't resize the surface, so it needs separate handling.
 		surfaceManager.densityChanged();
 	}
