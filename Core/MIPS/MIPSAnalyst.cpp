@@ -320,6 +320,7 @@ static const HardHashTableEntry hardcodedHashes[] = {
 	{ 0x7f1fc0dce6be120a, 404, "fmod", },
 	{ 0x8126a59ffa504614, 540, "brandish_download_frame", }, // Brandish, Zero no Kiseki, and Ao no Kiseki
 	{ 0x828b98925af9ff8f, 40, "vector_distance_t", },
+	{ 0x83a867988f0c9048, 580, "jeannedarc_frame_limit", }, // Jeanne d'Arc
 	{ 0x83ac39971df4b966, 336, "sqrtf", },
 	{ 0x84c6cd47834f4c79, 1284, "powf", },
 	{ 0x8734dc1d155ea493, 24, "vf2iz_q", },
