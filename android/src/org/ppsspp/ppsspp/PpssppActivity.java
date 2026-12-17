@@ -695,10 +695,12 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 		);
 
-		// We always hide the status bar in landscape.
+		// We always hide the status bar in landscape. In split screen and other multi-window modes the system
+		// shows the bars anyway, so leave room for them.
+		final boolean multiWindow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode();
 		final boolean immersive = useImmersive(orientation);
-		statusBarsHidden = immersive || orientation == Configuration.ORIENTATION_LANDSCAPE;
-		navigationBarsHidden = immersive;
+		statusBarsHidden = !multiWindow && (immersive || orientation == Configuration.ORIENTATION_LANDSCAPE);
+		navigationBarsHidden = !multiWindow && immersive;
 		if (statusBarsHidden) {
 			controller.hide(WindowInsetsCompat.Type.statusBars());
 		} else {
@@ -1540,7 +1542,8 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		if (m_hasNoNativeBinary) {
 			return;
 		}
-		surfaceManager.updateDisplayMeasurements();
+		// Also re-measures the display.
+		updateSystemUiVisibility(newConfig.orientation);
 	}
 
 	// keep this static so we can call this even if we don't
