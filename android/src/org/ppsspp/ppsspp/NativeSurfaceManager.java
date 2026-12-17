@@ -88,9 +88,10 @@ public class NativeSurfaceManager implements SurfaceHolder.Callback {
 	@Override
 	public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
 		Log.v(TAG, "surfaceChanged: isCreating:" + holder.isCreating() + " holder: " + holder);
-		if (holder.isCreating() && desiredSize.x > 0 && desiredSize.y > 0) {
+		if (holder.isCreating() && desiredSize.x > 0 && desiredSize.y > 0 && (width != desiredSize.x || height != desiredSize.y)) {
 			// We have called setFixedSize which will trigger another surfaceChanged after the initial
-			// one. This one is the original one, and we don't care about it.
+			// one. This one is the original one, and we don't care about it. If the surface already has the
+			// fixed size (the view's long side is 480 times the scale), no other one comes.
 			Log.w(TAG, "holder.isCreating = true, ignoring. width=" + width + " height=" + height + " desWidth=" + desiredSize.x + " desHeight=" + desiredSize.y);
 			return;
 		}
