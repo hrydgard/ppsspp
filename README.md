@@ -948,3 +948,4 @@ See [history.md](history.md).
 [#23491]: https://github.com/hrydgard/ppsspp/issues/23491 "Crash fixes from the v2.0 Play reports"
 [#23493]: https://github.com/hrydgard/ppsspp/issues/23493 "3D camera hacks: Relax culling when the view is changed, and update the sliders live"
 [#23494]: https://github.com/hrydgard/ppsspp/issues/23494 "GPU: Clip flat shaded draws at the near plane on the CPU, keeping hardware transform (Cars Race-O-Rama white dust on Mali)"
+Shiny PSP
