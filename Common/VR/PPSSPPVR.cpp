@@ -568,13 +568,12 @@ bool StartVRRender() {
 
 		// Decide if the scene is 3D or not
 		VR_SetConfigFloat(VR_CONFIG_CANVAS_ASPECT, 480.0f / 272.0f);
-		bool vrStereo = !PSP_CoreParameter().compat.vrCompat().ForceMono && g_Config.bEnableStereo;
 		if (!IsBigScreenVRMode() && (appMode == VR_GAME_MODE)) {
-			VR_SetConfig(VR_CONFIG_MODE, vrStereo ? VR_MODE_STEREO_6DOF : VR_MODE_MONO_6DOF);
+			VR_SetConfig(VR_CONFIG_MODE, g_Config.bEnableStereo ? VR_MODE_STEREO_6DOF : VR_MODE_MONO_6DOF);
 			VR_SetConfig(VR_CONFIG_REPROJECTION, IsImmersiveVRMode() ? 0 : 1);
 			vrFlatGame = false;
 		} else if (appMode == VR_GAME_MODE) {
-			VR_SetConfig(VR_CONFIG_MODE, vrStereo ? VR_MODE_STEREO_SCREEN : VR_MODE_MONO_SCREEN);
+			VR_SetConfig(VR_CONFIG_MODE, g_Config.bEnableStereo ? VR_MODE_STEREO_SCREEN : VR_MODE_MONO_SCREEN);
 			if (IsGameVRScene()) {
 				vrFlatGame = true;
 			}
@@ -623,8 +622,7 @@ int GetVRPassesCount() {
 #ifdef __LIBRETRO__
 	return Libretro::VRActive() ? 2 : 1;
 #else
-	bool vrStereo = !PSP_CoreParameter().compat.vrCompat().ForceMono && g_Config.bEnableStereo;
-	return vrStereo ? 2 : 1;
+	return g_Config.bEnableStereo ? 2 : 1;
 #endif
 }
 
@@ -871,8 +869,7 @@ void UpdateVRViewMatrices() {
 		memcpy(eyeM, M, sizeof(eyeM));
 
 		// Stereoscopy: each eye half the IPD from the center, on opposite sides.
-		bool vrStereo = !PSP_CoreParameter().compat.vrCompat().ForceMono && g_Config.bEnableStereo;
-		if (vrStereo && IsVREnabled()) {
+		if (g_Config.bEnableStereo && IsVREnabled()) {
 			// The eyes are apart along X, so the side follows the X mirroring, not Z's (which some games
 			// flip alone, with a camera looking down +Z).
 			// The setting is for games where that still comes out wrong.

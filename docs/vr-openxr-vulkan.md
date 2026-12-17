@@ -86,7 +86,7 @@ Recomputing only on dirty split GTA's scene into two layers moving at different 
 - **The pointer** is drawn by the UI (`GetVRMouseCursorRect`).
 - **Alpha:** the layers are opaque.
 
-The other VR compat flags (`ForceMono`, `ForceFlatScreen`, `IdentityViewHack`, `MirroringVariant`,
+The other VR compat flags (`ForceFlatScreen`, `IdentityViewHack`, `MirroringVariant`,
 `ProjectionHack`, `UnitsPerMeter`) are read in shared code (`PPSSPPVR.cpp`, the shader generator),
 so they don't depend on the backend.
 
