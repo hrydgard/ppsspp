@@ -90,5 +90,5 @@ Follow the workflow in docs/translations.md. Run langtool from
 
 5. `cargo run -- validate` - always, at the end. It must print `Found 0 problems.`
 
-Finally, report which languages you translated and which you skipped and why, and leave the changes
-uncommitted for review unless asked otherwise.
+Finally, report which languages you translated and which you skipped and why, and commit the
+changes (don't push).
