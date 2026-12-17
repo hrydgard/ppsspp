@@ -55,6 +55,11 @@ public class NativeSurfaceManager implements SurfaceHolder.Callback {
 		Point newDesired = new Point();
 		getDesiredBackbufferSize(newDesired);
 		if (newDesired.equals(desiredSize)) {
+			// The same fixed size (a window resized without changing its shape), so no surfaceChanged comes. Re-report
+			// the surface, so the native side's touch scale and DPI follow the new view size.
+			if (reportedWidth > 0) {
+				reportSurfaceSize(reportedWidth, reportedHeight);
+			}
 			return;
 		}
 		Log.i(TAG, "View resized, re-fixing surface size to " + newDesired.x + " x " + newDesired.y);
@@ -88,9 +93,10 @@ public class NativeSurfaceManager implements SurfaceHolder.Callback {
 	@Override
 	public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
 		Log.v(TAG, "surfaceChanged: isCreating:" + holder.isCreating() + " holder: " + holder);
-		if (holder.isCreating() && desiredSize.x > 0 && desiredSize.y > 0) {
+		if (holder.isCreating() && desiredSize.x > 0 && desiredSize.y > 0 && (width != desiredSize.x || height != desiredSize.y)) {
 			// We have called setFixedSize which will trigger another surfaceChanged after the initial
-			// one. This one is the original one, and we don't care about it.
+			// one. This one is the original one, and we don't care about it. If the surface already has the
+			// fixed size (the view's long side is 480 times the scale), no other one comes.
 			Log.w(TAG, "holder.isCreating = true, ignoring. width=" + width + " height=" + height + " desWidth=" + desiredSize.x + " desHeight=" + desiredSize.y);
 			return;
 		}
