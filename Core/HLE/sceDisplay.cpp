@@ -806,7 +806,7 @@ void hleEnterVblank(u64 userdata, int cyclesLate) {
 			vblankWaitingThreads.erase(vblankWaitingThreads.begin() + i--);
 			u32 error;
 			if (__KernelGetWaitID(threadID, WAITTYPE_VBLANK, error) == 1) {
-				__KernelResumeThreadFromWait(threadID, 0);
+				__KernelResumeThreadFromWait(threadID, __KernelGetWaitValue(threadID, error));
 				released++;
 			}
 		}
@@ -1046,7 +1046,7 @@ static void hleVblankWake(u64 userdata, int cyclesLate) {
 		// Only wake it if it wasn't already released by someone else.
 		SceUID waitID = __KernelGetWaitID(threadID, WAITTYPE_VBLANK, error);
 		if (waitID == 1) {
-			__KernelResumeThreadFromWait(threadID, 0);
+			__KernelResumeThreadFromWait(threadID, __KernelGetWaitValue(threadID, error));
 			wokeThreads = true;
 		}
 	}
@@ -1126,7 +1126,7 @@ static u32 sceDisplayIsVblank() {
 	return hleLogDebug(Log::sceDisplay, DisplayIsVblank());
 }
 
-void __DisplayWaitForVblanks(const char *reason, int vblanks, bool callbacks) {
+void __DisplayWaitForVblanks(const char *reason, int vblanks, bool callbacks, u32 returnValue) {
 	// Nothing can wait in an interrupt handler or with dispatch disabled, and sceDisplaySetMode
 	// then returns 0 without waiting (pspautotests intr/waits). Gods Eater Burst calls it from its
 	// vblank handler, and the wait went to the idle thread the handler runs on. Once both idle
@@ -1147,7 +1147,7 @@ void __DisplayWaitForVblanks(const char *reason, int vblanks, bool callbacks) {
 	vblankWaitingThreads.push_back(WaitVBlankInfo(__KernelGetCurThread(), vblanks));
 	// Threads that wait again straight after a vblank take turns ~12us apart (display/vblankphase).
 	hleEatMicro(6);
-	__KernelWaitCurThread(WAITTYPE_VBLANK, 1, 0, 0, callbacks, reason);
+	__KernelWaitCurThread(WAITTYPE_VBLANK, 1, returnValue, 0, callbacks, reason);
 }
 
 static u32 sceDisplaySetMode(int displayMode, int displayWidth, int displayHeight) {
