@@ -87,6 +87,15 @@ off. A `started` flag checked there would close it.
 - **Unchecked OOM:** `pushCameraImageAndroid` doesn't null-check `GetByteArrayElements`, and
   `GetJavaString` leaves the exception pending when `GetStringChars` fails.
 - **`inputbox` params:** split on `:@:`, so a title containing it corrupts the default text.
+- **"Hide navigation bar" recreates the activity:** with hardware scaling on, `OnImmersiveModeChange` in
+  `UI/Settings/GeneralPage.cpp` calls `System_RecreateActivity()`, so the screen flashes. Since we draw edge
+  to edge (`setDecorFitsSystemWindows(false)`), hiding the bars doesn't change the view size, so the
+  recreate is probably not needed any more.
+- **System bars show while the input box is up:** the `inputBox` dialog is a window of its own and doesn't
+  hide the bars. `updateSystemUiVisibility` hides them again when it's dismissed.
+- **The forced soft keyboard covers the UI:** `updateInsets` doesn't include the IME insets, so with the
+  keyboard forced up (`forceKeyboard`), the native side doesn't know the bottom of the screen is covered.
+  Not tested.
 
 - **Denied permissions get no answer:** a denied location or microphone permission sends nothing to
   native, so the game's request just stays silent. Storage and local network do report denial.
