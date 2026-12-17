@@ -68,6 +68,16 @@
 			"status_data_json": "http://sayaakanlawan.my.id/data.json"
 		},
 		{
+			"name": "PGOWESZ GAMING",
+			"host": "psp.pgowesz.my.id",
+			"discord": "",
+			"location": "Indonesia",
+			"location-emoji": "🇮🇩",
+			"description": "PPSSPP Multiplayer Relay Server",
+			"data_mode": "AemuPostoffice",
+			"status_data_json": "http://psp.pgowesz.my.id:8888/data.json"
+		},
+		{
 			"name": "Games Nexus",
 			"host": "adhoc.gamesnexus.ovh",
 			"discord": "",
