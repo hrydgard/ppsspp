@@ -406,6 +406,10 @@ bool __NetAdhocConnected() {
 	return g_adhocServerConnected || isAdhocctlNeedLogin;
 }
 
+bool __NetAdhocInGroup() {
+	return netAdhocInited && netAdhocctlInited && (adhocctlState == ADHOCCTL_STATE_CONNECTED || adhocctlState == ADHOCCTL_STATE_GAMEMODE);
+}
+
 void __NetAdhocShutdown() {
 	// Kill AdhocServer Thread
 	adhocServerRunning = false;

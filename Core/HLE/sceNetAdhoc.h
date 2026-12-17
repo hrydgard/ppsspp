@@ -147,6 +147,9 @@ void __DropAdhocctlEvents(u32 flags);
 void NetAdhocctl_GameModeTimedOut();
 
 bool __NetAdhocConnected();
+// In an ad hoc group (connected or in game mode). Narrower than __NetAdhocConnected, which also counts
+// scanning and joining.
+bool __NetAdhocInGroup();
 
 // TODO: expose these via "sceNetAdhocctl.h"
 // Called from netdialog (and from sceNetApctl)
