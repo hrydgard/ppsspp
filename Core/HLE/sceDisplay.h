@@ -81,7 +81,8 @@ double __DisplayGetLagSyncBehindPeak();
 void __DisplayRestartLagSyncClock();
 
 void Register_sceDisplay_driver();
-void __DisplayWaitForVblanks(const char* reason, int vblanks, bool callbacks = false);
+// The thread gets returnValue when the wait ends.
+void __DisplayWaitForVblanks(const char* reason, int vblanks, bool callbacks = false, u32 returnValue = 0);
 
 // Kinda hacky, but what can you do... we can't pass it through the jit etc.
 struct DisplayLayoutConfig;

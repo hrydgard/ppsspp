@@ -1994,12 +1994,14 @@ static int Hook_soltrigger_render_ucschar(MIPSState *mips) {
 	return 0;
 }
 
+// Hooks the game's flip function on entry: its only syscall is sceDisplaySetFrameBuf, so the wait comes
+// right after the flip.
 static int Hook_gow_fps_hack(MIPSState *mips) {
 	if (PSP_CoreParameter().compat.flags().GoWFramerateHack60 || PSP_CoreParameter().compat.flags().FramerateHack30) {
 		if (PSP_CoreParameter().compat.flags().FramerateHack30) {
-			__DisplayWaitForVblanks("vblank start waited", 2);
+			hleWaitVblanksAfterNextSyscall(2);
 		} else {
-			__DisplayWaitForVblanks("vblank start waited", 1);
+			hleWaitVblanksAfterNextSyscall(1);
 		}
 	}
 	return 0;
@@ -2007,7 +2009,7 @@ static int Hook_gow_fps_hack(MIPSState *mips) {
 
 static int Hook_blitz_fps_hack(MIPSState *mips) {
 	if (PSP_CoreParameter().compat.flags().FramerateHack30) {
-		__DisplayWaitForVblanks("vblank start waited", 1);
+		hleWaitVblanksAfterNextSyscall(1);
 	}
 	return 0;
 }
@@ -2019,7 +2021,7 @@ static int Hook_activisionhits_frame_limit(MIPSState *mips) {
 	static int lastVCount = -1;
 	const int vcount = __DisplayGetVCount();
 	if (vcount <= lastVCount) {
-		__DisplayWaitForVblanks("vblank start waited", 1);
+		hleWaitVblanksAfterNextSyscall(1);
 		lastVCount = vcount + 1;
 	} else {
 		lastVCount = vcount;
@@ -2029,7 +2031,7 @@ static int Hook_activisionhits_frame_limit(MIPSState *mips) {
 
 static int Hook_brian_lara_fps_hack(MIPSState *mips) {
 	if (PSP_CoreParameter().compat.flags().FramerateHack30) {
-		__DisplayWaitForVblanks("vblank start waited", 1);
+		hleWaitVblanksAfterNextSyscall(1);
 	}
 	return 0;
 }
@@ -2348,7 +2350,7 @@ static const ReplacementTableEntry entries[] = {
 	{ "worms_copy_normalize_alpha", &Hook_worms_copy_normalize_alpha, 0, REPFLAG_HOOK, 0x0CC },
 	{ "openseason_data_decode", &Hook_openseason_data_decode, 0, REPFLAG_HOOK, 0x2F0 },
 	{ "soltrigger_render_ucschar", &Hook_soltrigger_render_ucschar, 0, REPFLAG_HOOK, 0 },
-	{ "gow_fps_hack", &Hook_gow_fps_hack, 0, REPFLAG_HOOKEXIT , 0 },
+	{ "gow_fps_hack", &Hook_gow_fps_hack, 0, REPFLAG_HOOK, 0 },
 	{ "gow_vortex_hack", &Hook_gow_vortex_hack, 0, REPFLAG_HOOK, 0x60 },
 	{ "ZZT3_select_hack", &Hook_ZZT3_select_hack, 0, REPFLAG_HOOK, 0xC4 },
 	{ "blitz_fps_hack", &Hook_blitz_fps_hack, 0, REPFLAG_HOOKEXIT , 0 },

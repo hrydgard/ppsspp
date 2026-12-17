@@ -176,6 +176,9 @@ void hleCoreTimingForceCheck();
 // execute display lists.
 void hleSplitSyscallOverGe();
 
+// For hooks: the current thread waits for vblanks once its next syscall has returned.
+void hleWaitVblanksAfterNextSyscall(int vblanks);
+
 // Called after a split syscall from System.cpp
 void hleFinishSyscallAfterGe(MIPSState *mips);
 

@@ -44,6 +44,7 @@
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/sceKernelModule.h"
+#include "Core/HLE/sceDisplay.h"
 #include "Core/HLE/sceFont.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/HDRemaster.h"
@@ -77,12 +78,16 @@ enum
 	// Split syscall over GE execution
 	HLE_SPLIT_SYSCALL_OVER_GE = 0x200,
 	HLE_SPLIT_SYSCALL_PART2 = 0x400,
+	// A hook asked for a vblank wait, see hleWaitVblanksAfterNextSyscall().
+	HLE_AFTER_PENDING_VBLANK_WAIT = 0x800,
 };
 
 static std::vector<HLEModule> moduleDB;
 static int delayedResultEvent = -1;
 static int hleAfterSyscall = HLE_AFTER_NOTHING;
 static const char *hleAfterSyscallReschedReason;
+static SceUID pendingVblankWaitThread = 0;
+static int pendingVblankWaits = 0;
 
 #define MAX_SYSCALL_RECURSION 16
 
@@ -512,6 +517,12 @@ void HLEDoState(PointerWrap &p) {
 	}
 
 	g_stackSize = 0;
+	// Not saved: at worst a frame goes without a hook's wait.
+	if (p.mode == p.MODE_READ) {
+		hleAfterSyscall &= ~HLE_AFTER_PENDING_VBLANK_WAIT;
+		pendingVblankWaitThread = 0;
+		pendingVblankWaits = 0;
+	}
 	Do(p, delayedResultEvent);
 	CoreTiming::RestoreRegisterEvent(delayedResultEvent, "HLEDelayedResult", hleDelayResultFinish);
 
@@ -551,6 +562,8 @@ void HLEDoState(PointerWrap &p) {
 
 void HLEShutdown() {
 	hleAfterSyscall = HLE_AFTER_NOTHING;
+	pendingVblankWaitThread = 0;
+	pendingVblankWaits = 0;
 	moduleDB.clear();
 	for (auto &call : enqueuedMipsCalls) {
 		delete call.action;
@@ -852,6 +865,16 @@ void hleSplitSyscallOverGe() {
 	hleAfterSyscall |= HLE_SPLIT_SYSCALL_OVER_GE;
 }
 
+// A hook isn't a syscall: the CPU carries on with the hooked instruction in whatever thread is current,
+// so it can't switch threads, and a wait it starts only takes effect at the next syscall, which then
+// returns the wait's 0 instead of its own result. So the wait starts once that syscall is done, and
+// ends with its result.
+void hleWaitVblanksAfterNextSyscall(int vblanks) {
+	pendingVblankWaitThread = __KernelGetCurThread();
+	pendingVblankWaits = vblanks;
+	hleAfterSyscall |= HLE_AFTER_PENDING_VBLANK_WAIT;
+}
+
 void hleEatMicro(int usec) {
 	hleEatCycles((int) usToCycles(usec));
 }
@@ -1033,6 +1056,17 @@ static void hleFinishSyscall(MIPSState *mips, const HLEFunction *info) {
 		splitSyscallEatCycles = 0;
 	}
 
+	// Left for a later syscall if this one is from an interrupt handler or another thread, or already
+	// waits or yields.
+	int keepAfterSyscall = HLE_AFTER_NOTHING;
+	if (hleAfterSyscall & HLE_AFTER_PENDING_VBLANK_WAIT) {
+		if (__KernelGetCurThread() == pendingVblankWaitThread && !__IsInInterrupt() && (hleAfterSyscall & (HLE_AFTER_RESCHED | HLE_AFTER_RESCHED_CALLBACKS)) == 0) {
+			__DisplayWaitForVblanks("vblank waited after hook", pendingVblankWaits, false, mips->r[MIPS_REG_V0]);
+		} else {
+			keepAfterSyscall = HLE_AFTER_PENDING_VBLANK_WAIT;
+		}
+	}
+
 	if (hleAfterSyscall & HLE_AFTER_CORETIMING_FORCE_CHECK) {
 		CoreTiming::ForceCheck(mips);
 	}
@@ -1056,13 +1090,13 @@ static void hleFinishSyscall(MIPSState *mips, const HLEFunction *info) {
 	if ((hleAfterSyscall & HLE_AFTER_DEBUG_BREAK) != 0) {
 		if (!hleExecuteDebugBreak(info)) {
 			// We'll do it next syscall.
-			hleAfterSyscall = HLE_AFTER_DEBUG_BREAK;
+			hleAfterSyscall = HLE_AFTER_DEBUG_BREAK | keepAfterSyscall;
 			hleAfterSyscallReschedReason = 0;
 			return;
 		}
 	}
 
-	hleAfterSyscall = HLE_AFTER_NOTHING;
+	hleAfterSyscall = keepAfterSyscall;
 	hleAfterSyscallReschedReason = 0;
 }
 
