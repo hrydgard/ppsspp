@@ -1126,7 +1126,9 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		try {
 			presentation.show();
 			externalDisplayPresentation = presentation;
-		} catch (WindowManager.InvalidDisplayException | WindowManager.BadTokenException e) {
+		} catch (RuntimeException e) {
+			// InvalidDisplayException and BadTokenException, and on some Android 13 MediaTek devices, a RuntimeException
+			// ("bad array lengths") from the window manager's binder call.
 			Log.w(TAG, "Couldn't show the game on display " + display.getDisplayId() + ": " + e);
 		}
 	}

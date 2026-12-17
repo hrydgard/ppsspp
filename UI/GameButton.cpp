@@ -303,7 +303,8 @@ void GameButton::Draw(UIContext &dc) {
 			dc.PushScissor(bounds);
 			const FontStyle *fontStyle = GetTextStyle(dc, UI::TextSize::Small);
 
-			int iconSize = imageIcon == ImageID("I_UP_DIRECTORY") ? (float)dc.Draw()->GetAtlas()->getImage(imageIcon)->h : bounds.h * 0.3f;
+			const AtlasImage *upImage = imageIcon == ImageID("I_UP_DIRECTORY") ? dc.Draw()->GetAtlas()->getImage(imageIcon) : nullptr;
+			int iconSize = upImage ? (float)upImage->h : bounds.h * 0.3f;
 			float textWidth = 0.0f;
 			float textHeight = 0;
 			dc.MeasureTextRect(*fontStyle, 1.0f, 1.0f, text, bounds.w - 10, &textWidth, &textHeight, ALIGN_HCENTER | FLAG_WRAP_TEXT | FLAG_DROP_SHADOW);

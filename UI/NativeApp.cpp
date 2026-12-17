@@ -265,8 +265,10 @@ struct PendingMessage {
 	std::string value;
 };
 
-static std::mutex g_pendingMutex;
-static std::vector<PendingMessage> pendingMessages;
+// Never destroyed: threads with their own global objects (like the recent files thread) can still post messages
+// while exit() runs the static destructors, in an order we don't control.
+static std::mutex &g_pendingMutex = *new std::mutex();
+static std::vector<PendingMessage> &pendingMessages = *new std::vector<PendingMessage>();
 static Draw::DrawContext *g_draw;
 static Draw::Pipeline *colorPipeline;
 static Draw::Pipeline *texColorPipeline;
@@ -501,7 +503,7 @@ void renderImDebugger(Draw::DrawContext *draw) {
 }
 
 
-std::vector<std::function<void()>> g_pendingClosures;
+static std::vector<std::function<void()>> &g_pendingClosures = *new std::vector<std::function<void()>>();
 
 AudioBackend *g_audioBackend = nullptr;
 

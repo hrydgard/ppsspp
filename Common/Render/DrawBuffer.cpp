@@ -555,6 +555,8 @@ void DrawBuffer::DrawSquareCorner(const float *xs, const float *ys, const float 
 
 void DrawBuffer::DrawImage2GridH(ImageID atlas_image, float x1, float y1, float x2, Color color, float corner_scale) {
 	const AtlasImage *image = atlas->getImage(atlas_image);
+	if (!image)
+		return;
 	float um = (image->u1 + image->u2) * 0.5f;
 	float iw2 = (image->w * 0.5f) * corner_scale;
 	float xa = x1 + iw2;

@@ -683,9 +683,17 @@ static Sample *LoadMp3(const uint8_t *data, size_t size) {
 }
 
 Sample *Sample::Load(const std::string &path) {
+	// Check the size before reading, a large file picked by the user can't be allocated on 32-bit devices.
+	const size_t maxSize = 16 * 1024 * 1024;
+	File::FileInfo info;
+	if (g_VFS.GetFileInfo(path, &info) && info.size > maxSize) {
+		WARN_LOG(Log::Audio, "Sample '%s' is too large (%llu bytes)", path.c_str(), (unsigned long long)info.size);
+		return nullptr;
+	}
+
 	size_t data_size = 0;
 	uint8_t *data = g_VFS.ReadFile(path.c_str(), &data_size);
-	if (!data || data_size < 4 || data_size > 100000000) {
+	if (!data || data_size < 4 || data_size > maxSize) {
 		WARN_LOG(Log::Audio, "Failed to load sample '%s'", path.c_str());
 		delete[] data;
 		return nullptr;
