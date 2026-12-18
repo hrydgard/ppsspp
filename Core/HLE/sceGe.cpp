@@ -28,6 +28,7 @@
 #include "Core/HLE/ErrorCodes.h"
 #include "Core/HLE/FunctionWrappers.h"
 #include "Core/MIPS/MIPS.h"
+#include "Core/Core.h"
 #include "Core/CoreParameter.h"
 #include "Core/CoreTiming.h"
 #include "Core/MemMapHelpers.h"
@@ -157,8 +158,16 @@ public:
 			DEBUG_LOG(Log::sceGe, "Ignoring interrupt for display list %d, already been released.", intrdata.listid);
 		}
 
-		DLResult result = gpu->ProcessDLQueue();
-		_dbg_assert_(result != DLResult::DebugBreak);
+		// The GE debugger is stopped in a list an earlier interrupt ran. The queue carries on from there
+		// when stepping resumes, and running it here would continue that list from the wrong place.
+		if (Core_IsGeSteppingFromInterrupt()) {
+			return false;
+		}
+		// There's no syscall to split over the GE here, so if the GE debugger stops the list, the core
+		// loop takes it from there.
+		if (gpu->ProcessDLQueue() == DLResult::DebugBreak) {
+			Core_EnterGeSteppingFromInterrupt();
+		}
 		return false;
 	}
 
