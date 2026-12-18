@@ -491,29 +491,6 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		Log.i(TAG, "Ext storage: " + extStorageState + " " + extStorageDir);
 		Log.i(TAG, "Ext files dir: " + externalFilesDir);
 
-		String additionalStorageDirs = "";
-		try {
-			ArrayList<String> sdCards = getSdCardPaths(this);
-
-			// String.join doesn't exist on old devices (???).
-			StringBuilder s = new StringBuilder();
-			for (int i = 0; i < sdCards.size(); i++) {
-				String sdCard = sdCards.get(i);
-				Log.i(TAG, "SD card: " + sdCard);
-				s.append(sdCard);
-				if (i != sdCards.size() - 1) {
-					s.append(":");
-				}
-			}
-			additionalStorageDirs = s.toString();
-		}
-		catch (Exception e) {
-			NativeApp.reportException(e, null);
-			Log.e(TAG, "Failed to get SD storage dirs: " + e);
-		}
-
-		Log.i(TAG, "End of storage paths");
-
 		File filesDir = this.getFilesDir();
 		String dataDir = null;
 		if (filesDir != null) {
@@ -535,7 +512,30 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		String installerName = getInstallerName(packageManager);
 
 		NativeApp.audioConfig(optimalFramesPerBuffer, optimalSampleRate);
-		NativeApp.init(model, deviceType, languageRegion, apkFilePath, dataDir, extStorageDir, externalFilesDir, nativeLibDir, additionalStorageDirs, cacheDir, shortcut, installerName, Build.VERSION.SDK_INT, Build.BOARD);
+		NativeApp.init(model, deviceType, languageRegion, apkFilePath, dataDir, extStorageDir, externalFilesDir, nativeLibDir, "", cacheDir, shortcut, installerName, Build.VERSION.SDK_INT, Build.BOARD);
+
+		// Finding the SD cards does a statfs per parent directory, which can block on a slow card, so not on the UI thread.
+		final Context appContext = getApplicationContext();
+		new Thread(() -> {
+			try {
+				ArrayList<String> sdCards = getSdCardPaths(appContext);
+				if (!sdCards.isEmpty()) {
+					// String.join doesn't exist on old devices.
+					StringBuilder s = new StringBuilder();
+					for (int i = 0; i < sdCards.size(); i++) {
+						Log.i(TAG, "SD card: " + sdCards.get(i));
+						if (i != 0) {
+							s.append(":");
+						}
+						s.append(sdCards.get(i));
+					}
+					NativeApp.sendMessageFromJava("additionalStorageDirs", s.toString());
+				}
+			} catch (Exception e) {
+				NativeApp.reportException(e, null);
+				Log.e(TAG, "Failed to get SD storage dirs: " + e);
+			}
+		}, "SdCardPaths").start();
 
 		// Both need the config.
 		ContentUri.flushShortcutUris(this);

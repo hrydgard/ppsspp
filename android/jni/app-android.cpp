@@ -142,7 +142,21 @@ static std::vector<std::string> g_displayList;  // Also under g_deviceNameLock.
 std::string g_externalDir;  // Original external dir (root of Android storage).
 std::string g_extFilesDir;  // App private external dir.
 
+// Set from a Java thread after startup, read from the UI.
+static std::mutex g_additionalStorageDirsLock;
 static std::vector<std::string> g_additionalStorageDirs;
+
+static void SetAdditionalStorageDirs(const std::string &dirs) {
+	std::vector<std::string> list;
+	if (!dirs.empty()) {
+		SplitString(dirs, ':', list);
+	}
+	for (auto &str : list) {
+		INFO_LOG(Log::System, "Additional storage: %s", str.c_str());
+	}
+	std::lock_guard<std::mutex> guard(g_additionalStorageDirsLock);
+	g_additionalStorageDirs = std::move(list);
+}
 
 static int optimalFramesPerBuffer = 0;
 static int optimalSampleRate = 0;
@@ -363,7 +377,10 @@ std::string System_GetProperty(SystemProperty prop) {
 std::vector<std::string> System_GetPropertyStringVec(SystemProperty prop) {
 	switch (prop) {
 	case SYSPROP_ADDITIONAL_STORAGE_DIRS:
+	{
+		std::lock_guard<std::mutex> guard(g_additionalStorageDirsLock);
 		return g_additionalStorageDirs;
+	}
 
 	case SYSPROP_DISPLAY_LIST:
 	{
@@ -456,7 +473,10 @@ bool System_GetPropertyBool(SystemProperty prop) {
 	case SYSPROP_HAS_OPEN_DIRECTORY:
 		return false;  // We have this implemented but it may or may not work depending on if a file explorer is installed.
 	case SYSPROP_HAS_ADDITIONAL_STORAGE:
+	{
+		std::lock_guard<std::mutex> guard(g_additionalStorageDirsLock);
 		return !g_additionalStorageDirs.empty();
+	}
 	case SYSPROP_HAS_BACK_BUTTON:
 		return true;
 	case SYSPROP_HAS_IMAGE_BROWSER:
@@ -757,14 +777,8 @@ extern "C" void Java_org_ppsspp_ppsspp_NativeApp_init
 	g_extFilesDir = externalFilesDir;
 	VulkanSetNativeLibDir(nativeLibDir);
 
-	// init runs again on a graphics restart, and SplitString appends.
-	g_additionalStorageDirs.clear();
-	if (!additionalStorageDirsString.empty()) {
-		SplitString(additionalStorageDirsString, ':', g_additionalStorageDirs);
-		for (auto &str : g_additionalStorageDirs) {
-			EARLY_LOG("Additional storage: %s", str.c_str());
-		}
-	}
+	// init runs again on a graphics restart. The SD cards are usually found later, on a thread of their own.
+	SetAdditionalStorageDirs(additionalStorageDirsString);
 
 	std::string user_data_path = GetJavaString(env, jdataDir);
 	if (!user_data_path.empty())
@@ -1541,6 +1555,10 @@ extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_sendMessageFromJava(JNI
 		System_PostUIMessage(UIMessage::PERMISSION_GRANTED, prm);
 	} else if (msg == "softKeyboardHidden") {
 		System_PostUIMessage(UIMessage::SOFT_KEYBOARD_HIDDEN);
+	} else if (msg == "additionalStorageDirs") {
+		SetAdditionalStorageDirs(prm);
+		// The game browser only adds the SD card button if there's one.
+		System_PostUIMessage(UIMessage::RECREATE_VIEWS);
 	} else if (msg == "sustained_perf_supported") {
 		sustainedPerfSupported = true;
 	} else if (msg == "external_display_blocked") {
