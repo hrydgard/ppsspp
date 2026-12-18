@@ -1165,6 +1165,21 @@ int g_screenshotFailures;
 		return state < gitVer;
 	}
 
+	// For a state whose file read fine but whose contents failed to load. Only a state from a newer
+	// version is expected to fail; older ones are meant to load, so their failure is a bug to report.
+	static std::string LoadFailureMessage(const std::string &savedByGitVersion) {
+		auto sc = GetI18NCategory(I18NCat::SCREEN);
+		const Version state(savedByGitVersion);
+		const Version ours(PPSSPP_GIT_VERSION);
+		if (savedByGitVersion.empty() || !state.IsValid() || !ours.IsValid()) {
+			return std::string(sc->T("Failed to load state"));
+		}
+		if (ours < state || (state == ours && state.commits > ours.commits)) {
+			return std::string(sc->T("LoadStateWrongVersion", "Failed to load state: Savestate is from a newer version of PPSSPP!"));
+		}
+		return std::string(sc->T("LoadStateFailedReport", "Failed to load state. Please report this as a bug, with the savestate file."));
+	}
+
 	static Status TriggerLoadWarnings(std::string &callbackMessage) {
 		auto sc = GetI18NCategory(I18NCat::SCREEN);
 
@@ -1482,9 +1497,8 @@ int g_screenshotFailures;
 			if (!restored) {
 				HandleLoadFailure(false, &metadata);
 			}
-			// The file was fine, its contents weren't: almost always a state from another version.
-			// errorString is the section that failed.
-			message = sc->T("LoadStateWrongVersion", i18nLoadFailure);
+			// The file was fine, its contents weren't. errorString is the section that failed.
+			message = LoadFailureMessage(read.gitVersion);
 			metadata = read.savedBy.empty() ? "(" + errorString + ")" : read.savedBy + " (" + errorString + ")";
 			ERROR_LOG(Log::SaveState, "Load state failure at %s (saved by %s)", errorString.c_str(), read.savedBy.c_str());
 			status = Status::FAILURE;

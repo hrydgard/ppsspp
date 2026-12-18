@@ -8,7 +8,8 @@
 #undef major
 #undef minor
 
-// Parses version strings of the format "Major.Minor.Sub" and lets you interact with them conveniently.
+// Parses PPSSPP version strings, "v1.2.3" or a git build's "v1.2.3-45-gabcdef", and lets you interact
+// with them conveniently.
 struct Version {
 	Version() : major(0), minor(0), sub(0) {}
 	Version(const std::string &str) {
@@ -16,12 +17,15 @@ struct Version {
 			major = -1;
 			minor = -1;
 			sub = -1;
+			commits = 0;
 		}
 	}
 
 	int major;
 	int minor;
 	int sub;
+	// Commits since the release, in a git build. The comparison operators ignore it.
+	int commits = 0;
 
 	bool IsValid() const {
 		return sub >= 0 && minor >= 0 && major >= 0;
