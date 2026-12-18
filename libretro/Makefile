@@ -444,11 +444,8 @@ ifeq (,$(filter libnx libounce,$(platform)))
 	COREFLAGS += -DWITH_UPNP -DGLEW_STATIC -DGLEW_NO_GLU -DMINIUPNP_STATICLIB
 endif
 
-# ffmpeg does not work with emscripten.
-ifneq ($(platform), emscripten)
-	COREFLAGS += -DUSE_FFMPEG
-	BUILD_FFMPEG := 1
-endif
+COREFLAGS += -DUSE_FFMPEG
+BUILD_FFMPEG := 1
 
 # FFmpeg, from the sources in ext/ffmpeg (see its README.md). Its own include directories go first,
 # so its config.h wins over the other config.h files on the include path.
