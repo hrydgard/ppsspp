@@ -177,17 +177,28 @@ void MediaEngine::DoState(PointerWrap &p) {
 
 	Do(p, m_ringbuffersize);
 
-	// All straight from the file. The header ones index m_mpegheader, the ringbuffer size sizes
-	// buffers (the PSP's whole RAM is a generous limit.)
-	if (p.mode == p.MODE_READ && (m_mpegheaderSize < 0 || m_mpegheaderSize > (int)sizeof(m_mpegheader) ||
-		m_mpegheaderReadPos < 0 || m_mpegheaderReadPos > m_mpegheaderSize || m_ringbuffersize < 0 || m_ringbuffersize > MAX_RINGBUFFER_SIZE)) {
-		ERROR_LOG(Log::SaveState, "MediaEngine: bad header size %d, position %d or ringbuffer size %d in savestate", m_mpegheaderSize, m_mpegheaderReadPos, m_ringbuffersize);
+	// The header ones index m_mpegheader. openContext() can leave the read position one past the end.
+	if (p.mode == p.MODE_READ && (m_mpegheaderSize < 0 || m_mpegheaderSize > (int)sizeof(m_mpegheader) || m_mpegheaderReadPos < 0)) {
+		ERROR_LOG(Log::SaveState, "MediaEngine: bad header size %d or position %d in savestate", m_mpegheaderSize, m_mpegheaderReadPos);
 		p.SetError(p.ERROR_FAILURE);
 		return;
+	}
+	if (p.mode == p.MODE_READ && m_mpegheaderReadPos > m_mpegheaderSize) {
+		m_mpegheaderReadPos = m_mpegheaderSize;
 	}
 
 	u32 hasloadStream = m_pdata != nullptr;
 	Do(p, hasloadStream);
+	// The ringbuffer size sizes buffers (the PSP's whole RAM is a generous limit). It's only set once a
+	// stream loads, and older versions left it uninitialized until then.
+	if (p.mode == p.MODE_READ && (m_ringbuffersize < 0 || m_ringbuffersize > MAX_RINGBUFFER_SIZE)) {
+		if (hasloadStream) {
+			ERROR_LOG(Log::SaveState, "MediaEngine: bad ringbuffer size %d in savestate", m_ringbuffersize);
+			p.SetError(p.ERROR_FAILURE);
+			return;
+		}
+		m_ringbuffersize = 0;
+	}
 	if (hasloadStream && p.mode == p.MODE_READ)
 		reloadStream();
 #ifdef USE_FFMPEG

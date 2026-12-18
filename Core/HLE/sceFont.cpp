@@ -696,12 +696,13 @@ public:
 			Do(p, openAllocatedAddresses_);
 			Do(p, charInfoBitmapAddress_);
 		} else {
-			openAllocatedAddresses_.resize(params_.numFonts);
+			openAllocatedAddresses_.resize(fonts_.size());
 			charInfoBitmapAddress_ = 0;
 		}
-		// They're all indexed by font number.
+		// They're all indexed by font number. All three are empty until AllocDone() and after Done().
 		const size_t numFonts = (size_t)params_.numFonts;
-		if (p.mode == p.MODE_READ && (fonts_.size() != numFonts || fontRefCount_.size() != numFonts || openAllocatedAddresses_.size() != numFonts)) {
+		const bool noFonts = fonts_.empty() && fontRefCount_.empty() && openAllocatedAddresses_.empty();
+		if (p.mode == p.MODE_READ && !noFonts && (fonts_.size() != numFonts || fontRefCount_.size() != numFonts || openAllocatedAddresses_.size() != numFonts)) {
 			ERROR_LOG(Log::SaveState, "FontLib: font counts in savestate don't match (%d)", (int)params_.numFonts);
 			p.SetError(p.ERROR_FAILURE);
 		}
@@ -714,13 +715,14 @@ public:
 	u32 GetAltCharCode() const { return altCharCode_; }
 
 	u32 GetOpenAllocatedAddress(int index) const {
-		if(index < numFonts())
+		// Empty after Done(), so not bounded by numFonts().
+		if (index >= 0 && index < (int)openAllocatedAddresses_.size())
 			return openAllocatedAddresses_[index];
 		return 0;
 	}
 
 	void SetOpenAllocatedAddress(int index, u32 addr) {
-		if (index < numFonts())
+		if (index >= 0 && index < (int)openAllocatedAddresses_.size())
 			openAllocatedAddresses_[index] = addr;
 	}
 

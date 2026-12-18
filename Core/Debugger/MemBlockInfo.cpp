@@ -269,10 +269,14 @@ void MemSlabMap::DoState(PointerWrap &p) {
 		}
 		delete [] oldBulk;
 
-		if (!valid || p.Failed()) {
+		if (p.Failed()) {
 			ERROR_LOG(Log::SaveState, "Savestate loading error: invalid MemSlabMap");
-			p.SetError(p.ERROR_FAILURE);
 			// heads_ may still point to the slabs deleted above.
+			Reset();
+		} else if (!valid) {
+			// Older versions could save inverted slabs. This is only debugger info, and the rest of the
+			// state reads fine, so start the map over instead of failing the load.
+			WARN_LOG(Log::SaveState, "Invalid MemSlabMap in savestate, resetting it");
 			Reset();
 		}
 	} else {
