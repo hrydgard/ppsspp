@@ -240,10 +240,12 @@ void VirtualDiscFileSystem::DoState(PointerWrap &p)
 
 			// open file
 			if (of.type != VFILETYPE_ISO) {
+				// A file opened without a file list entry is saved with index -1. The name isn't saved, so
+				// it stays closed, like a file that fails to reopen below.
 				if (of.fileIndex >= fileList.size()) {
-					ERROR_LOG(Log::FileSystem, "Savestate has an invalid file index %u", of.fileIndex);
-					p.SetError(p.ERROR_FAILURE);
-					return;
+					ERROR_LOG(Log::FileSystem, "Savestate has an open file with no file list entry (index %d), leaving it closed", (int)of.fileIndex);
+					entries[fd] = of;
+					continue;
 				}
 				if (fileList[of.fileIndex].handler != NULL) {
 					of.handler = fileList[of.fileIndex].handler;

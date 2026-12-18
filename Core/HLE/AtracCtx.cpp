@@ -78,10 +78,16 @@ void Atrac::DoState(PointerWrap &p) {
 	if (hasDataBuf) {
 		if (p.mode == p.MODE_READ) {
 			// Straight from the file, and it sizes the buffer.
-			if (!p.CheckRead(track_.fileSize) || first_.size > track_.fileSize) {
-				ERROR_LOG(Log::SaveState, "Atrac: bad file size %d (first buffer %d) in savestate", track_.fileSize, first_.size);
+			if (!p.CheckRead(track_.fileSize)) {
+				ERROR_LOG(Log::SaveState, "Atrac: bad file size %d in savestate", track_.fileSize);
 				p.SetError(p.ERROR_FAILURE);
 				return;
+			}
+			// Older versions could leave the first buffer's size past the end of the file: unclamped from a
+			// failed re-analysis, or from the game's written byte count in a streamed reset.
+			if (first_.size > track_.fileSize) {
+				WARN_LOG(Log::SaveState, "Atrac: first buffer size %d past the file size %d in savestate, clamping", first_.size, track_.fileSize);
+				first_.size = track_.fileSize;
 			}
 			if (dataBuf_)
 				delete[] dataBuf_;

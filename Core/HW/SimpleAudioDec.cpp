@@ -727,13 +727,17 @@ void AuCtx::DoState(PointerWrap &p) {
 	Do(p, FrameNum);
 
 	// The decoder writes a whole frame into each half. The game side requires at least this much,
-	// except for an MP3 handle reserved without parameters, which has no buffers at all.
+	// except for an MP3 handle reserved without parameters, or a low-level one, which have no buffers.
+	// Up to 1.12, a context with no buffers still said PCMBufSize = 2048.
 	const u32 minPCMBufSize = audioType == PSP_CODEC_AAC ? 8192 : 9216;
-	const bool noBuffers = PCMBuf == 0 && PCMBufSize == 0;
+	const bool noBuffers = PCMBuf == 0;
 	if (p.mode == p.MODE_READ && PCMBufSize < minPCMBufSize && !noBuffers) {
 		ERROR_LOG(Log::SaveState, "AuCtx: PCM buffer of %d bytes in savestate is too small", PCMBufSize);
 		p.SetError(p.ERROR_FAILURE);
 		return;
+	}
+	if (p.mode == p.MODE_READ && noBuffers) {
+		PCMBufSize = 0;
 	}
 
 	if (s < 2) {
