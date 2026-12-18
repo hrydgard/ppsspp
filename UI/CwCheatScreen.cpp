@@ -53,6 +53,66 @@ static Path GetGlobalCheatFilePath() {
 	return GetSysDirectory(DIRECTORY_CHEATS) / "cheat.db";
 }
 
+// Shows what a cheat does: each operation next to the lines it comes from.
+class CheatInfoScreen : public UI::PopupScreen {
+public:
+	CheatInfoScreen(const CheatFileInfo &info) : UI::PopupScreen(info.name, T(I18NCat::DIALOG, "Back")), info_(info) {}
+
+	const char *tag() const override { return "CheatInfo"; }
+
+protected:
+	UI::Size PopupWidth() const override { return 900; }
+	bool ShowButtons() const override { return true; }
+
+	void CreatePopupContents(UI::ViewGroup *parent) override {
+		using namespace UI;
+
+		// With a game running, addresses say where they are, and writes into code show the instructions.
+		std::vector<CheatDisasmLine> disasm;
+		if (PSP_IsInited()) {
+			const CheatDisasmContext context = CheatDisasmContextForGame();
+			disasm = DisassembleCheat(info_.lines, info_.format, &context);
+		} else {
+			disasm = DisassembleCheat(info_.lines, info_.format);
+		}
+
+		// The weight gives the list what's left of the popup after the title and buttons, so it scrolls.
+		ScrollView *scroll = parent->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
+		LinearLayout *content = scroll->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+		content->SetSpacing(4.0f);
+
+		const char *prefix = info_.format == CheatCodeFormat::PSPAR ? "_M" : "_L";
+		for (const CheatDisasmLine &line : disasm) {
+			LinearLayout *row = content->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+
+			std::string raw;
+			for (int i = line.firstLine; i < line.firstLine + line.numLines && i < (int)info_.lines.size(); i++) {
+				if (!raw.empty()) {
+					raw += '\n';
+				}
+				raw += StringFromFormat("%s 0x%08X 0x%08X", prefix, info_.lines[i].part1, info_.lines[i].part2);
+			}
+			TextView *rawView = row->Add(new TextView(raw, new LinearLayoutParams(270.0f, WRAP_CONTENT)));
+			rawView->SetTextSize(TextSize::Small);
+			rawView->SetTextColor(0x90FFFFFF);
+
+			LinearLayout *right = row->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f, Margins(line.depth * 24, 0, 0, 0))));
+			right->Add(new TextView(line.text, FLAG_WRAP_TEXT, false, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+			for (const std::string &where : line.where) {
+				TextView *whereView = right->Add(new TextView(where, FLAG_WRAP_TEXT, true, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(16, 0, 0, 0))));
+				whereView->SetTextColor(0xB0FFFFFF);
+			}
+			for (const std::string &note : line.notes) {
+				TextView *noteView = right->Add(new TextView(note, FLAG_WRAP_TEXT, true, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(16, 0, 0, 0))));
+				noteView->SetTextColor(0xFFFFD080);
+			}
+		}
+	}
+
+private:
+	CheatFileInfo info_;
+};
+
 struct CheatDatabaseDownloadInfo {
 	std::string name;
 	std::string maintainer;
@@ -350,10 +410,16 @@ void CwCheatScreen::CreateContentViews(UI::ViewGroup *parent) {
 			if (!prevIsTitle) {
 				rightColumn->Add(new Spacer(8.0f));
 			}
-			CheckBox *checkBox = rightColumn->Add(new CheckBox(&fileInfo_[i].enabled, fileInfo_[i].name));
+			LinearLayout *row = rightColumn->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
+			CheckBox *checkBox = row->Add(new CheckBox(&fileInfo_[i].enabled, fileInfo_[i].name, "", new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, 1.0f)));
 			checkBox->OnClick.Add([=](UI::EventParams &) {
 				OnCheckBox((int)i);
 			});
+			Choice *infoButton = row->Add(new Choice(ImageID("I_INFO"), new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::G_VCENTER)));
+			infoButton->OnClick.Add([this, i](UI::EventParams &) {
+				screenManager()->push(new CheatInfoScreen(fileInfo_[i]));
+			});
+			row->SetRoundCorners();
 			prev = checkBox;
 			prevIsTitle = false;
 		}

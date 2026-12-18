@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <iostream>
 #include <sstream>
@@ -46,6 +48,9 @@ struct CheatFileInfo {
 	// False if every line is 0x00000000 0x00000000 (or there are none), which cheat databases use for
 	// notes and headings that aren't meant to be toggled.
 	bool hasCode = false;
+	// The code, whether or not the cheat is enabled. For showing it.
+	std::vector<CheatLine> lines;
+	CheatCodeFormat format = CheatCodeFormat::CwCheat;
 
 	bool IsTitle(std::string_view *title) const {
 		return DetectCheatTitle(name, title);
@@ -54,6 +59,32 @@ struct CheatFileInfo {
 		return DetectCheatPostComment(name, comment);
 	}
 };
+
+// One operation of a cheat, described for people.
+struct CheatDisasmLine {
+	int firstLine = 0;  // The cheat lines it comes from. numLines is 0 for a closing brace.
+	int numLines = 0;
+	int depth = 0;  // Nesting in conditions and loops.
+	std::string text;
+	// Where the addresses it uses are, like "ULUS10123.bss+1a4ec".
+	std::vector<std::string> where;
+	// The MIPS instruction a write into game code puts there, and the one it replaces.
+	std::vector<std::string> notes;
+};
+
+// What the running game tells the disassembly.
+struct CheatDisasmContext {
+	// The loaded modules' code, as (address, size). 32-bit writes into it get the instructions disassembled,
+	// from what's in memory now.
+	std::vector<std::pair<u32, u32>> codeRanges;
+	// Says where an address is, or returns "" if that's not known.
+	std::function<std::string(u32)> describeAddress;
+};
+
+// From the loaded modules, the symbol map and the memory allocations. Only with a game running.
+CheatDisasmContext CheatDisasmContextForGame();
+
+std::vector<CheatDisasmLine> DisassembleCheat(const std::vector<CheatLine> &lines, CheatCodeFormat format, const CheatDisasmContext *context = nullptr);
 
 struct CheatOperation;
 
@@ -79,11 +110,11 @@ public:
 		u32 address = (value + 0x08800000) & 0x3FFFFFFF;
 		return address;
 	}
+	// Decodes the operation at line i, and moves i past its lines.
+	static CheatOperation InterpretNextCwCheat(const CheatCode &cheat, size_t &i);
 
 private:
 	void InvalidateICache(u32 addr, int size) const;
-
-	CheatOperation InterpretNextCwCheat(const CheatCode &cheat, size_t &i);
 
 	void ExecuteOp(const CheatOperation &op, const CheatCode &cheat, size_t &i);
 	inline void ApplyMemoryOperator(const CheatOperation &op, uint32_t(*oper)(uint32_t, uint32_t));

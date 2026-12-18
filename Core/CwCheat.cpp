@@ -16,6 +16,10 @@
 #include "Core/Config.h"
 #include "Core/MemMapHelpers.h"
 #include "Core/MIPS/MIPS.h"
+#include "Core/MIPS/MIPSTables.h"
+#include "Core/Debugger/MemBlockInfo.h"
+#include "Core/Debugger/SymbolMap.h"
+#include "Core/HLE/sceKernelModule.h"
 #include "Core/ELF/ParamSFO.h"
 #include "Core/System.h"
 #include "Core/HLE/sceCtrl.h"
@@ -194,6 +198,13 @@ void CheatFileParser::ParseDataLine(const std::string &line, int lineNumber, Che
 	const bool scanned = sscanf(line.c_str(), "%x %x %n", &cheatLine.part1, &cheatLine.part2, &len) == 2;
 	if (!scanned || cheatLine.part1 != 0 || cheatLine.part2 != 0) {
 		lastCheatInfo_.hasCode = true;
+	}
+
+	if (scanned) {
+		if (lastCheatInfo_.lines.empty()) {
+			lastCheatInfo_.format = format;
+		}
+		lastCheatInfo_.lines.push_back(cheatLine);
 	}
 
 	if (!cheatEnabled_) {
@@ -1526,4 +1537,567 @@ bool DetectCheatPostComment(std::string_view name, std::string_view *comment) {
 	}
 	*comment = std::string_view(name.data() + firstOffset + 5, secondOffset - (firstOffset + 5));
 	return true;
+}
+
+// Cheat disassembly
+//
+// Memory reads and writes look like C arrays: u32[0x08812340] is the 32-bit word there. Conditions are
+// blocks, so the lines they skip are indented under them.
+
+static const char *SizeName(int size) {
+	switch (size) {
+	case 1: return "u8";
+	case 2: return "u16";
+	default: return "u32";
+	}
+}
+
+static std::string CheatButtonNames(u32 mask) {
+	static const struct {
+		u32 bit;
+		const char *name;
+	} buttons[] = {
+		{ 0x00000001, "Select" }, { 0x00000008, "Start" },
+		{ 0x00000010, "Up" }, { 0x00000020, "Right" }, { 0x00000040, "Down" }, { 0x00000080, "Left" },
+		{ 0x00000100, "L" }, { 0x00000200, "R" },
+		{ 0x00001000, "Triangle" }, { 0x00002000, "Circle" }, { 0x00004000, "Cross" }, { 0x00008000, "Square" },
+		{ 0x00010000, "Home" }, { 0x00020000, "Hold" }, { 0x00040000, "WLAN" }, { 0x00080000, "Remote hold" },
+		{ 0x00100000, "Vol+" }, { 0x00200000, "Vol-" }, { 0x00400000, "Screen" }, { 0x00800000, "Note" },
+	};
+	std::string names;
+	for (const auto &button : buttons) {
+		if (mask & button.bit) {
+			if (!names.empty()) {
+				names += " + ";
+			}
+			names += button.name;
+			mask &= ~button.bit;
+		}
+	}
+	if (mask != 0) {
+		if (!names.empty()) {
+			names += " + ";
+		}
+		names += StringFromFormat("0x%X", mask);
+	}
+	return names.empty() ? "nothing" : names;
+}
+
+static bool InCodeRanges(const CheatDisasmContext *context, u32 addr) {
+	if (!context) {
+		return false;
+	}
+	for (const auto &range : context->codeRanges) {
+		if (addr >= range.first && addr - range.first < range.second) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static std::string DisassembleInstruction(u32 op, u32 addr) {
+	char buffer[256];
+	MIPSDisAsm(MIPSOpcode(op), addr, buffer, sizeof(buffer), true);
+	return buffer;
+}
+
+// For a 32-bit write of value to addr: if it's game code, the instruction written and the one there now.
+static void AddCodeNotes(CheatDisasmLine &line, const CheatDisasmContext *context, u32 addr, u32 value) {
+	if ((addr & 3) != 0 || !InCodeRanges(context, addr)) {
+		return;
+	}
+	line.notes.push_back("code: " + DisassembleInstruction(value, addr));
+	if (Memory::IsValidRange(addr, 4)) {
+		const u32 current = Memory::ReadUnchecked_U32(addr);
+		if (current != value) {
+			line.notes.push_back("now: " + DisassembleInstruction(current, addr));
+		}
+	}
+}
+
+// Says where addr is, once per line.
+static void AddWhere(CheatDisasmLine &line, const CheatDisasmContext *context, u32 addr) {
+	if (!context || !context->describeAddress) {
+		return;
+	}
+	const std::string description = context->describeAddress(addr);
+	if (description.empty()) {
+		return;
+	}
+	const std::string text = StringFromFormat("0x%08X: %s", addr, description.c_str());
+	if (std::find(line.where.begin(), line.where.end(), text) == line.where.end()) {
+		line.where.push_back(text);
+	}
+}
+
+static std::string DescribeGameAddress(u32 addr) {
+	addr &= 0x3FFFFFFF;
+	if (!Memory::IsValidAddress(addr)) {
+		return "invalid address";
+	}
+	char module[256];
+	if (DescribeModuleAddress(addr, module, sizeof(module))) {
+		std::string text = module;
+		if (g_symbolMap) {
+			// A name, or the address in parentheses if there's none.
+			const std::string symbol = g_symbolMap->GetDescription(addr);
+			if (!symbol.empty() && symbol[0] != '(') {
+				text += " (" + symbol + ")";
+			}
+		}
+		return text;
+	}
+	if (Memory::IsVRAMAddress(addr)) {
+		return "VRAM";
+	}
+	if (Memory::IsScratchpadAddress(addr)) {
+		return "scratchpad";
+	}
+	std::string text;
+	for (const MemBlockInfo &info : FindMemInfoByFlag(MemBlockFlags::ALLOC | MemBlockFlags::SUB_ALLOC, addr, 1)) {
+		if (!info.allocated || info.tag.empty()) {
+			continue;
+		}
+		text += text.empty() ? "allocated: " : ", ";
+		text += info.tag;
+	}
+	return text;
+}
+
+CheatDisasmContext CheatDisasmContextForGame() {
+	CheatDisasmContext context;
+	context.codeRanges = __KernelModuleCodeRanges();
+	// The block the kernel keeps at the start of user memory (usersystemlib, see __KernelMemoryInit). It
+	// has kernel library code in it, and cheats use what's free there for their own code.
+	context.codeRanges.emplace_back(PSP_GetUserMemoryBase(), 0x4000);
+	context.describeAddress = &DescribeGameAddress;
+	return context;
+}
+
+static std::string Hex(u32 value) {
+	return StringFromFormat("0x%X", value);
+}
+
+static std::string Addr(u32 addr) {
+	return StringFromFormat("0x%08X", addr);
+}
+
+static std::string Mem(int size, u32 addr) {
+	return StringFromFormat("%s[0x%08X]", SizeName(size), addr);
+}
+
+static void DisassembleCwCheat(std::vector<CheatDisasmLine> &out, const std::vector<CheatLine> &lines, const CheatDisasmContext *context) {
+	const CheatCode cheat{ "", lines, CheatCodeFormat::CwCheat };
+	// Where each open condition's block ends, as a line index.
+	std::vector<size_t> blockEnds;
+
+	auto add = [&](size_t first, size_t count, std::string text) -> CheatDisasmLine & {
+		CheatDisasmLine line;
+		line.firstLine = (int)first;
+		line.numLines = (int)count;
+		line.depth = (int)blockEnds.size();
+		line.text = std::move(text);
+		out.push_back(std::move(line));
+		return out.back();
+	};
+	auto closeBlocks = [&](size_t i) {
+		while (!blockEnds.empty() && blockEnds.back() <= i) {
+			blockEnds.pop_back();
+			add(i, 0, "}");
+		}
+	};
+	auto openBlock = [&](size_t first, size_t next, u32 skip, std::string condition) {
+		add(first, next - first, "if " + condition + " {");
+		// Blocks inside a shorter one can't outlast it.
+		size_t end = std::min((size_t)next + skip, lines.size());
+		if (!blockEnds.empty()) {
+			end = std::min(end, blockEnds.back());
+		}
+		blockEnds.push_back(end);
+	};
+
+	static const char *const compares[] = { "==", "!=", "<", ">" };
+
+	for (size_t i = 0; i < lines.size(); ) {
+		closeBlocks(i);
+		const size_t first = i;
+		const size_t firstOut = out.size();
+		const CheatOperation op = CWCheatEngine::InterpretNextCwCheat(cheat, i);
+		switch (op.op) {
+		case CheatOp::Invalid:
+			add(first, lines.size() - first, "invalid code: the cheat stops here");
+			i = lines.size();
+			break;
+		case CheatOp::Noop:
+			add(first, i - first, "nothing");
+			break;
+		case CheatOp::Write:
+			{
+				CheatDisasmLine &line = add(first, i - first, Mem(op.sz, op.addr) + " = " + Hex(op.val));
+				if (op.sz == 4) {
+					AddCodeNotes(line, context, op.addr, op.val);
+				}
+			}
+			break;
+		case CheatOp::Add:
+			add(first, i - first, Mem(op.sz, op.addr) + " += " + Hex(op.val));
+			break;
+		case CheatOp::Subtract:
+			add(first, i - first, Mem(op.sz, op.addr) + " -= " + Hex(op.val));
+			break;
+		case CheatOp::Or:
+			add(first, i - first, Mem(op.sz, op.addr) + " |= " + Hex(op.val));
+			break;
+		case CheatOp::And:
+			add(first, i - first, Mem(op.sz, op.addr) + " &= " + Hex(op.val));
+			break;
+		case CheatOp::Xor:
+			add(first, i - first, Mem(op.sz, op.addr) + " ^= " + Hex(op.val));
+			break;
+		case CheatOp::MultiWrite:
+			{
+				std::string text = StringFromFormat("for i in 0..%u: %s[0x%08X + %u*i] = 0x%X", op.multiWrite.count, SizeName(op.sz), op.addr, op.multiWrite.step, op.val);
+				if (op.multiWrite.add != 0) {
+					text += StringFromFormat(" + 0x%X*i", op.multiWrite.add);
+				}
+				CheatDisasmLine &line = add(first, i - first, text);
+				if (op.sz == 4 && op.multiWrite.count > 0) {
+					AddCodeNotes(line, context, op.addr, op.val);
+				}
+			}
+			break;
+		case CheatOp::CopyBytesFrom:
+			add(first, i - first, StringFromFormat("copy 0x%X bytes from 0x%08X to 0x%08X", op.val, op.addr, op.copyBytesFrom.destAddr));
+			break;
+		case CheatOp::Vibration:
+			add(first, i - first, StringFromFormat("vibrate: left 0x%X for %d, right 0x%X for %d", op.vibrationValues.vibrL, op.vibrationValues.vibrLTime, op.vibrationValues.vibrR, op.vibrationValues.vibrRTime));
+			break;
+		case CheatOp::VibrationFromMemory:
+			add(first, i - first, "vibrate: as given at " + Addr(op.addr));
+			break;
+		case CheatOp::PostShader:
+			add(first, i - first, StringFromFormat("post shader %d, setting %d = %g", op.PostShaderUniform.shader, op.PostShaderUniform.uniform + 1, op.PostShaderUniform.value.f));
+			break;
+		case CheatOp::PostShaderFromMemory:
+			{
+				static const char *const formats[] = { "u8", "u16", "u32", "float" };
+				const char *format = op.PostShaderUniform.format < 4 ? formats[op.PostShaderUniform.format] : "?";
+				add(first, i - first, StringFromFormat("post shader %d, setting %d = %s[0x%08X]", op.PostShaderUniform.shader, op.PostShaderUniform.uniform + 1, format, op.addr));
+			}
+			break;
+		case CheatOp::Delay:
+			add(first, i - first, "delay " + Hex(op.val) + " (not supported, does nothing)");
+			break;
+		case CheatOp::Assert:
+			add(first, i - first, "stop unless " + Mem(4, op.addr) + " == " + Hex(op.val));
+			break;
+		case CheatOp::IfEqual:
+		case CheatOp::IfNotEqual:
+		case CheatOp::IfLess:
+		case CheatOp::IfGreater:
+			openBlock(first, i, op.ifTypes.skip, Mem(op.sz, op.addr) + " " + compares[(int)op.op - (int)CheatOp::IfEqual] + " " + Hex(op.val));
+			break;
+		case CheatOp::IfAddrEqual:
+		case CheatOp::IfAddrNotEqual:
+		case CheatOp::IfAddrLess:
+		case CheatOp::IfAddrGreater:
+			openBlock(first, i, op.ifAddrTypes.skip, Mem(op.sz, op.addr) + " " + compares[(int)op.op - (int)CheatOp::IfAddrEqual] + " " + Mem(op.sz, op.ifAddrTypes.compareAddr));
+			break;
+		case CheatOp::IfPressed:
+			openBlock(first, i, op.ifTypes.skip, "pressed(" + CheatButtonNames(op.val) + ")");
+			break;
+		case CheatOp::IfNotPressed:
+			openBlock(first, i, op.ifTypes.skip, "!pressed(" + CheatButtonNames(op.val) + ")");
+			break;
+		case CheatOp::CwCheatPointerCommands:
+			{
+				add(first, i - first, StringFromFormat("p = u32[0x%08X]", op.addr + op.pointerCommands.baseOffset));
+				std::string value = Hex(op.val);
+				for (int a = 0; a < op.pointerCommands.count; ++a) {
+					const CheatLine &line = lines[i];
+					const u32 offset = line.part1 & 0x0FFFFFFF;
+					switch (line.part1 >> 28) {
+					case 0x1:
+						add(i, 1, StringFromFormat("copy 0x%X bytes from u32[0x%08X] + 0x%X to p + 0x%X, and write nothing more", op.val, op.addr, op.pointerCommands.offset, offset));
+						break;
+					case 0x2:
+					case 0x3:
+						{
+							std::string text = StringFromFormat("p = u32[p %c 0x%X]", (line.part1 >> 28) == 0x3 ? '-' : '+', offset);
+							if ((line.part2 >> 28) == 0x2 || (line.part2 >> 28) == 0x3) {
+								text += StringFromFormat(", then p = u32[p %c 0x%X]", (line.part2 >> 28) == 0x3 ? '-' : '+', line.part2 & 0x0FFFFFFF);
+							}
+							add(i, 1, text);
+						}
+						break;
+					case 0x9:
+						add(i, 1, StringFromFormat("p += 0x%X, value += 0x%X", offset, line.part2));
+						break;
+					default:
+						add(i, 1, "nothing (unknown pointer line)");
+						break;
+					}
+					i++;
+				}
+				static const char *const writes[] = { "u8[p + 0x%X] = value", "u16[p + 0x%X] = value", "u32[p + 0x%X] = value", "u8[p - 0x%X] = value", "u16[p - 0x%X] = value", "u32[p - 0x%X] = value" };
+				const int type = op.pointerCommands.type;
+				if (type >= 0 && type < 6) {
+					add(i, 0, StringFromFormat(writes[type], op.pointerCommands.offset) + " (value = " + value + ")");
+				} else {
+					add(i, 0, "write nothing (unknown pointer write type)");
+				}
+			}
+			break;
+		default:
+			add(first, i - first, "?");
+			break;
+		}
+
+		// Where the addresses the operation uses are.
+		if (out.size() > firstOut) {
+			CheatDisasmLine &entry = out[firstOut];
+			switch (op.op) {
+			case CheatOp::Write:
+			case CheatOp::Add:
+			case CheatOp::Subtract:
+			case CheatOp::Or:
+			case CheatOp::And:
+			case CheatOp::Xor:
+			case CheatOp::MultiWrite:
+			case CheatOp::VibrationFromMemory:
+			case CheatOp::PostShaderFromMemory:
+			case CheatOp::Assert:
+			case CheatOp::IfEqual:
+			case CheatOp::IfNotEqual:
+			case CheatOp::IfLess:
+			case CheatOp::IfGreater:
+				AddWhere(entry, context, op.addr);
+				break;
+			case CheatOp::IfAddrEqual:
+			case CheatOp::IfAddrNotEqual:
+			case CheatOp::IfAddrLess:
+			case CheatOp::IfAddrGreater:
+				AddWhere(entry, context, op.addr);
+				AddWhere(entry, context, op.ifAddrTypes.compareAddr);
+				break;
+			case CheatOp::CopyBytesFrom:
+				AddWhere(entry, context, op.addr);
+				AddWhere(entry, context, op.copyBytesFrom.destAddr);
+				break;
+			case CheatOp::CwCheatPointerCommands:
+				AddWhere(entry, context, op.addr + op.pointerCommands.baseOffset);
+				break;
+			default:
+				break;
+			}
+		}
+
+		if (i <= first) {
+			break;
+		}
+	}
+	closeBlocks(lines.size());
+}
+
+static void DisassemblePSPAR(std::vector<CheatDisasmLine> &out, const std::vector<CheatLine> &lines, const CheatDisasmContext *context) {
+	int depth = 0;
+	bool inLoop = false;
+	// Whether the offset register may be nonzero. While it isn't, it's left out of addresses.
+	bool offsetUsed = false;
+
+	auto add = [&](size_t first, size_t count, std::string text) -> CheatDisasmLine & {
+		CheatDisasmLine line;
+		line.firstLine = (int)first;
+		line.numLines = (int)count;
+		line.depth = depth;
+		line.text = std::move(text);
+		out.push_back(std::move(line));
+		return out.back();
+	};
+	auto target = [&](u32 addr) {
+		return offsetUsed ? StringFromFormat("offset + 0x%X", addr) : Addr(PSPARResolveAddress(addr));
+	};
+
+	for (size_t i = 0; i < lines.size(); i++) {
+		const CheatLine &line = lines[i];
+		u32 type;
+		u32 addr;
+		if ((line.part1 >> 28) == 0xC || (line.part1 >> 28) == 0xD) {
+			type = line.part1 >> 24;
+			addr = line.part1 & 0x00FFFFFF;
+		} else {
+			type = line.part1 >> 28;
+			addr = line.part1 & 0x0FFFFFFF;
+		}
+		const u32 value = line.part2;
+
+		switch (type) {
+		case 0x00:
+		case 0x01:
+		case 0x02:
+			{
+				const int size = type == 0x00 ? 4 : (type == 0x01 ? 2 : 1);
+				CheatDisasmLine &entry = add(i, 1, StringFromFormat("%s[%s] = 0x%X", SizeName(size), target(addr).c_str(), value & SizeMask(size)));
+				if (!offsetUsed) {
+					AddWhere(entry, context, PSPARResolveAddress(addr));
+					if (size == 4) {
+						AddCodeNotes(entry, context, PSPARResolveAddress(addr), value);
+					}
+				}
+			}
+			break;
+
+		case 0x03: case 0x04: case 0x05: case 0x06:
+		case 0x07: case 0x08: case 0x09: case 0x0A:
+			{
+				std::string condition;
+				bool hasAddress = false;
+				// The test compares the value against memory: 0x03 passes when value > memory.
+				static const char *const compares[] = { "<", ">", "==", "!=" };
+				const char *compare = compares[(type - 0x03) % 4];
+				if (addr >= 0x09F00000 && (type == 0x09 || type == 0x0A)) {
+					condition = StringFromFormat("%spressed(%s)", type == 0x0A ? "!" : "", CheatButtonNames(value & 0xFFFF).c_str());
+				} else {
+					const std::string where = addr == 0 ? std::string("offset") : (offsetUsed ? target(addr) : Addr(PSPARResolveAddress(addr)));
+					hasAddress = addr != 0 && !offsetUsed;
+					if (type <= 0x06) {
+						condition = StringFromFormat("u32[%s] %s 0x%X", where.c_str(), compare, value);
+					} else if ((value >> 16) == 0) {
+						condition = StringFromFormat("u16[%s] %s 0x%X", where.c_str(), compare, value & 0xFFFF);
+					} else {
+						condition = StringFromFormat("(u16[%s] & 0x%X) %s 0x%X", where.c_str(), ~value >> 16 & 0xFFFF, compare, value & 0xFFFF);
+					}
+				}
+				CheatDisasmLine &entry = add(i, 1, "if " + condition + " {");
+				if (hasAddress) {
+					AddWhere(entry, context, PSPARResolveAddress(addr));
+				}
+				depth++;
+			}
+			break;
+
+		case 0x0B:
+			{
+				CheatDisasmLine &entry = add(i, 1, StringFromFormat("offset = u32[%s]", target(addr).c_str()));
+				if (!offsetUsed) {
+					AddWhere(entry, context, PSPARResolveAddress(addr));
+				}
+				offsetUsed = true;
+			}
+			break;
+
+		case 0x0E:
+			{
+				const size_t dataLines = value / 8 + (value % 8 != 0 ? 1 : 0);
+				const size_t count = std::min(dataLines, lines.size() - i - 1);
+				CheatDisasmLine &entry = add(i, 1 + count, StringFromFormat("copy the 0x%X bytes below to %s", value, Addr(PSPARResolveAddress(addr)).c_str()));
+				AddWhere(entry, context, PSPARResolveAddress(addr));
+				// A patch of code is common: show its instructions.
+				for (size_t w = 0; w < count * 2 && w * 4 < value; w++) {
+					const CheatLine &data = lines[i + 1 + w / 2];
+					CheatDisasmLine temp;
+					AddCodeNotes(temp, context, PSPARResolveAddress(addr) + (u32)w * 4, (w & 1) ? data.part2 : data.part1);
+					for (std::string &note : temp.notes) {
+						entry.notes.push_back(std::move(note));
+					}
+				}
+				i += count;
+			}
+			break;
+
+		case 0x0F:
+			AddWhere(add(i, 1, StringFromFormat("copy 0x%X bytes from offset to %s", value, Addr(PSPARResolveAddress(addr)).c_str())), context, PSPARResolveAddress(addr));
+			break;
+
+		case 0xC0:
+			add(i, 1, StringFromFormat("repeat %u more times {", value));
+			depth++;
+			inLoop = true;
+			break;
+		case 0xC4:
+			add(i, 1, "offset = address of this line (data stored in the cheat)");
+			offsetUsed = true;
+			break;
+		case 0xC6:
+			AddWhere(add(i, 1, StringFromFormat("u32[0x%08X] = offset", PSPARResolveAddress(value))), context, PSPARResolveAddress(value));
+			break;
+		case 0xCF:
+			add(i, 1, "nothing (folder or comment)");
+			break;
+
+		case 0xD0:
+			depth = std::max(depth - 1, 0);
+			add(i, 1, "}");
+			break;
+		case 0xD1:
+		case 0xD2:
+			depth = 0;
+			add(i, 1, inLoop ? "} end of loop, end of all conditions" : "end of all conditions");
+			inLoop = false;
+			if (type == 0xD2) {
+				offsetUsed = false;
+			}
+			break;
+		case 0xD3:
+			add(i, 1, StringFromFormat("offset = 0x%X", value));
+			offsetUsed = value != 0;
+			break;
+		case 0xD4:
+			add(i, 1, StringFromFormat("data += 0x%X", value));
+			break;
+		case 0xD5:
+			add(i, 1, StringFromFormat("data = 0x%X", value));
+			break;
+		case 0xD6:
+		case 0xD7:
+		case 0xD8:
+			{
+				const int size = type == 0xD6 ? 4 : (type == 0xD7 ? 2 : 1);
+				add(i, 1, StringFromFormat("%s[offset + 0x%X] = data, offset += %d", SizeName(size), value, size));
+				offsetUsed = true;
+			}
+			break;
+		case 0xD9:
+		case 0xDA:
+		case 0xDB:
+			{
+				const int size = type == 0xD9 ? 4 : (type == 0xDA ? 2 : 1);
+				add(i, 1, StringFromFormat("data = %s[offset + 0x%X]", SizeName(size), value));
+			}
+			break;
+		case 0xDC:
+			add(i, 1, StringFromFormat("offset += 0x%X", value));
+			offsetUsed = true;
+			break;
+
+		case 0xC1:
+		case 0xC2:
+		case 0xC5:
+			add(i, 1, "TempAR extension (not supported, does nothing)");
+			if (type == 0xC2) {
+				i += std::min((size_t)(value / 8 + (value % 8 != 0 ? 1 : 0)), lines.size() - i - 1);
+			} else if (type == 0xC1) {
+				i += std::min((size_t)2, lines.size() - i - 1);
+			}
+			break;
+
+		default:
+			add(i, 1, "unknown code (does nothing)");
+			break;
+		}
+	}
+	while (depth > 0) {
+		depth--;
+		add(lines.size(), 0, "}");
+	}
+}
+
+std::vector<CheatDisasmLine> DisassembleCheat(const std::vector<CheatLine> &lines, CheatCodeFormat format, const CheatDisasmContext *context) {
+	std::vector<CheatDisasmLine> out;
+	if (format == CheatCodeFormat::PSPAR) {
+		DisassemblePSPAR(out, lines, context);
+	} else {
+		DisassembleCwCheat(out, lines, context);
+	}
+	return out;
 }
