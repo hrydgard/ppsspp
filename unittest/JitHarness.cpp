@@ -147,6 +147,7 @@ static void DestroyJitHarness() {
 	coreState = CORE_POWERDOWN;
 	currentMIPS = nullptr;
 	delete g_symbolMap;
+	g_symbolMap = nullptr;
 }
 
 bool TestJit() {

@@ -378,6 +378,24 @@ bool SearchBar::Touch(const TouchInput &input) {
 	return retval;
 }
 
+// The view itself if it can be focused, else the first one inside it that can, so a row of views (like a
+// cheat's checkbox and info button) is searched as one.
+static UI::View *FirstFocusable(UI::View *v) {
+	if (v->CanBeFocused()) {
+		return v;
+	}
+	if (v->IsViewGroup()) {
+		const UI::ViewGroup *group = static_cast<const UI::ViewGroup *>(v);
+		for (int i = 0; i < group->GetNumSubviews(); ++i) {
+			UI::View *focusable = FirstFocusable(group->GetViewByIndex(i));
+			if (focusable) {
+				return focusable;
+			}
+		}
+	}
+	return nullptr;
+}
+
 void ViewSearch::ApplySearchFilter(UI::ViewGroup *viewGroup, bool setKeyboardFocus) {
 	if (searchBar) {
 		searchBar->SetSearchFilter(searchFilter);
@@ -411,17 +429,18 @@ void ViewSearch::ApplySearchFilter(UI::ViewGroup *viewGroup, bool setKeyboardFoc
 
 	for (int i = 0; i < viewGroup->GetNumSubviews(); ++i) {
 		UI::View *v = viewGroup->GetViewByIndex(i);
+		UI::View *focusable = FirstFocusable(v);
 
 		bool match = false;
 		if (v->AlwaysVisibleInSearch()) {
 			match = true;
-			if (v->CanBeFocused() && !firstMatch) {
-				firstMatch = v;
+			if (focusable && !firstMatch) {
+				firstMatch = focusable;
 			}
-		} else if (v->CanBeFocused() && NormalizeForSearch(v->SearchAlias()).find(filter) != std::string::npos) {
+		} else if (focusable && NormalizeForSearch(v->SearchAlias()).find(filter) != std::string::npos) {
 			match = true;
 			if (!firstMatch) {
-				firstMatch = v;
+				firstMatch = focusable;
 			}
 		} else {
 			std::string label = v->DescribeText();
@@ -439,9 +458,9 @@ void ViewSearch::ApplySearchFilter(UI::ViewGroup *viewGroup, bool setKeyboardFoc
 			}
 
 			label = NormalizeForSearch(label);
-			match = v->CanBeFocused() && label.find(filter) != label.npos;
+			match = focusable && label.find(filter) != label.npos;
 			if (match && !firstMatch) {
-				firstMatch = v;
+				firstMatch = focusable;
 			}
 		}
 		if (match && searchStates[i] != SearchState::MATCH) {

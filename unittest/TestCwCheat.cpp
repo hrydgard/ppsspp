@@ -273,11 +273,68 @@ static bool TestCheatNotes() {
 	EXPECT_FALSE(info[1].hasCode);
 	EXPECT_EQ_STR(info[1].name, std::string("...Empty..."));
 	EXPECT_TRUE(info[2].hasCode);
+	// A disabled cheat keeps its lines, for showing them.
+	EXPECT_EQ_INT((int)info[2].lines.size(), 2);
+	EXPECT_EQ_HEX(info[2].lines[1].part1, 0x20002000);
 	EXPECT_TRUE(info[3].hasCode);
 	EXPECT_TRUE(info[3].enabled);
 	EXPECT_EQ_STR(info[4].name, std::string("Credits line"));
 	EXPECT_FALSE(info[4].hasCode);
 	EXPECT_EQ_INT(info[4].lineNum, 14);
+	return true;
+}
+
+static bool TestCheatDisassembly() {
+	CheatDisasmContext context;
+	context.codeRanges = { { 0x08801000, 0x100 } };
+	context.describeAddress = [](u32 addr) -> std::string {
+		return addr < 0x08801100 ? "TEST.text" : "";
+	};
+	Memory::WriteUnchecked_U32(0, 0x08801000);
+
+	const std::vector<CheatLine> cwLines = {
+		{ 0x20001000, 0x24020063 },  // Into code: li v0, 0x63
+		{ 0xD0000000, 0x10000020 },  // If Right is pressed, run the next line
+		{ 0x10002000, 0x0000FFFF },
+		{ 0x00003000, 0x00000012 },
+	};
+	std::vector<CheatDisasmLine> cw = DisassembleCheat(cwLines, CheatCodeFormat::CwCheat, &context);
+	EXPECT_EQ_INT((int)cw.size(), 5);
+	EXPECT_EQ_STR(cw[0].text, std::string("u32[0x08801000] = 0x24020063"));
+	EXPECT_EQ_INT((int)cw[0].where.size(), 1);
+	EXPECT_EQ_STR(cw[0].where[0], std::string("0x08801000: TEST.text"));
+	// An address the describer knows nothing about gets no line.
+	EXPECT_TRUE(cw[2].where.empty());
+	EXPECT_EQ_INT((int)cw[0].notes.size(), 2);
+	EXPECT_TRUE(startsWith(cw[0].notes[0], "code: "));
+	EXPECT_TRUE(cw[0].notes[0].find("v0") != std::string::npos);
+	EXPECT_TRUE(startsWith(cw[0].notes[1], "now: "));
+	EXPECT_EQ_STR(cw[1].text, std::string("if pressed(Right) {"));
+	EXPECT_EQ_STR(cw[2].text, std::string("u16[0x08802000] = 0xFFFF"));
+	EXPECT_EQ_INT(cw[2].depth, 1);
+	EXPECT_EQ_STR(cw[3].text, std::string("}"));
+	EXPECT_EQ_INT(cw[3].numLines, 0);
+	EXPECT_EQ_STR(cw[4].text, std::string("u8[0x08803000] = 0x12"));
+	EXPECT_EQ_INT(cw[4].depth, 0);
+	EXPECT_EQ_INT(cw[4].firstLine, 3);
+
+	// Without a game, a write is only a write.
+	cw = DisassembleCheat(cwLines, CheatCodeFormat::CwCheat);
+	EXPECT_TRUE(cw[0].notes.empty());
+	EXPECT_TRUE(cw[0].where.empty());
+
+	const std::vector<CheatLine> arLines = {
+		{ 0x50001000, 0x00000007 },
+		{ 0x00002000, 0x00000001 },
+		{ 0xD0000000, 0x00000000 },
+	};
+	const std::vector<CheatDisasmLine> ar = DisassembleCheat(arLines, CheatCodeFormat::PSPAR);
+	EXPECT_EQ_INT((int)ar.size(), 3);
+	EXPECT_EQ_STR(ar[0].text, std::string("if u32[0x08801000] == 0x7 {"));
+	EXPECT_EQ_STR(ar[1].text, std::string("u32[0x08802000] = 0x1"));
+	EXPECT_EQ_INT(ar[1].depth, 1);
+	EXPECT_EQ_STR(ar[2].text, std::string("}"));
+	EXPECT_EQ_INT(ar[2].depth, 0);
 	return true;
 }
 
@@ -289,7 +346,7 @@ bool TestCwCheat() {
 		printf("Memory::Init failed\n");
 		return false;
 	}
-	const bool success = RunCheatTests() && TestCheatParseErrors() && TestCheatInvisibleCharacters() && TestCheatNotes();
+	const bool success = RunCheatTests() && TestCheatParseErrors() && TestCheatInvisibleCharacters() && TestCheatNotes() && TestCheatDisassembly();
 	Memory::Shutdown();
 	return success;
 }
