@@ -149,6 +149,8 @@ public:
 	// Returns true if we should split the call across GE execution.
 	// For example, a debugger is active.
 	bool ShouldSplitOverGe() const;
+	// ProcessDLQueue() returned DebugBreak, and the list hasn't been resumed yet.
+	bool IsStoppedAtDebugBreak() const { return resumingFromDebugBreak_; }
 
 	virtual uint32_t SetAddrTranslation(uint32_t value);
 	uint32_t GetAddrTranslation();

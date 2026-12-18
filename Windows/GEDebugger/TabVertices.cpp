@@ -169,17 +169,18 @@ void CtrlVertexList::GetColumnText(wchar_t *dest, size_t destSize, int row, int 
 			swprintf(dest, destSize, L"Invalid index %d", row);
 			return;
 		}
-		row = indices[row - previewIndexOffset_];
+		row = (int)indices[row] - previewIndexOffset_;
+	}
+
+	if ((size_t)row >= vertices.size()) {
+		swprintf(dest, destSize, L"Invalid vertex %d", row);
+		return;
 	}
 
 	char temp[256];
 	if (raw_) {
 		FormatVertColDecoded(temp, sizeof(temp), vertices[row], g_decodedCols[col]);
 	} else {
-		if (row >= (int)vertices.size()) {
-			swprintf(dest, destSize, L"Invalid vertex %d", row);
-			return;
-		}
 		FormatVertColTransformed(temp, sizeof(temp), vertices[row], g_transformedCols[col]);
 	}
 	ConvertUTF8ToWString(dest, destSize, temp);

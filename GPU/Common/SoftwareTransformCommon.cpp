@@ -1702,26 +1702,26 @@ bool GetCurrentDrawAsDebugVertices(DrawEngineCommon *drawEngine, GECommand cmd, 
 			reader.ReadPosAuto((float *)&sv.x);
 		}
 
-		// Output the indices straight
+		// One index per vertex of the draw. The decoded vertices start at indexLowerBound.
 		switch (vertTypeID & GE_VTYPE_IDX_MASK) {
 		case GE_VTYPE_IDX_NONE:
 			debugIndices->clear();  // it's just a sequence, effectively.
 			break;
 		case GE_VTYPE_IDX_8BIT:
-			debugIndices->resize(verticesToDecode);
-			for (int i = 0; i < verticesToDecode; i++) {
+			debugIndices->resize(count);
+			for (int i = 0; i < count; i++) {
 				(*debugIndices)[i] = ((const u8 *)indsPtr)[i];
 			}
 			break;
 		case GE_VTYPE_IDX_16BIT:
-			debugIndices->resize(verticesToDecode);
-			for (int i = 0; i < verticesToDecode; i++) {
+			debugIndices->resize(count);
+			for (int i = 0; i < count; i++) {
 				(*debugIndices)[i] = ((const u16_le *)indsPtr)[i];
 			}
 			break;
 		case GE_VTYPE_IDX_32BIT:
-			debugIndices->resize(verticesToDecode);
-			for (int i = 0; i < verticesToDecode; i++) {
+			debugIndices->resize(count);
+			for (int i = 0; i < count; i++) {
 				(*debugIndices)[i] = ((const u32_le *)indsPtr)[i];
 			}
 			break;
@@ -1837,6 +1837,7 @@ bool GetCurrentDrawAsDebugVertices(DrawEngineCommon *drawEngine, GECommand cmd, 
 		dv.c1[3] = vtx.color1_32 & 0xFF;
 	}
 	*outPrim = prim;
-	*outLowerIndexBound = indexLowerBound;
+	// The index generator already took indexLowerBound off.
+	*outLowerIndexBound = 0;
 	return true;
 }
