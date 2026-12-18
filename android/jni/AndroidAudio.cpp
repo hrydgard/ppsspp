@@ -51,6 +51,10 @@ struct AndroidAudioState {
 	std::condition_variable controlCond;
 	bool wantRunning = false;
 	bool appliedRunning = false;
+	// The microphone goes the same way, since opening its stream is just as slow.
+	bool wantInput = false;
+	bool appliedInput = false;
+	bool inputRunning = false;  // On the current ctx. Only touched by the control thread.
 	bool restartRequested = false;
 	bool busy = false;
 	bool exit = false;
@@ -89,37 +93,25 @@ bool AndroidAudio_Recording_SetSampleRate(AndroidAudioState *state, int sampleRa
 	return true;
 }
 
-bool AndroidAudio_Recording_Start(AndroidAudioState *state) {
+static bool RequestInput(AndroidAudioState *state, bool input) {
 	if (!state) {
-		ERROR_LOG(Log::Audio, "AndroidAudioState not initialized, cannot start recording!");
+		ERROR_LOG(Log::Audio, "AndroidAudioState not initialized, cannot %s recording!", input ? "start" : "stop");
 		return false;
 	}
-	std::lock_guard<std::mutex> guard(g_ctxMutex);
-	state->input_enable = 1;
-	if (!state->ctx) {
-		ERROR_LOG(Log::Audio, "Audio context not initialized, cannot start recording!");
-		return false;
-	}
-	state->ctx->AudioRecord_Start(state->input_sample_rate);
-	INFO_LOG(Log::Audio, "AndroidAudio_Recording_Start");
+	INFO_LOG(Log::Audio, "AndroidAudio_Recording_%s", input ? "Start" : "Stop");
+	// Called on the UI thread: the control thread opens or closes the stream.
+	std::lock_guard<std::mutex> guard(state->controlMutex);
+	state->wantInput = input;
+	state->controlCond.notify_all();
 	return true;
 }
 
+bool AndroidAudio_Recording_Start(AndroidAudioState *state) {
+	return RequestInput(state, true);
+}
+
 bool AndroidAudio_Recording_Stop(AndroidAudioState *state) {
-	if (!state) {
-		ERROR_LOG(Log::Audio, "AndroidAudioState not initialized, cannot stop recording!");
-		return false;
-	}
-	std::lock_guard<std::mutex> guard(g_ctxMutex);
-	// Clear these even while paused, or resume would start the mic again.
-	state->input_enable = 0;
-	state->input_sample_rate = 0;
-	if (!state->ctx) {
-		return true;
-	}
-	state->ctx->AudioRecord_Stop();
-	INFO_LOG(Log::Audio, "AndroidAudio_Recording_Stop");
-	return true;
+	return RequestInput(state, false);
 }
 
 void AndroidAudio_Recording_Push(const int16_t *samples, int count) {
@@ -149,7 +141,7 @@ static bool StartContext(AndroidAudioState *state) {
 }
 
 static bool ControlIdle(const AndroidAudioState *state) {
-	return !state->busy && !state->restartRequested && state->wantRunning == state->appliedRunning;
+	return !state->busy && !state->restartRequested && state->wantRunning == state->appliedRunning && state->wantInput == state->appliedInput;
 }
 
 // Applies the latest request, so a pause and resume that come in while a stream is still opening just cancel out.
@@ -162,6 +154,7 @@ static void AudioControlThread(AndroidAudioState *state) {
 			break;
 		}
 		const bool want = state->wantRunning;
+		const bool wantInput = state->wantInput;
 		// While paused, there's nothing to restart. Resume picks up the settings.
 		const bool restart = state->restartRequested && want;
 		state->restartRequested = false;
@@ -169,16 +162,29 @@ static void AudioControlThread(AndroidAudioState *state) {
 		lock.unlock();
 		{
 			std::lock_guard<std::mutex> guard(g_ctxMutex);
+			// Set even while paused, so that resume starts the mic only if it's still wanted.
+			state->input_enable = wantInput ? 1 : 0;
 			if (state->ctx && (!want || restart)) {
 				delete state->ctx;
 				state->ctx = nullptr;
+				state->inputRunning = false;
 			}
 			if (want && !state->ctx) {
+				// Starts the mic too, if wanted.
 				StartContext(state);
+				state->inputRunning = state->ctx && wantInput;
+			} else if (state->ctx && wantInput != state->inputRunning) {
+				if (wantInput) {
+					state->ctx->AudioRecord_Start(state->input_sample_rate);
+				} else {
+					state->ctx->AudioRecord_Stop();
+				}
+				state->inputRunning = wantInput;
 			}
 		}
 		lock.lock();
 		state->appliedRunning = want;
+		state->appliedInput = wantInput;
 		state->busy = false;
 		state->controlCond.notify_all();
 	}

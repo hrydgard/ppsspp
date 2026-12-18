@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<color name="black">#FF000000</color>
+	<!-- The bar colors match what updateSystemUiVisibility sets, so that it doesn't have to change them
+	     (each change makes a binder call, which has been slow enough to ANR in onCreate). -->
+	<color name="nav_bar">#80000000</color>
 	<style name="ppsspp_style" parent="Theme.AppCompat.NoActionBar">
 		<item name="android:windowFullscreen">true</item>
 		<item name="android:windowNoTitle">true</item>
-		<item name="android:navigationBarColor">@color/black</item>
+		<item name="android:statusBarColor">@android:color/transparent</item>
+		<item name="android:navigationBarColor">@color/nav_bar</item>
 	</style>
 </resources>
