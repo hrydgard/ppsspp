@@ -335,6 +335,7 @@ public:
 		VkPhysicalDeviceScalarBlockLayoutFeatures scalarBlockLayout;
 		VkPhysicalDevicePortabilitySubsetFeaturesKHR portabilitySubset;
 		VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT rasterizationOrderAttachmentAccess;
+		VkPhysicalDeviceMultisampledRenderToSingleSampledFeaturesEXT multisampledRenderToSingleSampled;
 	};
 
 	const PhysicalDeviceProps &GetPhysicalDeviceProperties(int i = -1) const {
@@ -462,6 +463,12 @@ public:
 
 	// Rasterization-order color attachment access (subpass input attachment reads of the color
 	// attachment being written in the same subpass), available and enabled.
+	// Multisampled rendering that resolves in tile memory, so no multisampled images are ever allocated.
+	bool HasMultisampledRenderToSingleSampled() const {
+		return extensionsLookup_.EXT_multisampled_render_to_single_sampled &&
+			deviceFeatures_.enabled.multisampledRenderToSingleSampled.multisampledRenderToSingleSampled == VK_TRUE;
+	}
+
 	bool HasRasterizationOrderColorAccess() const {
 		return (extensionsLookup_.EXT_rasterization_order_attachment_access || extensionsLookup_.ARM_rasterization_order_attachment_access) &&
 			deviceFeatures_.enabled.rasterizationOrderAttachmentAccess.rasterizationOrderColorAttachmentAccess == VK_TRUE;

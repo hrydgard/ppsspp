@@ -269,6 +269,7 @@ struct VulkanExtensions {
 	bool EXT_swapchain_colorspace;
 	bool ARM_rasterization_order_attachment_access;
 	bool EXT_rasterization_order_attachment_access;
+	bool EXT_multisampled_render_to_single_sampled;
 	bool EXT_fragment_shader_interlock;
 	bool KHR_present_id;  // Should probably check the feature flags instead.
 	bool KHR_present_wait;  // Same
