@@ -148,7 +148,6 @@
     <ClCompile Include="..\..\ext\ffmpeg\libavcodec\rangecoder.c" ObjectFileName="$(IntDir)libavcodec\" />
     <ClCompile Include="..\..\ext\ffmpeg\libavcodec\raw.c" ObjectFileName="$(IntDir)libavcodec\" />
     <ClCompile Include="..\..\ext\ffmpeg\libavcodec\rdft.c" ObjectFileName="$(IntDir)libavcodec\" />
-    <ClCompile Include="..\..\ext\ffmpeg\libavcodec\resample.c" ObjectFileName="$(IntDir)libavcodec\" />
     <ClCompile Include="..\..\ext\ffmpeg\libavcodec\sbrdsp.c" ObjectFileName="$(IntDir)libavcodec\" />
     <ClCompile Include="..\..\ext\ffmpeg\libavcodec\simple_idct.c" ObjectFileName="$(IntDir)libavcodec\" />
     <ClCompile Include="..\..\ext\ffmpeg\libavcodec\sinewin.c" ObjectFileName="$(IntDir)libavcodec\" />

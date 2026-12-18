@@ -73,7 +73,6 @@ FFMPEG_SOURCES := \
 	libavcodec/rangecoder.c \
 	libavcodec/raw.c \
 	libavcodec/rdft.c \
-	libavcodec/resample.c \
 	libavcodec/sbrdsp.c \
 	libavcodec/simple_idct.c \
 	libavcodec/sinewin.c \
