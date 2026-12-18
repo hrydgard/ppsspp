@@ -27,6 +27,7 @@
 #include <cstdarg>
 #include <cstring>
 #include <memory>
+#include <system_error>
 
 // for crc32
 extern "C" {
@@ -211,7 +212,18 @@ namespace Reporting
 		crcFilename = gamePath;
 		crcPending = true;
 		crcCancel = false;
-		crcThread = std::thread(CalculateCRCThread);
+		if (crcThread.joinable()) {
+			// A finished calculation for another game that nobody retrieved.
+			crcThread.join();
+		}
+		try {
+			crcThread = std::thread(CalculateCRCThread);
+		} catch (const std::system_error &e) {
+			// Out of threads or memory. Record a failed CRC like the thread does, so RetrieveCRC doesn't wait forever.
+			ERROR_LOG(Log::System, "Couldn't start the CRC thread: %s", e.what());
+			crcResults[gamePath] = 0;
+			crcPending = false;
+		}
 	}
 
 	bool HasCRC(const Path &gamePath) {
