@@ -64,13 +64,16 @@ void DrawEngineVulkan::InitDeviceObjects() {
 		BindingType::COMBINED_IMAGE_SAMPLER,  // palette
 		BindingType::UNIFORM_BUFFER_DYNAMIC_ALL,  // uniforms
 		BindingType::UNIFORM_BUFFER_DYNAMIC_VERTEX,  // lights
+		BindingType::INPUT_ATTACHMENT,  // color attachment read in rasterization order
 	};
 
 	VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
 	VkDevice device = vulkan->GetDevice();
 
 	VulkanRenderManager *renderManager = (VulkanRenderManager *)draw_->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
-	pipelineLayout_ = renderManager->CreatePipelineLayout(bindingTypes, ARRAY_SIZE(bindingTypes), "drawengine_layout");
+	// Binding 5 (input attachment) is only declared when the device can actually use it.
+	const size_t layoutCount = vulkan->HasRasterizationOrderColorAccess() ? ARRAY_SIZE(bindingTypes) : ARRAY_SIZE(bindingTypes) - 1;
+	pipelineLayout_ = renderManager->CreatePipelineLayout(bindingTypes, layoutCount, "drawengine_layout");
 
 	pushUBO_ = (VulkanPushPool *)draw_->GetNativeObject(Draw::NativeObject::PUSH_POOL);
 	pushVertex_ = new VulkanPushPool(vulkan, "pushVertex", 4 * 1024 * 1024, 256, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
@@ -160,6 +163,9 @@ void DrawEngineVulkan::DeviceLost() {
 	lastPipeline_ = nullptr;
 	boundDepal_ = VK_NULL_HANDLE;
 	boundSecondary_ = VK_NULL_HANDLE;
+	inputAttachmentView_ = VK_NULL_HANDLE;
+	useInputAttachmentRead_ = false;
+	inputAttachmentViewPending_ = false;
 	draw_ = nullptr;
 }
 
@@ -180,6 +186,9 @@ void DrawEngineVulkan::BeginFrame() {
 	// These will be re-bound if needed, let's not let old bindings linger around too long.
 	boundDepal_ = VK_NULL_HANDLE;
 	boundSecondary_ = VK_NULL_HANDLE;
+	inputAttachmentView_ = VK_NULL_HANDLE;
+	useInputAttachmentRead_ = false;
+	inputAttachmentViewPending_ = false;
 
 	// pushUBO is the thin3d push pool, don't need to BeginFrame again.
 	pushVertex_->BeginFrame();
@@ -356,6 +365,10 @@ void DrawEngineVulkan::Flush() {
 
 			shaderManager_->GetShaderIDs(prim, dec_->VertexType(), &vshaderID, &fshaderID, pipelineState_, true, cpuClip.ShaderFlags(clipInfoFlags_));
 			_dbg_assert_msg_(vshaderID.Bit(VS_BIT_USE_HW_TRANSFORM) == true, "Bad vshader ID");
+			// Same condition as the input-attachment decision in ConvertStateToVulkanKey.
+			if (useInputAttachmentRead_ && inputAttachmentViewPending_ && fshaderID.Bit(FS_BIT_COLOR_WRITEMASK) && FragmentIdNeedsFramebufferRead(fshaderID)) {
+				fshaderID.SetBit(FS_BIT_USE_FRAMEBUFFER_FETCH);
+			}
 			VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &cpuClip.fmt, vshaderID, fshaderID, true, 0, framebufferManager_->GetMSAALevel(), false);
 			if (!pipeline || !pipeline->pipeline) {
 				// Already logged, let's bail out.
@@ -385,7 +398,7 @@ void DrawEngineVulkan::Flush() {
 		dirtyUniforms_ |= shaderManager_->UpdateUniforms(framebufferManager_->UseBufferedRendering(), false);
 		UpdateUBOs();
 
-		int descCount = 5;
+		int descCount = inputAttachmentView_ ? 6 : 5;
 		int descSetIndex;
 		PackedDescriptor *descriptors = renderManager->PushDescriptorSet(descCount, &descSetIndex);
 		descriptors[0].image.view = imageView;
@@ -404,6 +417,10 @@ void DrawEngineVulkan::Flush() {
 		descriptors[4].buffer.buffer = lightBuf;
 		descriptors[4].buffer.range = sizeof(UB_VS_Lights);
 		descriptors[4].buffer.offset = 0;
+		if (inputAttachmentView_) {
+			descriptors[5].image.view = inputAttachmentView_;
+			descriptors[5].image.sampler = VK_NULL_HANDLE;
+		}
 
 		// TODO: Can we avoid binding all three when not needed? Same below for hardware transform.
 		// Think this will require different descriptor set layouts.
@@ -514,6 +531,10 @@ void DrawEngineVulkan::Flush() {
 
 				shaderManager_->GetShaderIDs(prim, dec_->VertexType(), &vshaderID, &fshaderID, pipelineState_, false, clipInfoFlags_);
 				_dbg_assert_msg_(vshaderID.Bit(VS_BIT_USE_HW_TRANSFORM) == false, "Bad vshader ID");
+				// Same condition as the input-attachment decision in ConvertStateToVulkanKey.
+				if (useInputAttachmentRead_ && inputAttachmentViewPending_ && fshaderID.Bit(FS_BIT_COLOR_WRITEMASK) && FragmentIdNeedsFramebufferRead(fshaderID)) {
+					fshaderID.SetBit(FS_BIT_USE_FRAMEBUFFER_FETCH);
+				}
 				VulkanPipeline *pipeline = pipelineManager_->GetOrCreatePipeline(renderManager, shaderManager_, pipelineLayout_, pipelineKey_, &dec_->decFmt, vshaderID, fshaderID, false, 0, framebufferManager_->GetMSAALevel(), false);
 				if (!pipeline || !pipeline->pipeline) {
 					// Already logged, let's bail out.
@@ -546,7 +567,7 @@ void DrawEngineVulkan::Flush() {
 			// Even if the first draw is through-mode, make sure we at least have one copy of these uniforms buffered
 			UpdateUBOs();
 
-			int descCount = 5;
+			int descCount = inputAttachmentView_ ? 6 : 5;
 			int descSetIndex;
 			PackedDescriptor *descriptors = renderManager->PushDescriptorSet(descCount, &descSetIndex);
 			descriptors[0].image.view = imageView;
@@ -561,6 +582,10 @@ void DrawEngineVulkan::Flush() {
 			descriptors[4].buffer.buffer = lightBuf;
 			descriptors[4].buffer.range = sizeof(UB_VS_Lights);
 			descriptors[4].buffer.offset = 0;
+			if (inputAttachmentView_) {
+				descriptors[5].image.view = inputAttachmentView_;
+				descriptors[5].image.sampler = VK_NULL_HANDLE;
+			}
 
 			const uint32_t dynamicUBOOffsets[2] = {
 				baseUBOOffset, lightUBOOffset,

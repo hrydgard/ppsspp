@@ -13,21 +13,28 @@ class VulkanBarrierBatch;
 // When you add more flags, don't forget to update rpTypeDebugNames[].
 enum class RenderPassType {
 	DEFAULT = 0,
-	// These eight are organized so that bit 0 is DEPTH and bit 1 is INPUT and bit 2 is MULTIVIEW, so
-	// they can be OR-ed together in MergeRPTypes.
+	// These eight are organized so that bit 0 is DEPTH, bit 1 is MULTIVIEW and bit 2 is MULTISAMPLE,
+	// so they can be OR-ed together in MergeRPTypes. HAS_INPUT is bit 3.
 	HAS_DEPTH = 1,
 	MULTIVIEW = 2,
 	MULTISAMPLE = 4,
+	// The pass contains a pipeline that reads the color attachment it is rendering to as a subpass
+	// input attachment (rasterization-order access). Needs GENERAL layout and extra subpass dependencies.
+	HAS_INPUT = 8,
 
 	// This is the odd one out, and gets special handling in MergeRPTypes.
 	// If this flag is set, none of the other flags can be set.
 	// For the backbuffer we can always use CLEAR/DONT_CARE, so bandwidth cost for a depth channel is negligible
 	// so we don't bother with a non-depth version.
-	BACKBUFFER = 8,
+	BACKBUFFER = 16,
 
 	TYPE_COUNT = BACKBUFFER + 1,
 };
 ENUM_CLASS_BITOPS(RenderPassType);
+
+inline bool RenderPassTypeHasInput(RenderPassType type) {
+	return ((int)type & (int)RenderPassType::HAS_INPUT) != 0;
+}
 
 // Simple independent framebuffer image.
 struct VKRImage {

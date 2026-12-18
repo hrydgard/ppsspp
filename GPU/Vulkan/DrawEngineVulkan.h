@@ -70,6 +70,7 @@ enum {
 	DRAW_BINDING_DYNUBO_BASE = 3,
 	DRAW_BINDING_DYNUBO_LIGHT = 4,
 	DRAW_BINDING_DYNUBO_BONE = 5,
+	DRAW_BINDING_INPUT_ATTACHMENT = 5,  // Same slot as BONE (never used on the draw path); input attachment reads for rasterization-order access.
 	DRAW_BINDING_COUNT = 6,
 };
 
@@ -158,6 +159,13 @@ private:
 
 	// Secondary texture for shader blending
 	VkImageView boundSecondary_ = VK_NULL_HANDLE;
+
+	// Rasterization-order read of the render target through a subpass input attachment (Vulkan only).
+	// Decided in ConvertStateToVulkanKey (before the shader ID is computed); consumed in
+	// BindShaderBlendTex and when the descriptor set is pushed.
+	bool useInputAttachmentRead_ = false;
+	bool inputAttachmentViewPending_ = false;  // The decision held; the view itself is picked up in BindShaderBlendTex.
+	VkImageView inputAttachmentView_ = VK_NULL_HANDLE;
 
 	// CLUT texture for shader depal
 	VkImageView boundDepal_ = VK_NULL_HANDLE;

@@ -51,6 +51,7 @@ enum class PipelineFlags : u8 {
 	USES_MULTIVIEW = (1 << 4),  // Inherited from the render pass it was created with.
 	WANTS_SAMPLE_SHADING = (1 << 5),  // Shade per sample with MSAA. Set for draws that can discard.
 	USES_FLAT_SHADING = (1 << 6),
+	USES_INPUT_ATTACHMENT = (1 << 3),  // Reads the color attachment as a subpass input attachment. Needs RenderPassType::HAS_INPUT.
 };
 ENUM_CLASS_BITOPS(PipelineFlags);
 

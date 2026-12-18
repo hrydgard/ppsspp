@@ -11,6 +11,14 @@ static const char * const rpTypeDebugNames[] = {
 	"MS_RENDER_DEPTH",
 	"MS_MV_RENDER",
 	"MS_MV_RENDER_DEPTH",
+	"INPUT_RENDER",
+	"INPUT_RENDER_DEPTH",
+	"INPUT_MV_RENDER",
+	"INPUT_MV_RENDER_DEPTH",
+	"INPUT_MS_RENDER",
+	"INPUT_MS_RENDER_DEPTH",
+	"INPUT_MS_MV_RENDER",
+	"INPUT_MS_MV_RENDER_DEPTH",
 	"BACKBUF",
 };
 
@@ -184,6 +192,10 @@ void VKRFramebuffer::CreateImage(VulkanContext *vulkan, VulkanBarrierBatch *barr
 	}
 	if (color) {
 		ici.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+		// Rasterization-order reads of the color attachment from the same subpass (see RenderPassType::HAS_INPUT).
+		if (vulkan->HasRasterizationOrderColorAccess() && sampleCount == VK_SAMPLE_COUNT_1_BIT && numLayers == 1) {
+			ici.usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+		}
 	} else {
 		ici.usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
 	}
@@ -380,6 +392,21 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 	subpass.colorAttachmentCount = 1;
 	subpass.pColorAttachments = &colorReference;
 
+	VkAttachmentReference inputReference{};
+	if (RenderPassTypeHasInput(rpType)) {
+		// A pipeline in this pass reads the color attachment as a subpass input attachment while
+		// writing it. Only legal with rasterization-order access, and the attachment must be in
+		// GENERAL layout for the duration of the subpass.
+		_dbg_assert_(vulkan->HasRasterizationOrderColorAccess());
+		_dbg_assert_(!isBackbuffer && !multisample && !multiview);
+		inputReference.attachment = colorReference.attachment;
+		inputReference.layout = VK_IMAGE_LAYOUT_GENERAL;
+		colorReference.layout = VK_IMAGE_LAYOUT_GENERAL;
+		subpass.inputAttachmentCount = 1;
+		subpass.pInputAttachments = &inputReference;
+		subpass.flags |= VK_SUBPASS_DESCRIPTION_RASTERIZATION_ORDER_ATTACHMENT_COLOR_ACCESS_BIT_EXT;
+	}
+
 	VkAttachmentReference colorResolveReference;
 	if (multisample) {
 		colorResolveReference.attachment = 0;  // the non-msaa color buffer.
@@ -395,8 +422,16 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 	subpass.pPreserveAttachments = nullptr;
 
 	// Not sure if this is really necessary.
-	VkSubpassDependency deps[2]{};
+	VkSubpassDependency deps[4]{};
 	size_t numDeps = 0;
+	if (RenderPassTypeHasInput(rpType)) {
+		// Reads of the attachment through the input attachment are ordered against earlier writes to it
+		// (previous passes, blits, uploads) before the pass, and against later accesses after it.
+		const VkPipelineStageFlags stages = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+		const VkAccessFlags access = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT;
+		deps[numDeps++] = { VK_SUBPASS_EXTERNAL, 0, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, stages, VK_ACCESS_MEMORY_WRITE_BIT, access, 0 };
+		deps[numDeps++] = { 0, VK_SUBPASS_EXTERNAL, stages, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, access, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, 0 };
+	}
 
 	VkRenderPassCreateInfo rp{ VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO };
 	rp.attachmentCount = attachmentCount;
@@ -493,10 +528,21 @@ VkRenderPass CreateRenderPass(VulkanContext *vulkan, const RPKey &key, RenderPas
 
 		VkAttachmentReference2KHR colorResolveReference2{ VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2_KHR };
 
+		VkAttachmentReference2KHR inputReference2{ VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2_KHR };
+		if (RenderPassTypeHasInput(rpType)) {
+			inputReference2.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			inputReference2.attachment = inputReference.attachment;
+			inputReference2.layout = inputReference.layout;
+		}
+
 		VkSubpassDescription2KHR subpass2{ VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_2_KHR };
 		subpass2.colorAttachmentCount = subpass.colorAttachmentCount;
 		subpass2.flags = subpass.flags;
 		subpass2.pColorAttachments = &colorReference2;
+		if (RenderPassTypeHasInput(rpType)) {
+			subpass2.inputAttachmentCount = 1;
+			subpass2.pInputAttachments = &inputReference2;
+		}
 		if (hasDepth) {
 			subpass2.pDepthStencilAttachment = &depthReference2;
 		}

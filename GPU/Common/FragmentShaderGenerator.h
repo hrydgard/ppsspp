@@ -27,6 +27,7 @@ struct FShaderID;
 enum class FragmentShaderFlags : u32 {
 	USES_DISCARD = 2,
 	USES_FLAT_SHADING = 4,
+	USES_INPUT_ATTACHMENT = 8,
 };
 ENUM_CLASS_BITOPS(FragmentShaderFlags);
 

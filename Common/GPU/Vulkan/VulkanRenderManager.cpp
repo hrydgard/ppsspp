@@ -94,7 +94,12 @@ bool VKRGraphicsPipeline::Create(VulkanContext *vulkan, VkRenderPass compatibleR
 	pipe.stageCount = stageCount;
 	pipe.renderPass = compatibleRenderPass;
 	pipe.basePipelineIndex = 0;
-	pipe.pColorBlendState = &desc->cbs;
+	auto roBlend = desc->cbs;
+	if (flags_ & PipelineFlags::USES_INPUT_ATTACHMENT) {
+		// Required for fragment shader reads of the color attachment in rasterization order.
+		roBlend.flags |= VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT;
+	}
+	pipe.pColorBlendState = &roBlend;
 	pipe.pDepthStencilState = &desc->dss;
 	pipe.pRasterizationState = &desc->rs;
 
@@ -1246,6 +1251,18 @@ void VulkanRenderManager::EndCurRenderStep() {
 		if (curRenderStep_->render.framebuffer->sampleCount != VK_SAMPLE_COUNT_1_BIT) {
 			rpType = (RenderPassType)(rpType | RenderPassType::MULTISAMPLE);
 		}
+
+		// A pipeline bound in this pass reads the color attachment as a subpass input attachment.
+		// Only possible on single-sample, single-layer passes (see DrawEngineVulkan), so it never
+		// combines with MULTISAMPLE or MULTIVIEW.
+		if ((curPipelineFlags_ & PipelineFlags::USES_INPUT_ATTACHMENT) &&
+			!RenderPassTypeHasMultisample(rpType) && !RenderPassTypeHasMultiView(rpType)) {
+			if (vulkan_->HasRasterizationOrderColorAccess()) {
+				rpType = (RenderPassType)(rpType | RenderPassType::HAS_INPUT);
+			} else {
+				WARN_LOG_ONCE(roaaMissing, Log::G3D, "Pipeline wants input attachment read, but rasterization-order access is unavailable");
+			}
+		}
 	}
 
 	VKRRenderPass *renderPass = queueRunner_.GetRenderPass(key);
@@ -2143,6 +2160,10 @@ VKRPipelineLayout *VulkanRenderManager::CreatePipelineLayout(BindingType *bindin
 		bindings[i].pImmutableSamplers = nullptr;
 
 		switch (bindingTypes[i]) {
+		case BindingType::INPUT_ATTACHMENT:
+			bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+			bindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+			break;
 		case BindingType::COMBINED_IMAGE_SAMPLER:
 			bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 			bindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -2325,6 +2346,13 @@ void VKRPipelineLayout::FlushDescSets(VulkanContext *vulkan, int frame, QueuePro
 				continue;
 			}
 			switch (this->bindingTypes[i]) {
+			case BindingType::INPUT_ATTACHMENT:
+				// Layout must match the subpass reference (GENERAL, see CreateRenderPass).
+				imageInfo[numImages] = { VK_NULL_HANDLE, data[i].image.view, VK_IMAGE_LAYOUT_GENERAL };
+				writes[numWrites].descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+				writes[numWrites].pImageInfo = &imageInfo[numImages++];
+				writes[numWrites].pBufferInfo = nullptr;
+				break;
 			case BindingType::COMBINED_IMAGE_SAMPLER:
 				_dbg_assert_(data[i].image.sampler != VK_NULL_HANDLE);
 				_dbg_assert_(data[i].image.view != VK_NULL_HANDLE);

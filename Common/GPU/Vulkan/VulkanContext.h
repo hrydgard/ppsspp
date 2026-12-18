@@ -334,6 +334,7 @@ public:
 		VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR presentModeFifoProps;
 		VkPhysicalDeviceScalarBlockLayoutFeatures scalarBlockLayout;
 		VkPhysicalDevicePortabilitySubsetFeaturesKHR portabilitySubset;
+		VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT rasterizationOrderAttachmentAccess;
 	};
 
 	const PhysicalDeviceProps &GetPhysicalDeviceProperties(int i = -1) const {
@@ -458,6 +459,13 @@ public:
 	};
 
 	const VulkanExtensions &Extensions() { return extensionsLookup_; }
+
+	// Rasterization-order color attachment access (subpass input attachment reads of the color
+	// attachment being written in the same subpass), available and enabled.
+	bool HasRasterizationOrderColorAccess() const {
+		return (extensionsLookup_.EXT_rasterization_order_attachment_access || extensionsLookup_.ARM_rasterization_order_attachment_access) &&
+			deviceFeatures_.enabled.rasterizationOrderAttachmentAccess.rasterizationOrderColorAttachmentAccess == VK_TRUE;
+	}
 
 	PerfClass DevicePerfClass() const {
 		return devicePerfClass_;

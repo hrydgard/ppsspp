@@ -144,7 +144,26 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 			GenericLogicState &logicState = pipelineState_.logicState;
 
 			if (pipelineState_.FramebufferRead() && useBufferedRendering) {
-				ApplyFramebufferRead(&fboTexBindState_);
+				// Vulkan can read the destination color through a subpass input attachment when the
+				// draw only needs the bits its write mask keeps (see maskCopy_) and the target is a
+				// single-sample, single-layer framebuffer with rasterization-order access. This replaces
+				// the blit to a temporary copy; the read value is the attachment contents at the time
+				// the fragment is shaded, which for the mask case (no overlap inside the draw) matches.
+				useInputAttachmentRead_ = false;
+				inputAttachmentViewPending_ = false;
+				VulkanContext *vulkan = (VulkanContext *)draw_->GetNativeObject(Draw::NativeObject::CONTEXT);
+				if (vulkan->HasRasterizationOrderColorAccess() &&
+						(ShaderReadBindFlags() & BINDFBCOLOR_MASK_READ) &&
+						!gstate_c.shaderDepthEqual &&
+						framebufferManager_->GetMSAALevel() == 0 &&
+						framebufferManager_->GetCurrentRenderVFB() &&
+						framebufferManager_->GetCurrentRenderVFB()->fbo) {
+					useInputAttachmentRead_ = true;
+					inputAttachmentViewPending_ = true;
+					fboTexBindState_ = FBO_TEX_READ_FRAMEBUFFER;
+				} else {
+					ApplyFramebufferRead(&fboTexBindState_);
+				}
 				// The shader takes over the responsibility for blending, so recompute.
 				// We might still end up using blend to write something to alpha.
 				ApplyStencilReplaceAndLogicOpIgnoreBlend(blendState.replaceAlphaWithStencil, blendState);
@@ -358,6 +377,26 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 }
 
 void DrawEngineVulkan::BindShaderBlendTex() {
+	inputAttachmentView_ = VK_NULL_HANDLE;
+	if (useInputAttachmentRead_) {
+		// The shader reads the current render target through a subpass input attachment.
+		// Binding 1 (framebuffer texture) is intentionally left unbound: the shader variant does not declare it.
+		inputAttachmentView_ = (VkImageView)draw_->GetNativeObject(Draw::NativeObject::BOUND_FRAMEBUFFER_COLOR_IMAGEVIEW_RT);
+		if (!inputAttachmentView_) {
+			// Should not happen (checked in ConvertStateToVulkanKey), but never leave the fetch
+			// shader with an unbound input attachment: fall back to the copy path next draw.
+			useInputAttachmentRead_ = false;
+			ERROR_LOG_ONCE(roaaNoView, Log::G3D, "Input attachment read requested but no render target view");
+			gstate_c.Dirty(DIRTY_BLEND_STATE | DIRTY_FRAGMENTSHADER_STATE);
+			return;
+		}
+		boundSecondary_ = VK_NULL_HANDLE;
+		fboTexBound_ = true;
+		fboTexBindState_ = FBO_TEX_NONE;
+		// A later draw that writes the target needs a fresh decision (the snapshot is gone).
+		dirtyRequiresRecheck_ |= DIRTY_BLEND_STATE;
+		return;
+	}
 	// TODO: At this point, we know if the vertices are full alpha or not.
 	// Set the nearest/linear here (since we correctly know if alpha/color tests are needed)?
 	if (!gstate.isModeClear()) {

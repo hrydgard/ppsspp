@@ -772,6 +772,8 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 	extensionsLookup_.EXT_shader_stencil_export = EnableDeviceExtension(VK_EXT_SHADER_STENCIL_EXPORT_EXTENSION_NAME, 0);
 	extensionsLookup_.EXT_fragment_shader_interlock = EnableDeviceExtension(VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME, 0);
 	extensionsLookup_.ARM_rasterization_order_attachment_access = EnableDeviceExtension(VK_ARM_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME, 0);
+	// Same feature set as the ARM extension, promoted to EXT. Prefer it when available.
+	extensionsLookup_.EXT_rasterization_order_attachment_access = EnableDeviceExtension(VK_EXT_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME, 0);
 
 #if !PPSSPP_PLATFORM(MAC) && !PPSSPP_PLATFORM(IOS)
 	extensionsLookup_.GOOGLE_display_timing = EnableDeviceExtension(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME, 0);
@@ -806,6 +808,7 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		VkPhysicalDevicePresentModeFifoLatestReadyFeaturesKHR presentModeFifoProps{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_MODE_FIFO_LATEST_READY_FEATURES_KHR};
 		VkPhysicalDeviceScalarBlockLayoutFeatures scalarBlockLayoutFeatures = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES};
 		VkPhysicalDevicePortabilitySubsetFeaturesKHR portabilitySubsetFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR };
+		VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT rasterizationOrderFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT };
 
 		ChainStruct(features2, &multiViewFeatures);
 		if (extensionsLookup_.KHR_present_wait) {
@@ -825,6 +828,9 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		}
 		if (extensionsLookup_.KHR_portability_subset) {
 			ChainStruct(features2, &portabilitySubsetFeatures);
+		}
+		if (extensionsLookup_.EXT_rasterization_order_attachment_access || extensionsLookup_.ARM_rasterization_order_attachment_access) {
+			ChainStruct(features2, &rasterizationOrderFeatures);
 		}
 		vkGetPhysicalDeviceFeatures2(physical_devices_[physical_device_], &features2);
 		deviceFeatures_.available.standard = features2.features;
@@ -846,6 +852,10 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		}
 		if (extensionsLookup_.KHR_portability_subset) {
 			deviceFeatures_.available.portabilitySubset = portabilitySubsetFeatures;
+		}
+		if (extensionsLookup_.EXT_rasterization_order_attachment_access || extensionsLookup_.ARM_rasterization_order_attachment_access) {
+			rasterizationOrderFeatures.pNext = nullptr;
+			deviceFeatures_.available.rasterizationOrderAttachmentAccess = rasterizationOrderFeatures;
 		}
 	} else {
 		vkGetPhysicalDeviceFeatures(physical_devices_[physical_device_], &deviceFeatures_.available.standard);
@@ -912,6 +922,12 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		deviceFeatures_.enabled.portabilitySubset = deviceFeatures_.available.portabilitySubset;
 		deviceFeatures_.enabled.portabilitySubset.pNext = nullptr;
 	}
+	if (extensionsLookup_.EXT_rasterization_order_attachment_access || extensionsLookup_.ARM_rasterization_order_attachment_access) {
+		// Enable color access only. Depth/stencil rasterization-order access is not used.
+		deviceFeatures_.enabled.rasterizationOrderAttachmentAccess = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT };
+		deviceFeatures_.enabled.rasterizationOrderAttachmentAccess.rasterizationOrderColorAttachmentAccess =
+			deviceFeatures_.available.rasterizationOrderAttachmentAccess.rasterizationOrderColorAttachmentAccess;
+	}
 
 	// deviceFeatures_.enabled.multiview.multiviewGeometryShader = deviceFeatures_.available.multiview.multiviewGeometryShader;
 
@@ -946,6 +962,9 @@ VkResult VulkanContext::CreateDevice(int physical_device, const std::vector<cons
 		}
 		if (extensionsLookup_.KHR_portability_subset) {
 			ChainStruct(features2, &deviceFeatures_.enabled.portabilitySubset);
+		}
+		if (deviceFeatures_.enabled.rasterizationOrderAttachmentAccess.rasterizationOrderColorAttachmentAccess) {
+			ChainStruct(features2, &deviceFeatures_.enabled.rasterizationOrderAttachmentAccess);
 		}
 	} else {
 		device_info.pEnabledFeatures = &deviceFeatures_.enabled.standard;

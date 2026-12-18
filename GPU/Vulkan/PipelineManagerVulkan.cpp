@@ -392,6 +392,9 @@ VulkanPipeline *PipelineManagerVulkan::GetOrCreatePipeline(VulkanRenderManager *
 	if (fs->Flags() & FragmentShaderFlags::USES_FLAT_SHADING) {
 		pipelineFlags |= PipelineFlags::USES_FLAT_SHADING;
 	}
+	if (fs->Flags() & FragmentShaderFlags::USES_INPUT_ATTACHMENT) {
+		pipelineFlags |= PipelineFlags::USES_INPUT_ATTACHMENT;
+	}
 	if (vs->Flags() & VertexShaderFlags::MULTI_VIEW) {
 		pipelineFlags |= PipelineFlags::USES_MULTIVIEW;
 	}
