@@ -3358,6 +3358,10 @@ static bool TestPathMore() {
 	EXPECT_TRUE(Path("/a/b/c").StartsWith(Path("/a/b")));
 	EXPECT_TRUE(Path("/a/b").StartsWith(Path()));
 	EXPECT_TRUE(Path("/a/bc").StartsWith(Path("/a/b")));
+	// An SD card folder as Android hands it over ('-' unescaped), and a file in it built with operator/ ('-' escaped).
+	const Path sdFolder("content://com.android.externalstorage.documents/tree/1234-ABCD%3AGames/document/1234-ABCD%3AGames");
+	EXPECT_TRUE((sdFolder / "/Game.iso").StartsWith(sdFolder));
+	EXPECT_FALSE(Path("content://com.android.externalstorage.documents/tree/1234-ABCD%3AOther/document/1234-ABCD%3AOther").StartsWith(sdFolder));
 	EXPECT_TRUE(Path("/a/b/c").StartsWithGlobalAndNotEqual(Path("/a/b")));
 	EXPECT_FALSE(Path("/a/b").StartsWithGlobalAndNotEqual(Path("/a/b")));
 	std::string diff;

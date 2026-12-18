@@ -260,6 +260,14 @@ bool Path::StartsWith(const Path &other) const {
 		// Bad
 		return false;
 	}
+	if (type_ == PathType::CONTENT_URI) {
+		// Compare decoded: Android leaves characters like '-' (in every SD card's volume ID) unescaped,
+		// while our UriEncode, used when building a URI with operator/, escapes them.
+		AndroidContentURI a, b;
+		if (a.Parse(path_) && b.Parse(other.path_)) {
+			return a.Provider() == b.Provider() && a.RootPath() == b.RootPath() && startsWith(a.FilePath(), b.FilePath());
+		}
+	}
 	return startsWith(path_, other.path_);
 }
 
