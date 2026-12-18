@@ -2730,6 +2730,31 @@ void TestGetMatrix(int matrix, MatrixSize sz) {
 	}
 }
 
+bool TestVersionStrings() {
+	const Version release("v1.12.3");
+	EXPECT_TRUE(release.IsValid());
+	EXPECT_EQ_INT(release.major, 1);
+	EXPECT_EQ_INT(release.minor, 12);
+	EXPECT_EQ_INT(release.sub, 3);
+	EXPECT_EQ_INT(release.commits, 0);
+
+	const Version gitBuild("v1.12.3-456-gabcdef01");
+	EXPECT_TRUE(gitBuild == release);
+	EXPECT_EQ_INT(gitBuild.commits, 456);
+
+	const Version twoPart("v2.0");
+	EXPECT_EQ_INT(twoPart.sub, 0);
+	EXPECT_TRUE(release < twoPart);
+	EXPECT_TRUE(Version("v1.9.4") < release);
+
+	// Not octal.
+	EXPECT_EQ_INT(Version("1.08.09").minor, 8);
+	EXPECT_EQ_INT(Version("v1.2.3-gabcdef").commits, 0);
+	EXPECT_FALSE(Version("").IsValid());
+	EXPECT_FALSE(Version("unknown").IsValid());
+	return true;
+}
+
 bool TestParseLBN() {
 	const char *validStrings[] = {
 		"/sce_lbn0x5fa0_size0x1428",
@@ -5424,6 +5449,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(VFPUDotJit),
 	TEST_ITEM(VFPUMatrixTranspose),
 	TEST_ITEM(ParseLBN),
+	TEST_ITEM(VersionStrings),
 	TEST_ITEM(CachingFileLoader),
 	TEST_ITEM(QuickTexHash),
 	TEST_ITEM(CLZ),

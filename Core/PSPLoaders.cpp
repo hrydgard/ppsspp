@@ -385,10 +385,9 @@ static std::string FindGameUpdatePBOOT(const std::string &discId, const std::str
 	// update built in, and booting the stock update would replace its executable.
 	const std::string updateAppVer = sfo.GetValueString("APP_VER");
 	const std::string discAppVer = g_paramSFO.GetValueString("APP_VER");
-	int updateMajor, updateMinor, discMajor, discMinor;
-	if (sscanf(updateAppVer.c_str(), "%d.%d", &updateMajor, &updateMinor) == 2 &&
-		sscanf(discAppVer.c_str(), "%d.%d", &discMajor, &discMinor) == 2 &&
-		(updateMajor < discMajor || (updateMajor == discMajor && updateMinor <= discMinor))) {
+	const int updateVer = ParamSFOData::VersionToInt(updateAppVer);
+	const int discVer = ParamSFOData::VersionToInt(discAppVer);
+	if (updateVer > 0 && discVer > 0 && updateVer <= discVer) {
 		NOTICE_LOG(Log::Loader, "Ignoring '%s': its app version %s isn't newer than the disc's %s",
 			path.c_str(), updateAppVer.c_str(), discAppVer.c_str());
 		return std::string();
