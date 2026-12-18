@@ -33,6 +33,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.StrictMode;
@@ -122,6 +123,11 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 	private Surface mSurface;
 
 	// For accelerometer sensing.
+	// The sensor service's first call (the sensor list) has been slow enough to ANR, so everything that talks
+	// to it runs in order on this thread. The events still arrive on the main thread.
+	private HandlerThread sensorThread;
+	private Handler sensorHandler;
+	// Only touched on sensorThread.
 	private SensorManager mSensorManager;
 	private Sensor mAccelerometer;
 	private Sensor mGyroscope;
@@ -862,12 +868,20 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 
 		Log.i(TAG, "onCreate begin");
 
-		mSensorManager = (SensorManager)getSystemService(Activity.SENSOR_SERVICE);
-		mAccelerometer = mSensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-		mGyroscope = mSensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
-		String sensors = (mAccelerometer != null ? "1" : "0") + ":" + (mGyroscope != null ? "1" : "0");
-		Log.i(TAG, "Sensors (accelerometer:gyro): " + sensors);
-		NativeApp.sendMessageFromJava("sensors", sensors);
+		sensorThread = new HandlerThread("Sensors");
+		sensorThread.start();
+		sensorHandler = new Handler(sensorThread.getLooper());
+		sensorHandler.post(() -> {
+			mSensorManager = (SensorManager)getSystemService(Activity.SENSOR_SERVICE);
+			if (mSensorManager == null) {
+				return;
+			}
+			mAccelerometer = mSensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+			mGyroscope = mSensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+			String sensors = (mAccelerometer != null ? "1" : "0") + ":" + (mGyroscope != null ? "1" : "0");
+			Log.i(TAG, "Sensors (accelerometer:gyro): " + sensors);
+			NativeApp.sendMessageFromJava("sensors", sensors);
+		});
 
 		surfaceManager = new NativeSurfaceManager(this);
 		TextRenderer.init(this);
@@ -1322,9 +1336,12 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		mSurfaceView = null;
 		mSurface = null;
 
-		mSensorManager = null;
-		mAccelerometer = null;
-		mGyroscope = null;
+		if (sensorThread != null) {
+			// After the unregister that onStop posted.
+			sensorThread.quitSafely();
+			sensorThread = null;
+			sensorHandler = null;
+		}
 
 		// Probably vain attempt to help the garbage collector...
 		audioFocusChangeListener = null;
@@ -1397,11 +1414,16 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			NativeApp.resume();
 		}
 		updateAudioFocus(this.audioManager, this.audioFocusChangeListener);
-		if (mAccelerometer != null) {
-			mSensorManager.registerListener(this, mAccelerometer, SensorManager.SENSOR_DELAY_GAME);
-		}
-		if (mGyroscope != null) {
-			mSensorManager.registerListener(this, mGyroscope, SensorManager.SENSOR_DELAY_GAME);
+		if (sensorHandler != null) {
+			final Handler mainHandler = new Handler(Looper.getMainLooper());
+			sensorHandler.post(() -> {
+				if (mAccelerometer != null) {
+					mSensorManager.registerListener(this, mAccelerometer, SensorManager.SENSOR_DELAY_GAME, mainHandler);
+				}
+				if (mGyroscope != null) {
+					mSensorManager.registerListener(this, mGyroscope, SensorManager.SENSOR_DELAY_GAME, mainHandler);
+				}
+			});
 		}
 
 		InputManager inputManager = (InputManager)getSystemService(Context.INPUT_SERVICE);
@@ -1444,7 +1466,13 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		// stopped activity, and an invisible game shouldn't keep running.
 		joinRenderLoopThread();
 
-		mSensorManager.unregisterListener(this);
+		if (sensorHandler != null) {
+			sensorHandler.post(() -> {
+				if (mSensorManager != null) {
+					mSensorManager.unregisterListener(this);
+				}
+			});
+		}
 		loseAudioFocus(this.audioManager, this.audioFocusChangeListener);
 
 		if (mSurfaceView != null) {
