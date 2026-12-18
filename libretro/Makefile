@@ -444,11 +444,8 @@ ifeq (,$(filter libnx libounce,$(platform)))
 	COREFLAGS += -DWITH_UPNP -DGLEW_STATIC -DGLEW_NO_GLU -DMINIUPNP_STATICLIB
 endif
 
-# ffmpeg does not work with emscripten. On the Switch it is left out: the
-# sources in ext/ffmpeg have not been built or tested for it yet, and the
-# portlibs one is far newer than the media code here expects -
-# avcodec_find_decoder returns const AVCodec* there, for one.
-ifeq (,$(filter emscripten libnx libounce,$(platform)))
+# ffmpeg does not work with emscripten.
+ifneq ($(platform), emscripten)
 	COREFLAGS += -DUSE_FFMPEG
 	BUILD_FFMPEG := 1
 endif
