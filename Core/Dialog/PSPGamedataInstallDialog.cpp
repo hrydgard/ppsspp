@@ -329,9 +329,16 @@ void PSPGamedataInstallDialog::DoState(PointerWrap &p) {
 		Do(p, allReadSize);
 		Do(p, progressValue);
 		if (p.mode == p.MODE_READ && (numFiles < 0 || numFiles > (int)inFileNames.size() || readFiles < 0 || readFiles > numFiles)) {
-			ERROR_LOG(Log::SaveState, "Gamedata install: bad file counts in savestate (%d of %d, %d names)", readFiles, numFiles, (int)inFileNames.size());
-			p.SetError(p.ERROR_FAILURE);
-			return;
+			// Older versions left these uninitialized until the game first started an install. InitStart
+			// sets them all, so they only matter while the dialog is active.
+			if (ReadStatus() != SCE_UTILITY_STATUS_NONE) {
+				ERROR_LOG(Log::SaveState, "Gamedata install: bad file counts in savestate (%d of %d, %d names)", readFiles, numFiles, (int)inFileNames.size());
+				p.SetError(p.ERROR_FAILURE);
+				return;
+			}
+			inFileNames.clear();
+			numFiles = 0;
+			readFiles = 0;
 		}
 	} else {
 		param.ptr = 0;
