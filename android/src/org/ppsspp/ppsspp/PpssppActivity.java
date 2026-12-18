@@ -2255,7 +2255,9 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 							surfView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
 							break;
 						case -2:
-							surfView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+							// The touch controls. KEYBOARD_TAP rather than VIRTUAL_KEY, which some phone makers
+							// silence (it's meant for the navigation bar's keys).
+							surfView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
 							break;
 						case -3:
 							surfView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
