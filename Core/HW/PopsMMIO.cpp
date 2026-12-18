@@ -21,6 +21,7 @@
 #include "Common/Log.h"
 #include "Common/Serialize/Serializer.h"
 #include "Common/Serialize/SerializeFuncs.h"
+#include "Core/Core.h"
 #include "Core/HLE/PopsBoot.h"
 #include "Core/HW/MMIO.h"
 #include "Core/HW/PopsMMIO.h"
@@ -74,8 +75,12 @@ public:
 		const u32 result = gpu->UpdateStall(list.id, value, &runList);
 		if (result & 0x80000000) {
 			WARN_LOG(Log::G3D, "GE stall register write %08x: list %d refused it (%08x)", value, list.id, result);
-		} else if (runList) {
-			gpu->ProcessDLQueue();
+		} else if (runList && !gpu->IsStoppedAtDebugBreak()) {
+			// Not a syscall, so there's nothing to split over the GE. If the GE debugger stops the list,
+			// the core loop takes it from there. Until then, the queue (with this new stall) waits for it.
+			if (gpu->ProcessDLQueue() == DLResult::DebugBreak) {
+				Core_EnterGeSteppingOutsideSyscall();
+			}
 		}
 		return true;
 	}

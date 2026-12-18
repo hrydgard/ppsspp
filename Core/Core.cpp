@@ -231,7 +231,7 @@ static std::set<CoreLifecycleFunc> lifecycleFuncs;
 volatile CoreState coreState = CORE_POWERDOWN;
 CoreState preGeCoreState = CORE_POWERDOWN;
 // The GE run being stepped started from the GE interrupt, not a split syscall.
-static bool geSteppingFromInterrupt = false;
+static bool geSteppingOutsideSyscall = false;
 // If true, core state has been changed, but JIT has probably not noticed yet.
 volatile bool coreStatePending = false;
 
@@ -340,7 +340,7 @@ void Core_NotifyLifecycle(CoreLifecycle stage) {
 	if (stage == CoreLifecycle::STARTING) {
 		Core_ResetException();
 		// The previous game may have been shut down while stepping a GE run from its GE interrupt.
-		geSteppingFromInterrupt = false;
+		geSteppingOutsideSyscall = false;
 		// A step queued against the game that just went away must not run against the new one.
 		std::lock_guard<std::mutex> guard(g_stepMutex);
 		g_cpuStepQueue.clear();
@@ -461,9 +461,9 @@ void Core_RunLoopUntil(u64 globalticks) {
 
 			case DLResult::Error: // We should elegantly report the error somehow, or I guess ignore it.
 			case DLResult::Done: // Done executing for now
-				if (geSteppingFromInterrupt) {
+				if (geSteppingOutsideSyscall) {
 					// No syscall to finish.
-					geSteppingFromInterrupt = false;
+					geSteppingOutsideSyscall = false;
 				} else {
 					hleFinishSyscallAfterGe(&mipsr4k);
 				}
@@ -493,21 +493,24 @@ void Core_SwitchToGe() {
 	// TODO: This should be an atomic exchange. Or we add bitflags into coreState.
 	preGeCoreState = coreState;
 	coreState = CORE_RUNNING_GE;
+	// A syscall that didn't split ran into a GE break asked for from another thread in the meantime,
+	// and split afterwards. The list has already stopped.
+	if (gpu && gpu->IsStoppedAtDebugBreak()) {
+		GPUStepping::EnterStepping(coreState);
+	}
 }
 
-void Core_EnterGeSteppingFromInterrupt() {
+void Core_EnterGeSteppingOutsideSyscall() {
 	// From inside a GE run (an interrupt delivered while finishing a split syscall), preGeCoreState
 	// already says where to go back to.
 	if (coreState != CORE_RUNNING_GE) {
 		preGeCoreState = coreState;
 	}
-	if (GPUStepping::EnterStepping(coreState)) {
-		geSteppingFromInterrupt = true;
+	// A CPU step that ran a syscall can deliver the interrupt. Then it's back to CPU stepping afterwards.
+	const CoreState state = coreState == CORE_STEPPING_CPU ? CORE_RUNNING_GE : coreState;
+	if (GPUStepping::EnterStepping(state)) {
+		geSteppingOutsideSyscall = true;
 	}
-}
-
-bool Core_IsGeSteppingFromInterrupt() {
-	return geSteppingFromInterrupt;
 }
 
 bool Core_RequestCPUStep(CPUStepType type) {

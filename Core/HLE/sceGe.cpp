@@ -62,6 +62,20 @@ static int geSyncEvent;
 static int geInterruptEvent;
 static int geCycleEvent;
 
+// Runs the display list queue from inside a syscall. With the GE debugger active, the syscall is split
+// over the GE, so the core loop can stop in a list.
+static void ProcessDLQueueFromSyscall() {
+	if (gpu->ShouldSplitOverGe()) {
+		hleSplitSyscallOverGe();
+		return;
+	}
+	if (gpu->ProcessDLQueue() == DLResult::DebugBreak) {
+		// A GE break was asked for (from the debugger's own thread) after the check above. Split now:
+		// Core_SwitchToGe() sees the list stopped and enters stepping.
+		hleSplitSyscallOverGe();
+	}
+}
+
 class GeIntrHandler : public IntrHandler {
 public:
 	GeIntrHandler() : IntrHandler(PSP_GE_INTR) {}
@@ -158,15 +172,15 @@ public:
 			DEBUG_LOG(Log::sceGe, "Ignoring interrupt for display list %d, already been released.", intrdata.listid);
 		}
 
-		// The GE debugger is stopped in a list an earlier interrupt ran. The queue carries on from there
-		// when stepping resumes, and running it here would continue that list from the wrong place.
-		if (Core_IsGeSteppingFromInterrupt()) {
+		// The GE debugger is stopped in a list. The queue carries on from there when stepping resumes,
+		// and running it here would continue that list from the wrong place.
+		if (gpu->IsStoppedAtDebugBreak()) {
 			return false;
 		}
 		// There's no syscall to split over the GE here, so if the GE debugger stops the list, the core
 		// loop takes it from there.
 		if (gpu->ProcessDLQueue() == DLResult::DebugBreak) {
-			Core_EnterGeSteppingFromInterrupt();
+			Core_EnterGeSteppingOutsideSyscall();
 		}
 		return false;
 	}
@@ -219,12 +233,7 @@ public:
 		// we are already being extremely inaccurate by blasting the full display list here instead of running
 		// it in the background in parallel with the CPU.
 		// So, when debugging is active, we'll just use hleSplitSyscallOverGe.
-		if (gpu->ShouldSplitOverGe()) {
-			hleSplitSyscallOverGe();
-		} else {
-			DLResult result = gpu->ProcessDLQueue();
-			_dbg_assert_(result != DLResult::DebugBreak);
-		}
+		ProcessDLQueueFromSyscall();
 	}
 };
 
@@ -426,11 +435,7 @@ u32 sceGeListEnQueue(MIPSState *mips, u32 listAddress, u32 stallAddress, int cal
 	if ((int)listID >= 0)
 		listID = LIST_ID_MAGIC ^ listID;
 	if (runList) {
-		if (gpu->ShouldSplitOverGe()) {
-			hleSplitSyscallOverGe();
-		} else {
-			gpu->ProcessDLQueue();
-		}
+		ProcessDLQueueFromSyscall();
 	}
 	hleEatCycles(490);
 	hleCoreTimingForceCheck();
@@ -451,11 +456,7 @@ u32 sceGeListEnQueueHead(MIPSState *mips, u32 listAddress, u32 stallAddress, int
 	if ((int)listID >= 0)
 		listID = LIST_ID_MAGIC ^ listID;
 	if (runList) {
-		if (gpu->ShouldSplitOverGe()) {
-			hleSplitSyscallOverGe();
-		} else {
-			gpu->ProcessDLQueue();
-		}
+		ProcessDLQueueFromSyscall();
 	}
 	hleEatCycles(480);
 	hleCoreTimingForceCheck();
@@ -479,11 +480,7 @@ static int sceGeListUpdateStallAddr(u32 displayListID, u32 stallAddress) {
 	bool runList;
 	int retval = gpu->UpdateStall(LIST_ID_MAGIC ^ displayListID, stallAddress, &runList);
 	if (runList) {
-		if (gpu->ShouldSplitOverGe()) {
-			hleSplitSyscallOverGe();
-		} else {
-			gpu->ProcessDLQueue();
-		}
+		ProcessDLQueueFromSyscall();
 	}
 	return hleNoLog(retval);
 }
@@ -518,11 +515,7 @@ static int sceGeContinue() {
 	bool runList;
 	int ret = gpu->Continue(&runList);
 	if (runList) {
-		if (gpu->ShouldSplitOverGe()) {
-			hleSplitSyscallOverGe();
-		} else {
-			gpu->ProcessDLQueue();
-		}
+		ProcessDLQueueFromSyscall();
 	}
 	hleEatCycles(220);
 	hleReSchedule("ge continue");

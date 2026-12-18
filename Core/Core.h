@@ -133,12 +133,10 @@ bool Core_RequestCPUStep(CPUStepType stepType);
 
 bool Core_NextFrame();
 void Core_SwitchToGe();  // Switches from CPU emulation to GE display list execution.
-// The GE debugger stopped in a display list that the GE interrupt ran (a list with no callback, so
-// not inside a syscall that can be split). Steps the GE, and when the queue is done, goes back to
-// the CPU without finishing a syscall.
-void Core_EnterGeSteppingFromInterrupt();
-// True from Core_EnterGeSteppingFromInterrupt() until the queue is done.
-bool Core_IsGeSteppingFromInterrupt();
+// The GE debugger stopped in a display list that ran outside a syscall that can be split (from the
+// GE interrupt for a list with no callback, or a write to the GE's stall register). Steps the GE, and
+// when the queue is done, goes back to the CPU without finishing a syscall.
+void Core_EnterGeSteppingOutsideSyscall();
 
 // Changes every time we enter stepping.
 int Core_GetSteppingCounter();
