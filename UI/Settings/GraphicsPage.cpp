@@ -309,6 +309,9 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	page->Setting(&g_Config.bRenderDuplicateFrames).EnabledFunc([] {
 		return !g_Config.bSkipBufferEffects && g_Config.iFrameSkip == 0;
 	}).Hint({I18NCat::GRAPHICS, "RenderDuplicateFrames Tip", "Can make framerate smoother in games that run at lower framerates"});
+	page->Setting(&g_Config.bSyncToDisplayRefresh).EnabledFunc([] {
+		return g_Config.bVSync;
+	}).Hint({I18NCat::GRAPHICS, "SyncToDisplayRefresh Tip", "Runs games at the display's refresh rate instead of the PSP's 59.94 Hz (about 0.1% faster), which removes a stutter every few seconds on a fixed 60 Hz display. Not needed with G-Sync/FreeSync. Off while playing online."});
 
 	page->Header("Frame Rate Control");
 
