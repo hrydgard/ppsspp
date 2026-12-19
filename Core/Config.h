@@ -272,6 +272,7 @@ public:
 	bool bCompressSymbols;
 	bool bCacheFullIsoInRam;
 	bool bAutoUpgradeFirmware;
+	bool bLaunchXmbAtStartup;  // When started without a game to boot, like --vsh.
 	// The game screen's "Compress game" (UI/GamePacker.h).
 	int iCSOPreset;  // CSOCompress::Preset: 0 = Best, 1 = PSP Compatible
 	bool bPackKeepOriginal;

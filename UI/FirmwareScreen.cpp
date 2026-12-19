@@ -122,6 +122,8 @@ void FirmwareScreen::CreateContentViews(UI::ViewGroup *parent) {
 		// XmbDiscImageSource
 		static const char *discImageSources[] = {"Off", "Current games folder", "ISO folder on the memory stick"};
 		contentSettings->Add(new PopupMultiChoice(&g_Config.iXmbDiscImageSource, sy->T("Show ISOs in the XMB from"), discImageSources, 0, ARRAY_SIZE(discImageSources), I18NCat::SYSTEM, screenManager()));
+		contentSettings->Add(new CheckBox(&g_Config.bLaunchXmbAtStartup, sy->T("Launch XMB at startup"),
+			sy->T("LaunchXmbAtStartupDesc", "Start in the XMB instead of the game browser, unless PPSSPP was started with a game.")));
 	}
 
 	if (!scanned_) {
