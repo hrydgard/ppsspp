@@ -356,6 +356,7 @@ void BuildGraphicsSettings(SettingsPage *page) {
 		if (multiViewSupported) {
 			page->Header({ I18NCat::GRAPHICS, "Stereo rendering" });
 			page->Setting(&g_Config.bStereoRendering);
+			page->Setting(&g_Config.fStereoSeparation).LiveUpdate().EnabledFunc(enableStereo);
 			page->Setting(&g_Config.bSwapStereoEyes).EnabledFunc(enableStereo);
 
 			page->Custom({ I18NCat::GRAPHICS, "Stereo display shader" }, [host](UI::ViewGroup *parent) -> UI::View * {

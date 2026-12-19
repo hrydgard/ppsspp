@@ -996,6 +996,9 @@ static constexpr ConfigSetting graphicsSettings[] = {
 		.Label(I18NCat::GRAPHICS, "Auto FrameSkip").OnChanged(&OnAutoFrameSkipChanged),
 	ConfigSetting("StereoRendering", SETTING(g_Config, bStereoRendering), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Stereo rendering"),
+	// Of the default, 6.5 cm at the game's world scale (compatvr.ini).
+	ConfigSetting("StereoSeparation", SETTING(g_Config, fStereoSeparation), 100.0f, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "Stereo separation").Range(0.0f, 500.0f, 10.0f).Units("%"),
 	ConfigSetting("StereoToMonoShader", SETTING(g_Config, sStereoToMonoShader), "RedBlue", CfgFlag::PER_GAME),
 	// Read before the new settings, which use them as defaults.
 	ConfigSetting("FrameRate", SETTING(g_Config, iLegacyFpsLimit1), 0, CfgFlag::PER_GAME | CfgFlag::DONT_SAVE),

@@ -285,7 +285,7 @@ void StereoUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr) {
 	if (!IsProjection2D(gstate.projMatrix)) {
 		// Each eye half the IPD from the center, the left eye moving the view by +X and the right by -X,
 		// swapped when the projection mirrors X.
-		const float ipd = 0.065f;
+		const float ipd = 0.065f * g_Config.fStereoSeparation * 0.01f;
 		const bool mirrored = (gstate.projMatrix[0] < 0.0f) ^ g_Config.bSwapStereoEyes;
 		const float separation = ipd * GetWorldUnitsPerMeter() * 0.5f * (mirrored ? -1.0f : 1.0f);
 		// The X translation, in the transposed 3x4.
