@@ -124,7 +124,8 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 
 	// For accelerometer sensing.
 	// The sensor service's first call (the sensor list) has been slow enough to ANR, so everything that talks
-	// to it runs in order on this thread. The events still arrive on the main thread.
+	// to it runs in order on this thread. The events arrive here too: at game rate they kept a slow main thread busy,
+	// and some ROMs make a binder call per event.
 	private HandlerThread sensorThread;
 	private Handler sensorHandler;
 	// Only touched on sensorThread.
@@ -607,6 +608,10 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		}
 	}
 
+	private static final int ORIENTATION_UNKNOWN = Integer.MIN_VALUE;
+	// What we last asked for. Only this activity sets it.
+	private int requestedOrientation = ORIENTATION_UNKNOWN;
+
 	@SuppressLint("SourceLockedOrientationActivity")
 	private void updateScreenRotation(String cause) {
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -651,9 +656,14 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 				break;
 		}
 
-		if (getRequestedOrientation() != nativeRotation) {
+		// getRequestedOrientation is a binder call, which has been slow enough to ANR in onResume, so only ask once.
+		if (requestedOrientation == ORIENTATION_UNKNOWN) {
+			requestedOrientation = getRequestedOrientation();
+		}
+		if (requestedOrientation != nativeRotation) {
 			Log.i(TAG, "Changing requested rotation to " + rot + " ('" + rotString + "') (" + cause + ")");
 			setRequestedOrientation(nativeRotation);
+			requestedOrientation = nativeRotation;
 		} else {
 			Log.i(TAG, "Rotation already set.");
 		}
@@ -683,9 +693,14 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			controller.setAppearanceLightNavigationBars(false);
 		}
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-			// This tells Android to not add any automatic shadows.
-			window.setStatusBarContrastEnforced(false);
-			window.setNavigationBarContrastEnforced(true);  // we do want this on the nav bar, for now.
+			// This tells Android to not add any automatic shadows. Each change redoes the bar views (which some ROMs
+			// hook with slow calls), and this runs on every focus change, so only when needed.
+			if (window.isStatusBarContrastEnforced()) {
+				window.setStatusBarContrastEnforced(false);
+			}
+			if (!window.isNavigationBarContrastEnforced()) {
+				window.setNavigationBarContrastEnforced(true);  // we do want this on the nav bar, for now.
+			}
 		}
 
 		// setStatusBarColor makes a binder call (setTaskDescription) even when the color doesn't change,
@@ -1415,13 +1430,13 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		}
 		updateAudioFocus(this.audioManager, this.audioFocusChangeListener);
 		if (sensorHandler != null) {
-			final Handler mainHandler = new Handler(Looper.getMainLooper());
-			sensorHandler.post(() -> {
+			final Handler handler = sensorHandler;
+			handler.post(() -> {
 				if (mAccelerometer != null) {
-					mSensorManager.registerListener(this, mAccelerometer, SensorManager.SENSOR_DELAY_GAME, mainHandler);
+					mSensorManager.registerListener(this, mAccelerometer, SensorManager.SENSOR_DELAY_GAME, handler);
 				}
 				if (mGyroscope != null) {
-					mSensorManager.registerListener(this, mGyroscope, SensorManager.SENSOR_DELAY_GAME, mainHandler);
+					mSensorManager.registerListener(this, mGyroscope, SensorManager.SENSOR_DELAY_GAME, handler);
 				}
 			});
 		}

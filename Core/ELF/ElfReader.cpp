@@ -1058,11 +1058,38 @@ bool ElfReader::LoadSymbols()
 // Does this ELF describe the module we just loaded? Split out from the symbol loader so line info
 // can reuse it: the two want the same identity check but different sections, and an ELF built with
 // -g but stripped of its symbol table still has usable line numbers.
+static bool CompanionElfHeadersMatch(const Elf32_Ehdr *header, const u8 *sectionHeaders, u64 fileSize, u32 moduleSize, const char **why);
+
 static bool CompanionElfMatchesModule(const std::string &data, u32 moduleSize, const char **why) {
 	*why = "too small";
 	if (data.size() < sizeof(Elf32_Ehdr))
 		return false;
 	const Elf32_Ehdr *header = (const Elf32_Ehdr *)data.data();
+	const u8 *sectionHeaders = header->e_shoff <= data.size() ? (const u8 *)data.data() + header->e_shoff : nullptr;
+	return CompanionElfHeadersMatch(header, sectionHeaders, data.size(), moduleSize, why);
+}
+
+// Checks just the headers, so that a big unrelated ELF in the folder isn't read whole (which ran 32-bit devices out of memory).
+static bool CompanionElfFileMatchesModule(const Path &path, u64 fileSize, u32 moduleSize, const char **why) {
+	*why = "can't read";
+	FILE *f = File::OpenCFile(path, "rb");
+	if (!f)
+		return false;
+	Elf32_Ehdr header;
+	std::vector<u8> sectionHeaders;
+	bool ok = fread(&header, sizeof(header), 1, f) == 1;
+	if (ok && header.e_shoff && (u64)header.e_shoff + (u64)header.e_shnum * header.e_shentsize <= fileSize) {
+		sectionHeaders.resize((size_t)header.e_shnum * header.e_shentsize);
+		ok = File::Fseek(f, header.e_shoff, SEEK_SET) == 0 && (sectionHeaders.empty() || fread(sectionHeaders.data(), sectionHeaders.size(), 1, f) == 1);
+	}
+	fclose(f);
+	if (!ok)
+		return false;
+	// If the table was out of bounds and not read, this fails on the same check before using it.
+	return CompanionElfHeadersMatch(&header, sectionHeaders.data(), fileSize, moduleSize, why);
+}
+
+static bool CompanionElfHeadersMatch(const Elf32_Ehdr *header, const u8 *sectionHeaders, u64 fileSize, u32 moduleSize, const char **why) {
 	*why = "not an ELF";
 	if (header->e_ident[EI_MAG0] != ELFMAG0 || header->e_ident[EI_MAG1] != ELFMAG1
 		|| header->e_ident[EI_MAG2] != ELFMAG2 || header->e_ident[EI_MAG3] != ELFMAG3)
@@ -1073,7 +1100,7 @@ static bool CompanionElfMatchesModule(const std::string &data, u32 moduleSize, c
 	*why = "no section headers";
 	if (!header->e_shoff || header->e_shentsize < sizeof(Elf32_Shdr))
 		return false;
-	if ((u64)header->e_shoff + (u64)header->e_shnum * header->e_shentsize > data.size())
+	if ((u64)header->e_shoff + (u64)header->e_shnum * header->e_shentsize > fileSize)
 		return false;
 
 	// Identity check. The companion links at base 0 and covers the same image the module was
@@ -1082,7 +1109,7 @@ static bool CompanionElfMatchesModule(const std::string &data, u32 moduleSize, c
 	// nonsense names at real addresses, which is worse than having none.
 	u32 top = 0;
 	for (int i = 0; i < header->e_shnum; i++) {
-		const Elf32_Shdr *s = (const Elf32_Shdr *)(data.data() + header->e_shoff + (size_t)i * header->e_shentsize);
+		const Elf32_Shdr *s = (const Elf32_Shdr *)(sectionHeaders + (size_t)i * header->e_shentsize);
 		if (s->sh_addr)
 			top = std::max(top, s->sh_addr + s->sh_size);
 	}
@@ -1174,11 +1201,9 @@ int LoadCompanionElfDebugInfo(const Path &gameFile, u32 moduleBase, u32 moduleSi
 	for (const File::FileInfo &file : files) {
 		if (file.isDirectory || file.size < sizeof(Elf32_Ehdr) || file.size > 256 * 1024 * 1024)
 			continue;
-		std::string data;
-		if (!File::ReadBinaryFileToString(file.fullName, &data))
-			continue;
 		const char *why = "";
-		if (!CompanionElfMatchesModule(data, moduleSize, &why)) {
+		std::string data;
+		if (!CompanionElfFileMatchesModule(file.fullName, file.size, moduleSize, &why) || !File::ReadBinaryFileToString(file.fullName, &data) || !CompanionElfMatchesModule(data, moduleSize, &why)) {
 			DEBUG_LOG(Log::Loader, "Companion ELF '%s' skipped: %s", file.name.c_str(), why);
 			continue;
 		}

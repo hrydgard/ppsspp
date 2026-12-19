@@ -652,7 +652,8 @@ retry_depth:
 		ERROR_LOG(Log::G3D, "GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT");
 		break;
 	default:
-		_assert_msg_(false, "Other framebuffer error: %d", status);
+		// Seen on low-memory devices. Like the errors above, it leaves the framebuffer unusable but isn't fatal.
+		ERROR_LOG(Log::G3D, "Other framebuffer error: %04x", status);
 		break;
 	}
 
@@ -1805,7 +1806,8 @@ void GLQueueRunner::fbo_ext_create(const GLRInitStep &step) {
 		ERROR_LOG(Log::G3D, "GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT ");
 		break;
 	default:
-		_assert_msg_(false, "Other framebuffer error: %d", status);
+		// Seen on low-memory devices. Like the errors above, it leaves the framebuffer unusable but isn't fatal.
+		ERROR_LOG(Log::G3D, "Other framebuffer error: %04x", status);
 		break;
 	}
 	// Unbind state we don't need
