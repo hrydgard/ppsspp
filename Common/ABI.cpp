@@ -240,7 +240,7 @@ void XEmitter::ABI_CallFunctionAA(const void *func, const Gen::OpArg &arg1, cons
 	ABI_RestoreStack(2 * 4);
 }
 
-void XEmitter::ABI_PushAllCalleeSavedRegsAndAdjustStack() {
+void XEmitter::ABI_PushAllCalleeSavedRegsAndAdjustStack(X64UnwindInfo *) {
 	// Note: 4 * 4 = 16 bytes, so alignment is preserved.
 	PUSH(EBP);
 	PUSH(EBX);
@@ -628,22 +628,28 @@ unsigned int XEmitter::ABI_GetAlignedFrameSize(unsigned int frameSize) {
 const int XMM_STACK_SPACE = 16 * 16;
 
 // Win64 Specific Code
-void XEmitter::ABI_PushAllCalleeSavedRegsAndAdjustStack() {
+void XEmitter::ABI_PushAllCalleeSavedRegsAndAdjustStack(X64UnwindInfo *unwind) {
 	//we only want to do this once
-	PUSH(RBX);
-	PUSH(RSI);
-	PUSH(RDI);
-	PUSH(RBP);
-	PUSH(R12);
-	PUSH(R13);
-	PUSH(R14);
-	PUSH(R15);
+	static const X64Reg regs[] = { RBX, RSI, RDI, RBP, R12, R13, R14, R15 };
+	for (X64Reg reg : regs) {
+		PUSH(reg);
+		if (unwind)
+			unwind->PushNonVol(GetCodePointer(), reg);
+	}
 	ABI_AlignStack(0);
+	if (unwind)
+		unwind->Alloc(GetCodePointer(), 0x28);
 
 	// Do this after aligning, because before it's offset by 8.
 	SUB(64, R(RSP), Imm32(XMM_STACK_SPACE));
-	for (int i = 0; i < 16; ++i)
+	if (unwind)
+		unwind->Alloc(GetCodePointer(), XMM_STACK_SPACE);
+	for (int i = 0; i < 16; ++i) {
 		MOVAPS(MDisp(RSP, i * 16), (X64Reg)(XMM0 + i));
+		// XMM6-XMM15 are the callee saved ones.
+		if (unwind && i >= 6)
+			unwind->SaveXmm128(GetCodePointer(), (X64Reg)(XMM0 + i), i * 16);
+	}
 }
 
 void XEmitter::ABI_PopAllCalleeSavedRegsAndAdjustStack() {
@@ -698,8 +704,8 @@ void XEmitter::ABI_RestoreStack(unsigned int /*frameSize*/) {
 
 #else
 // Unix64 Specific Code
-void XEmitter::ABI_PushAllCalleeSavedRegsAndAdjustStack() {
-	PUSH(RBX); 
+void XEmitter::ABI_PushAllCalleeSavedRegsAndAdjustStack(X64UnwindInfo *) {
+	PUSH(RBX);
 	PUSH(RBP);
 	PUSH(R12); 
 	PUSH(R13); 

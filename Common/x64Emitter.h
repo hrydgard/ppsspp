@@ -21,6 +21,7 @@
 
 #include <cstddef>
 #include <cstring>
+#include <vector>
 
 #include "Common/CommonTypes.h"
 #include "Common/Log.h"
@@ -153,6 +154,54 @@ enum FloatRound {
 };
 
 class XEmitter;
+
+// Describes a jitted function's prologue as Win64 unwind codes (the UNWIND_INFO format), so that
+// stack walkers (profilers, debuggers) can step over its frame. Record each prologue instruction
+// right after emitting it, with the code pointer after it.
+class X64UnwindInfo {
+public:
+	void Begin(const u8 *start);
+	void PushNonVol(const u8 *after, X64Reg reg);
+	void Alloc(const u8 *after, u32 size);
+	// rspOffset is from RSP once the prologue's allocations are done.
+	void SaveXmm128(const u8 *after, X64Reg reg, u32 rspOffset);
+	// Sets reg to RSP (frame offset 0). Later stack changes need no codes.
+	void SetFramePointer(const u8 *after, X64Reg reg);
+	void End(const u8 *end) {
+		end_ = end;
+	}
+
+	// The same frame for code that runs inside it without a prologue of its own, like jitted blocks
+	// running in the dispatcher's frame.
+	X64UnwindInfo InFrame(const u8 *start, const u8 *end) const;
+
+	// The UNWIND_INFO, to be placed 4-byte aligned.
+	std::vector<u8> Serialize() const;
+
+	const u8 *Start() const {
+		return start_;
+	}
+	const u8 *End() const {
+		return end_;
+	}
+
+private:
+	struct Code {
+		u8 offset;
+		u8 op;
+		u8 info;
+		u8 slots;
+		u32 operand;
+	};
+
+	void Add(const u8 *after, u8 op, u8 info, u8 slots = 1, u32 operand = 0);
+
+	const u8 *start_ = nullptr;
+	const u8 *end_ = nullptr;
+	std::vector<Code> codes_;
+	u8 prologSize_ = 0;
+	u8 frameReg_ = 0;
+};
 
 // RIP addressing does not benefit from micro op fusion on Core arch
 struct OpArg
@@ -1437,7 +1486,8 @@ public:
 
 	// A function that doesn't have any control over what it will do to regs,
 	// such as the dispatcher, should be surrounded by these.
-	void ABI_PushAllCalleeSavedRegsAndAdjustStack();
+	// On Win64, records the prologue in unwind if given.
+	void ABI_PushAllCalleeSavedRegsAndAdjustStack(X64UnwindInfo *unwind = nullptr);
 	void ABI_PopAllCalleeSavedRegsAndAdjustStack();
 
 	// A function that doesn't know anything about it's surroundings, should

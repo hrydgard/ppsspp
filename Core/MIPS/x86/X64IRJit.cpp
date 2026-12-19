@@ -27,6 +27,13 @@
 #include "Core/MIPS/x86/X64IRJit.h"
 #include "Core/MIPS/x86/X64IRRegCache.h"
 
+#if PPSSPP_PLATFORM(WINDOWS) && PPSSPP_ARCH(AMD64) && !PPSSPP_PLATFORM(UWP)
+#define X64JIT_UNWIND_TABLE 1
+#include "Common/CommonWindows.h"
+#else
+#define X64JIT_UNWIND_TABLE 0
+#endif
+
 namespace MIPSComp {
 
 using namespace Gen;
@@ -49,7 +56,96 @@ X64JitBackend::X64JitBackend(JitOptions &jitopt)
 	regs_.Init(this);
 }
 
-X64JitBackend::~X64JitBackend() {}
+X64JitBackend::~X64JitBackend() {
+	UnregisterUnwindInfo();
+}
+
+void X64JitBackend::EmitUnwindInfo(const X64UnwindInfo &blockFrame) {
+	unwindTableData_.clear();
+#if X64JIT_UNWIND_TABLE
+	auto emit = [&](const X64UnwindInfo &info) {
+		std::vector<u8> data = info.Serialize();
+		const u8 *at = AlignCode4();
+		u8 *writable = GetWritableCodePtr();
+		ReserveCodeSpace((int)data.size());
+		memcpy(writable, data.data(), data.size());
+		return (uint32_t)GetOffset(at);
+	};
+	auto add = [&](const u8 *start, const u8 *end, uint32_t data) {
+		_assert_(start < end);
+		// The table must be sorted, without overlaps.
+		_assert_(unwindTableData_.empty() || GetOffset(start) >= unwindTableData_[unwindTableData_.size() - 2]);
+		unwindTableData_.push_back((uint32_t)GetOffset(start));
+		unwindTableData_.push_back((uint32_t)GetOffset(end));
+		unwindTableData_.push_back(data);
+	};
+
+	for (const X64UnwindInfo &info : unwind_)
+		add(info.Start(), info.End(), emit(info));
+	uint32_t blockData = emit(blockFrame.InFrame(nullptr, nullptr));
+	// The rest of the space, including the page alignment padding before the first block.
+	add(GetCodePtr(), GetBasePtr() + GetRegionSize(), blockData);
+#endif
+}
+
+#if X64JIT_UNWIND_TABLE
+// Windows 8 and later. Unlike a callback, the table is plain data that stack walkers outside the
+// process (like ETW's) can read.
+typedef DWORD (NTAPI *RtlAddGrowableFunctionTableFunc)(PVOID *, PRUNTIME_FUNCTION, DWORD, DWORD, ULONG_PTR, ULONG_PTR);
+typedef VOID (NTAPI *RtlDeleteGrowableFunctionTableFunc)(PVOID);
+
+static RtlAddGrowableFunctionTableFunc g_rtlAddGrowableFunctionTable;
+static RtlDeleteGrowableFunctionTableFunc g_rtlDeleteGrowableFunctionTable;
+
+static bool LoadGrowableFunctionTableFuncs() {
+	static bool loaded = false;
+	if (!loaded) {
+		HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+		if (ntdll) {
+			g_rtlAddGrowableFunctionTable = (RtlAddGrowableFunctionTableFunc)GetProcAddress(ntdll, "RtlAddGrowableFunctionTable");
+			g_rtlDeleteGrowableFunctionTable = (RtlDeleteGrowableFunctionTableFunc)GetProcAddress(ntdll, "RtlDeleteGrowableFunctionTable");
+		}
+		loaded = true;
+	}
+	return g_rtlAddGrowableFunctionTable && g_rtlDeleteGrowableFunctionTable;
+}
+#endif
+
+void X64JitBackend::RegisterUnwindInfo() {
+	UnregisterUnwindInfo();
+#if X64JIT_UNWIND_TABLE
+	static_assert(sizeof(RUNTIME_FUNCTION) == 3 * sizeof(uint32_t), "RUNTIME_FUNCTION layout");
+	if (unwindTableData_.empty())
+		return;
+	PRUNTIME_FUNCTION table = (PRUNTIME_FUNCTION)unwindTableData_.data();
+	DWORD count = (DWORD)(unwindTableData_.size() / 3);
+	if (LoadGrowableFunctionTableFuncs()) {
+		ULONG_PTR base = (ULONG_PTR)GetBasePtr();
+		DWORD status = g_rtlAddGrowableFunctionTable(&unwindTable_, table, count, count, base, base + GetRegionSize());
+		if (status != 0) {
+			ERROR_LOG(Log::JIT, "RtlAddGrowableFunctionTable failed: %08x", (uint32_t)status);
+			unwindTable_ = nullptr;
+		}
+	} else if (RtlAddFunctionTable(table, count, (DWORD64)GetBasePtr())) {
+		unwindTable_ = table;
+	} else {
+		ERROR_LOG(Log::JIT, "RtlAddFunctionTable failed");
+	}
+#endif
+}
+
+void X64JitBackend::UnregisterUnwindInfo() {
+#if X64JIT_UNWIND_TABLE
+	if (!unwindTable_)
+		return;
+	if (LoadGrowableFunctionTableFuncs()) {
+		g_rtlDeleteGrowableFunctionTable(unwindTable_);
+	} else {
+		RtlDeleteFunctionTable((PRUNTIME_FUNCTION)unwindTable_);
+	}
+	unwindTable_ = nullptr;
+#endif
+}
 
 static void NoBlockExits() {
 	_assert_msg_(false, "Never exited block, invalid IR?");

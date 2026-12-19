@@ -58,6 +58,7 @@ void X64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	}
 	// The Media Engine runs for the slices MeCore::RunFor gives it, and leaves when one runs out.
 	const bool mediaEngine = mipsState->IsMediaEngine();
+	unwind_.clear();
 	// This will be used as a writable scratch area, always 32-bit accessible.
 	const u8 *start = AlignCodePage();
 	if (DebugProfilerEnabled()) {
@@ -164,9 +165,14 @@ void X64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 		const IROp op = (IROp)((int)IROp::LoadKernel8 + i);
 		const bool isStore = op >= IROp::StoreKernel8;
 		kernelLoadStore_[i] = AlignCode16();
-		for (X64Reg r : callerSaved)
+		X64UnwindInfo unwind;
+		unwind.Begin(GetCodePtr());
+		for (X64Reg r : callerSaved) {
 			PUSH(r);
+			unwind.PushNonVol(GetCodePtr(), r);
+		}
 		SUB(64, R(RSP), Imm32(FRAME_SIZE));
+		unwind.Alloc(GetCodePtr(), FRAME_SIZE);
 		for (int x = 0; x < 16; ++x)
 			MOVUPS(MDisp(RSP, XMM_SAVE_OFFSET + x * 16), (X64Reg)(XMM0 + x));
 		MOV(32, R(ABI_PARAM2), R(SCRATCH1));
@@ -185,12 +191,16 @@ void X64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 		for (int r = ARRAY_SIZE(callerSaved) - 1; r >= 0; --r)
 			POP(callerSaved[r]);
 		RET();
+		unwind.End(GetCodePtr());
+		unwind_.push_back(unwind);
 	}
 #endif
 
 	hooks_.enterDispatcher = (IRNativeFuncNoArg)AlignCode16();
 
-	ABI_PushAllCalleeSavedRegsAndAdjustStack();
+	X64UnwindInfo dispatcherUnwind;
+	dispatcherUnwind.Begin(GetCodePtr());
+	ABI_PushAllCalleeSavedRegsAndAdjustStack(&dispatcherUnwind);
 #if PPSSPP_ARCH(AMD64)
 	// Two x64-specific statically allocated registers.
 	MOV(64, R(MEMBASEREG), ImmPtr(mipsState->space->base));
@@ -348,9 +358,13 @@ void X64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 		MOV(32, MatR(RAX), Imm32(CORE_RUNTIME_ERROR));
 	}
 	JMP(quitLoop, true);
+	dispatcherUnwind.End(GetCodePtr());
+	unwind_.push_back(dispatcherUnwind);
 
 #if PPSSPP_ARCH(AMD64)
-	vfpuDot_ = GenerateX64VfpuDot(this, CTXREG);
+	X64UnwindInfo vfpuDotUnwind;
+	vfpuDot_ = GenerateX64VfpuDot(this, CTXREG, &vfpuDotUnwind);
+	unwind_.push_back(vfpuDotUnwind);
 #endif
 
 	// Leave this at the end, add more stuff above.
@@ -363,10 +377,15 @@ void X64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 #endif
 	}
 
+	// Blocks run in the dispatcher's frame.
+	EmitUnwindInfo(dispatcherUnwind);
+
 	// Let's spare the pre-generated code from unprotect-reprotect.
 	AlignCodePage();
 	jitStartOffset_ = (int)(GetCodePtr() - start);
 	EndWrite();
+
+	RegisterUnwindInfo();
 }
 
 void X64JitBackend::GetFixedCodeLabels(std::vector<IRNativeFixedCodeLabel> &labels) const {
