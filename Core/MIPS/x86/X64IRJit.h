@@ -126,6 +126,12 @@ private:
 	void CompIR_KernelLoadStore(IRInst inst) override;
 #endif
 
+	// Win64 unwind info, so that profilers and debuggers can walk the stack through jitted code.
+	// Writes the UNWIND_INFOs of unwind_, and of blockFrame for the blocks, which start after it.
+	void EmitUnwindInfo(const Gen::X64UnwindInfo &blockFrame);
+	void RegisterUnwindInfo();
+	void UnregisterUnwindInfo();
+
 	void EmitConst4x32(const void **c, uint32_t v);
 	void EmitFPUConstants();
 	void EmitVecConstants();
@@ -167,6 +173,12 @@ private:
 		const Float4Constant *vec4InitValues;
 	};
 	Constants constants;
+
+	// Functions in the fixed code that aren't leaves, in address order.
+	std::vector<Gen::X64UnwindInfo> unwind_;
+	// RUNTIME_FUNCTION entries: start, end and UNWIND_INFO offsets from the base pointer.
+	std::vector<uint32_t> unwindTableData_;
+	void *unwindTable_ = nullptr;
 
 	int jitStartOffset_ = 0;
 	int compilingBlockNum_ = -1;

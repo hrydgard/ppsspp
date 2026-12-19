@@ -26,6 +26,13 @@
 #include "Core/MIPS/ARM64/Arm64IRJit.h"
 #include "Core/MIPS/ARM64/Arm64IRRegCache.h"
 
+#if PPSSPP_PLATFORM(WINDOWS) && PPSSPP_ARCH(ARM64) && !PPSSPP_PLATFORM(UWP)
+#define ARM64JIT_UNWIND_TABLE 1
+#include "Common/CommonWindows.h"
+#else
+#define ARM64JIT_UNWIND_TABLE 0
+#endif
+
 #include <algorithm>
 // for std::min
 
@@ -54,7 +61,70 @@ Arm64JitBackend::Arm64JitBackend(JitOptions &jitopt)
 	regs_.Init(this, &fp_);
 }
 
-Arm64JitBackend::~Arm64JitBackend() {}
+Arm64JitBackend::~Arm64JitBackend() {
+	UnregisterUnwindInfo();
+}
+
+void Arm64JitBackend::EmitUnwindInfo(const Arm64UnwindInfo &blockFrame) {
+	unwindTableData_.clear();
+#if ARM64JIT_UNWIND_TABLE
+	auto emit = [&](const Arm64UnwindInfo &info) {
+		std::vector<u8> data = info.Serialize();
+		const u8 *at = GetCodePtr();
+		for (size_t i = 0; i < data.size(); i += 4) {
+			u32 word;
+			memcpy(&word, &data[i], 4);
+			Write32(word);
+		}
+		return (uint32_t)GetOffset(at);
+	};
+	const u8 *lastEnd = nullptr;
+	auto add = [&](const u8 *start, const u8 *end, uint32_t data) {
+		// The table must be sorted, without overlaps.
+		_assert_(start < end && (!lastEnd || start >= lastEnd));
+		lastEnd = end;
+		unwindTableData_.push_back((uint32_t)GetOffset(start));
+		// The low bits (the flag) are 0: an .xdata record, not packed data.
+		unwindTableData_.push_back(data);
+	};
+
+	for (const Arm64UnwindInfo &info : unwind_)
+		add(info.Start(), info.End(), emit(info));
+
+	// The blocks are the rest of the space, after the two records below, in pieces as long as one
+	// record can describe. All but the last are the longest, so they share one.
+	const size_t recordSize = blockFrame.InFrame(nullptr, (const u8 *)4).Serialize().size();
+	const u8 *blocksStart = GetCodePtr() + 2 * recordSize;
+	const u8 *blocksEnd = GetBasePtr() + GetRegionSize();
+	const size_t pieceLength = Arm64UnwindInfo::MAX_FUNCTION_LENGTH;
+	size_t lastLength = (blocksEnd - blocksStart) % pieceLength;
+	if (lastLength == 0)
+		lastLength = pieceLength;
+	uint32_t fullData = emit(blockFrame.InFrame(blocksStart, blocksStart + pieceLength));
+	uint32_t lastData = emit(blockFrame.InFrame(blocksStart, blocksStart + lastLength));
+	_assert_(GetCodePtr() == blocksStart);
+	for (const u8 *p = blocksStart; p < blocksEnd; p += pieceLength) {
+		bool last = (size_t)(blocksEnd - p) <= pieceLength;
+		add(p, last ? blocksEnd : p + pieceLength, last ? lastData : fullData);
+	}
+#endif
+}
+
+void Arm64JitBackend::RegisterUnwindInfo() {
+	UnregisterUnwindInfo();
+#if ARM64JIT_UNWIND_TABLE
+	static_assert(sizeof(RUNTIME_FUNCTION) == 2 * sizeof(uint32_t), "RUNTIME_FUNCTION layout");
+	if (!unwindTableData_.empty())
+		unwindTable_ = RegisterFunctionTable(unwindTableData_.data(), (uint32_t)(unwindTableData_.size() / 2), GetBasePtr(), GetRegionSize());
+#endif
+}
+
+void Arm64JitBackend::UnregisterUnwindInfo() {
+#if ARM64JIT_UNWIND_TABLE
+	UnregisterFunctionTable(unwindTable_);
+	unwindTable_ = nullptr;
+#endif
+}
 
 void Arm64JitBackend::UpdateFCR31(MIPSState *mipsState) {
 	currentRoundingFunc_ = convertS0ToSCRATCH1_[mipsState->fcr31 & 3];

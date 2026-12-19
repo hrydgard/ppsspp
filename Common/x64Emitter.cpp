@@ -28,6 +28,103 @@
 namespace Gen
 {
 
+// UNWIND_CODE operations, see "x64 exception handling" in Microsoft's documentation.
+enum {
+	UWOP_PUSH_NONVOL = 0,
+	UWOP_ALLOC_LARGE = 1,
+	UWOP_ALLOC_SMALL = 2,
+	UWOP_SET_FPREG = 3,
+	UWOP_SAVE_XMM128 = 8,
+	UWOP_SAVE_XMM128_FAR = 9,
+};
+
+void X64UnwindInfo::Begin(const u8 *start) {
+	start_ = start;
+	end_ = nullptr;
+	codes_.clear();
+	prologSize_ = 0;
+	frameReg_ = 0;
+}
+
+void X64UnwindInfo::Add(const u8 *after, u8 op, u8 info, u8 slots, u32 operand) {
+	ptrdiff_t offset = after - start_;
+	_assert_msg_(offset >= 0 && offset <= 255, "Prologue too long for unwind info: %d", (int)offset);
+	codes_.push_back(Code{ (u8)offset, op, info, slots, operand });
+	prologSize_ = (u8)offset;
+}
+
+void X64UnwindInfo::PushNonVol(const u8 *after, X64Reg reg) {
+	Add(after, UWOP_PUSH_NONVOL, (u8)(reg & 15));
+}
+
+void X64UnwindInfo::Alloc(const u8 *after, u32 size) {
+	_assert_(size != 0 && (size & 7) == 0);
+	if (size <= 128) {
+		Add(after, UWOP_ALLOC_SMALL, (u8)((size - 8) / 8));
+	} else if (size <= 0x7FFF8) {
+		Add(after, UWOP_ALLOC_LARGE, 0, 2, size / 8);
+	} else {
+		Add(after, UWOP_ALLOC_LARGE, 1, 3, size);
+	}
+}
+
+void X64UnwindInfo::SaveXmm128(const u8 *after, X64Reg reg, u32 rspOffset) {
+	_assert_((rspOffset & 15) == 0);
+	if (rspOffset / 16 <= 0xFFFF) {
+		Add(after, UWOP_SAVE_XMM128, (u8)(reg & 15), 2, rspOffset / 16);
+	} else {
+		Add(after, UWOP_SAVE_XMM128_FAR, (u8)(reg & 15), 3, rspOffset);
+	}
+}
+
+void X64UnwindInfo::SetFramePointer(const u8 *after, X64Reg reg) {
+	Add(after, UWOP_SET_FPREG, 0);
+	frameReg_ = (u8)(reg & 15);
+}
+
+X64UnwindInfo X64UnwindInfo::InFrame(const u8 *start, const u8 *end) const {
+	X64UnwindInfo info = *this;
+	info.start_ = start;
+	info.end_ = end;
+	// With no prologue, all codes always apply, whatever their offsets.
+	info.prologSize_ = 0;
+	for (Code &code : info.codes_)
+		code.offset = 0;
+	return info;
+}
+
+std::vector<u8> X64UnwindInfo::Serialize() const {
+	int slots = 0;
+	for (const Code &code : codes_)
+		slots += code.slots;
+	_assert_(slots <= 255);
+
+	std::vector<u8> data;
+	data.push_back(1);  // Version 1, no flags.
+	data.push_back(prologSize_);
+	data.push_back((u8)slots);
+	data.push_back(frameReg_);  // Frame offset 0.
+
+	auto pushSlot = [&](u16 slot) {
+		data.push_back((u8)slot);
+		data.push_back((u8)(slot >> 8));
+	};
+	// The codes go in reverse order, the last prologue instruction first.
+	for (auto it = codes_.rbegin(); it != codes_.rend(); ++it) {
+		pushSlot((u16)(it->offset | (it->op << 8) | (it->info << 12)));
+		if (it->slots == 2) {
+			pushSlot((u16)it->operand);
+		} else if (it->slots == 3) {
+			pushSlot((u16)it->operand);
+			pushSlot((u16)(it->operand >> 16));
+		}
+	}
+	// The array always has an even number of slots.
+	if (slots & 1)
+		pushSlot(0);
+	return data;
+}
+
 struct NormalOpDef
 {
 	u8 toRm8, toRm32, fromRm8, fromRm32, imm8, imm32, simm8, eaximm8, eaximm32, ext;

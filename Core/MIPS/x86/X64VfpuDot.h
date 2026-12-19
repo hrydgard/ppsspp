@@ -35,8 +35,9 @@ namespace MIPSComp {
 // edi. ctx points at mips->f[0], as CTXREG does. It's vfpu_dot_sse2(), SSE2 only, and leaves inf
 // and NaN to vfpu_dot_reference(). It clobbers xmm0-xmm5, xmm14, xmm15, rax, rcx, rdx, rsi, rdi and
 // the flags, and saves nothing: the call site flushes whatever of those holds guest state. The xmms
-// are the last ones allocated, and rsi and rdi are never allocated outside Windows.
-inline const u8 *GenerateX64VfpuDot(Gen::XEmitter *e, Gen::X64Reg ctx) {
+// are the last ones allocated, and rsi and rdi are never allocated outside Windows. The fast path is
+// a leaf; slowPathUnwind gets the frame of the path that calls out.
+inline const u8 *GenerateX64VfpuDot(Gen::XEmitter *e, Gen::X64Reg ctx, Gen::X64UnwindInfo *slowPathUnwind) {
 	using namespace Gen;
 	const int args = (int)(offsetof(MIPSState, vfpuDotArgs) - offsetof(MIPSState, f));
 
@@ -197,14 +198,16 @@ inline const u8 *GenerateX64VfpuDot(Gen::XEmitter *e, Gen::X64Reg ctx) {
 	// Inf or NaN: the C version, with x and y still in xmm0 and xmm1. The call can clobber registers
 	// that the call site didn't flush, so those are saved, around an aligned stack.
 	e->SetJumpTarget(special);
+	slowPathUnwind->Begin(e->GetCodePointer());
 	e->MOVUPS(MDisp(ctx, args), XMM0);
 	e->MOVUPS(MDisp(ctx, args + 16), XMM1);
-	e->PUSH(R8);
-	e->PUSH(R9);
-	e->PUSH(R10);
-	e->PUSH(R11);
-	e->PUSH(RBP);
+	static const X64Reg pushed[] = { R8, R9, R10, R11, RBP };
+	for (X64Reg reg : pushed) {
+		e->PUSH(reg);
+		slowPathUnwind->PushNonVol(e->GetCodePointer(), reg);
+	}
 	e->MOV(64, R(RBP), R(RSP));
+	slowPathUnwind->SetFramePointer(e->GetCodePointer(), RBP);
 	e->AND(64, R(RSP), Imm32(-16));
 	// xmm6-xmm13, and the shadow space Windows wants.
 	e->SUB(64, R(RSP), Imm32(8 * 16 + 32));
@@ -229,6 +232,7 @@ inline const u8 *GenerateX64VfpuDot(Gen::XEmitter *e, Gen::X64Reg ctx) {
 	e->POP(R9);
 	e->POP(R8);
 	e->RET();
+	slowPathUnwind->End(e->GetCodePointer());
 	return start;
 }
 

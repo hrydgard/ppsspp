@@ -490,4 +490,63 @@ int GetMemoryProtectPageSize() {
 	return pageSize;
 #endif
 }
+
+#ifdef _WIN32
+#if !PPSSPP_PLATFORM(UWP) && (PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(ARM64))
+// Windows 8 and later. Unlike a callback, the table is plain data that stack walkers outside the
+// process (like ETW's) can read.
+typedef DWORD (NTAPI *RtlAddGrowableFunctionTableFunc)(PVOID *, PRUNTIME_FUNCTION, DWORD, DWORD, ULONG_PTR, ULONG_PTR);
+typedef VOID (NTAPI *RtlDeleteGrowableFunctionTableFunc)(PVOID);
+
+static RtlAddGrowableFunctionTableFunc g_rtlAddGrowableFunctionTable;
+static RtlDeleteGrowableFunctionTableFunc g_rtlDeleteGrowableFunctionTable;
+
+static bool LoadGrowableFunctionTableFuncs() {
+	static bool loaded = false;
+	if (!loaded) {
+		HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+		if (ntdll) {
+			g_rtlAddGrowableFunctionTable = (RtlAddGrowableFunctionTableFunc)GetProcAddress(ntdll, "RtlAddGrowableFunctionTable");
+			g_rtlDeleteGrowableFunctionTable = (RtlDeleteGrowableFunctionTableFunc)GetProcAddress(ntdll, "RtlDeleteGrowableFunctionTable");
+		}
+		loaded = true;
+	}
+	return g_rtlAddGrowableFunctionTable && g_rtlDeleteGrowableFunctionTable;
+}
+
+void *RegisterFunctionTable(void *entries, uint32_t count, const uint8_t *base, size_t size) {
+	PRUNTIME_FUNCTION table = (PRUNTIME_FUNCTION)entries;
+	if (LoadGrowableFunctionTableFuncs()) {
+		void *handle = nullptr;
+		DWORD status = g_rtlAddGrowableFunctionTable(&handle, table, count, count, (ULONG_PTR)base, (ULONG_PTR)(base + size));
+		if (status != 0) {
+			ERROR_LOG(Log::JIT, "RtlAddGrowableFunctionTable failed: %08x", (uint32_t)status);
+			return nullptr;
+		}
+		return handle;
+	}
+	if (!RtlAddFunctionTable(table, count, (DWORD64)base)) {
+		ERROR_LOG(Log::JIT, "RtlAddFunctionTable failed");
+		return nullptr;
+	}
+	return table;
+}
+
+void UnregisterFunctionTable(void *table) {
+	if (!table)
+		return;
+	if (LoadGrowableFunctionTableFuncs())
+		g_rtlDeleteGrowableFunctionTable(table);
+	else
+		RtlDeleteFunctionTable((PRUNTIME_FUNCTION)table);
+}
+#else
+void *RegisterFunctionTable(void *entries, uint32_t count, const uint8_t *base, size_t size) {
+	return nullptr;
+}
+
+void UnregisterFunctionTable(void *table) {
+}
+#endif
+#endif // _WIN32
 #endif // !PPSSPP_PLATFORM(SWITCH)

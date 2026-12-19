@@ -58,6 +58,7 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	}
 	// The Media Engine runs for the slices MeCore::RunFor gives it, and leaves when one runs out.
 	const bool mediaEngine = mipsState->IsMediaEngine();
+	unwind_.clear();
 	// This will be used as a writable scratch area, always 32-bit accessible.
 	const u8 *start = AlignCodePage();
 	if (DebugProfilerEnabled()) {
@@ -159,7 +160,9 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 
 	uint32_t regs_to_save = Arm64Gen::ALL_CALLEE_SAVED;
 	uint32_t regs_to_save_fp = Arm64Gen::ALL_CALLEE_SAVED_FP;
-	fp_.ABI_PushRegisters(regs_to_save, regs_to_save_fp);
+	Arm64UnwindInfo dispatcherUnwind;
+	dispatcherUnwind.Begin(GetCodePtr());
+	fp_.ABI_PushRegisters(regs_to_save, regs_to_save_fp, &dispatcherUnwind);
 
 	// Fixed registers, these are always kept when in Jit context.
 	MOVP2R(MEMBASEREG, mipsState->space->base);
@@ -259,6 +262,7 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 
 	fp_.ABI_PopRegisters(regs_to_save, regs_to_save_fp);
 
+	dispatcherUnwind.EpilogRet(GetCodePtr());
 	RET();
 
 	hooks_.crashHandler = GetCodePtr();
@@ -266,6 +270,8 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 	MOVI2R(SCRATCH2, CORE_RUNTIME_ERROR);
 	STR(INDEX_UNSIGNED, SCRATCH2, SCRATCH1_64, 0);
 	B(quitLoop);
+	dispatcherUnwind.End(GetCodePtr());
+	unwind_.push_back(dispatcherUnwind);
 
 	// Generate some integer conversion funcs.
 	// MIPS order!
@@ -289,8 +295,12 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 		const bool isStore = op >= IROp::StoreKernel8;
 		kernelLoadStore_[i] = AlignCode16();
 		static const int SAVE_SIZE = 16 + 16 * 8 + 32 * 16;
+		Arm64UnwindInfo unwind;
+		unwind.Begin(GetCodePtr());
 		SUB(SP, SP, SAVE_SIZE);
+		unwind.Alloc(GetCodePtr(), SAVE_SIZE);
 		STP(INDEX_SIGNED, X29, X30, SP, 0);
+		unwind.SaveFpLr(GetCodePtr(), 0);
 		for (int r = 0; r < 16; r += 2)
 			STP(INDEX_SIGNED, (ARM64Reg)(X0 + r), (ARM64Reg)(X0 + r + 1), SP, 16 + r * 8);
 		for (int r = 0; r < 32; r += 2)
@@ -312,13 +322,21 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 			LDP(INDEX_SIGNED, (ARM64Reg)(X0 + r), (ARM64Reg)(X0 + r + 1), SP, 16 + r * 8);
 		LDP(INDEX_SIGNED, X29, X30, SP, 0);
 		ADD(SP, SP, SAVE_SIZE);
+		unwind.EpilogRet(GetCodePtr());
 		RET();
+		unwind.End(GetCodePtr());
+		unwind_.push_back(unwind);
 	}
 
-	vfpuDotSpecial_ = GenerateArm64VfpuDotSpecial(this, &fp_, CTXREG);
-	vfpuDot_ = GenerateArm64VfpuDotCall(this, &fp_, CTXREG, vfpuDotSpecial_);
-	for (int terms = 2; terms <= 4; terms++)
-		vfpuMultiDot_[terms] = GenerateArm64VfpuMultiDot(this, &fp_, CTXREG, terms);
+	Arm64UnwindInfo vfpuUnwind;
+	vfpuDotSpecial_ = GenerateArm64VfpuDotSpecial(this, &fp_, CTXREG, &vfpuUnwind);
+	unwind_.push_back(vfpuUnwind);
+	vfpuDot_ = GenerateArm64VfpuDotCall(this, &fp_, CTXREG, vfpuDotSpecial_, &vfpuUnwind);
+	unwind_.push_back(vfpuUnwind);
+	for (int terms = 2; terms <= 4; terms++) {
+		vfpuMultiDot_[terms] = GenerateArm64VfpuMultiDot(this, &fp_, CTXREG, terms, &vfpuUnwind);
+		unwind_.push_back(vfpuUnwind);
+	}
 
 	// Leave this at the end, add more stuff above.
 	if (enableDisasm) {
@@ -328,12 +346,17 @@ void Arm64JitBackend::GenerateFixedCode(MIPSState *mipsState) {
 		}
 	}
 
+	// Blocks run in the dispatcher's frame.
+	EmitUnwindInfo(dispatcherUnwind);
+
 	// Let's spare the pre-generated code from unprotect-reprotect.
 	AlignCodePage();
 	jitStartOffset_ = (int)(GetCodePtr() - start);
 	// Don't forget to zap the instruction cache! This must stay at the end of this function.
 	FlushIcache();
 	EndWrite();
+
+	RegisterUnwindInfo();
 
 	// Update our current cached rounding mode func, too.
 	UpdateFCR31(mipsState);

@@ -27,6 +27,133 @@
 namespace Arm64Gen
 {
 
+// Unwind codes, see "ARM64 exception handling" in Microsoft's documentation.
+void Arm64UnwindInfo::Begin(const u8 *start) {
+	start_ = start;
+	end_ = nullptr;
+	last_ = start;
+	codes_.clear();
+	epilogs_.clear();
+	phantom_ = false;
+}
+
+void Arm64UnwindInfo::Add(const u8 *after, std::initializer_list<u8> bytes) {
+	// Each code stands for exactly one prologue instruction, from the function's start.
+	_assert_msg_(after == last_ + 4, "Unwind code doesn't match one instruction");
+	last_ = after;
+	codes_.push_back(std::vector<u8>(bytes));
+}
+
+void Arm64UnwindInfo::SaveFpLrX(const u8 *after, int size) {
+	_assert_(size >= 8 && size <= 512 && (size & 7) == 0);
+	Add(after, { (u8)(0x80 | (size / 8 - 1)) });
+}
+
+void Arm64UnwindInfo::SaveFpLr(const u8 *after, int offset) {
+	_assert_(offset >= 0 && offset <= 504 && (offset & 7) == 0);
+	Add(after, { (u8)(0x40 | (offset / 8)) });
+}
+
+void Arm64UnwindInfo::SetFp(const u8 *after) {
+	Add(after, { 0xE1 });
+}
+
+void Arm64UnwindInfo::SaveRegPair(const u8 *after, ARM64Reg reg, int offset) {
+	int x = DecodeReg(reg) - 19;
+	_assert_(x >= 0 && x <= 9 && offset >= 0 && offset <= 504 && (offset & 7) == 0);
+	u16 code = 0xC800 | (x << 6) | (offset / 8);
+	Add(after, { (u8)(code >> 8), (u8)code });
+}
+
+void Arm64UnwindInfo::SaveReg(const u8 *after, ARM64Reg reg, int offset) {
+	int x = DecodeReg(reg) - 19;
+	_assert_(x >= 0 && x <= 11 && offset >= 0 && offset <= 504 && (offset & 7) == 0);
+	u16 code = 0xD000 | (x << 6) | (offset / 8);
+	Add(after, { (u8)(code >> 8), (u8)code });
+}
+
+void Arm64UnwindInfo::SaveRegX(const u8 *after, ARM64Reg reg, int size) {
+	int x = DecodeReg(reg) - 19;
+	_assert_(x >= 0 && x <= 11 && size >= 8 && size <= 256 && (size & 7) == 0);
+	u16 code = 0xD400 | (x << 5) | (size / 8 - 1);
+	Add(after, { (u8)(code >> 8), (u8)code });
+}
+
+void Arm64UnwindInfo::SaveFRegPair(const u8 *after, ARM64Reg reg, int offset) {
+	int x = DecodeReg(reg) - 8;
+	_assert_(x >= 0 && x <= 6 && offset >= 0 && offset <= 504 && (offset & 7) == 0);
+	u16 code = 0xD800 | (x << 6) | (offset / 8);
+	Add(after, { (u8)(code >> 8), (u8)code });
+}
+
+void Arm64UnwindInfo::Alloc(const u8 *after, int size) {
+	_assert_(size > 0 && (size & 15) == 0 && size < 2048 * 16);
+	if (size < 32 * 16) {
+		Add(after, { (u8)(size / 16) });
+	} else {
+		u16 code = 0xC000 | (size / 16);
+		Add(after, { (u8)(code >> 8), (u8)code });
+	}
+}
+
+void Arm64UnwindInfo::Nop(const u8 *after) {
+	Add(after, { 0xE3 });
+}
+
+void Arm64UnwindInfo::EpilogMirror(const u8 *start) {
+	epilogs_.push_back(Epilog{ (u32)((start - start_) / 4), true });
+}
+
+void Arm64UnwindInfo::EpilogRet(const u8 *ret) {
+	epilogs_.push_back(Epilog{ (u32)((ret - start_) / 4), false });
+}
+
+Arm64UnwindInfo Arm64UnwindInfo::InFrame(const u8 *start, const u8 *end) const {
+	Arm64UnwindInfo info = *this;
+	info.start_ = start;
+	info.end_ = end;
+	info.last_ = nullptr;
+	info.epilogs_.clear();
+	info.phantom_ = true;
+	return info;
+}
+
+std::vector<u8> Arm64UnwindInfo::Serialize() const {
+	std::vector<u8> codeBytes;
+	// A "phantom" prologue: end_c makes its length zero, and the codes after it describe the frame
+	// the code runs in.
+	if (phantom_)
+		codeBytes.push_back(0xE5);
+	// The codes go in reverse order, the last prologue instruction first.
+	for (auto it = codes_.rbegin(); it != codes_.rend(); ++it)
+		codeBytes.insert(codeBytes.end(), it->begin(), it->end());
+	const u32 endIndex = (u32)codeBytes.size();
+	// In an epilog, end stands for its ret.
+	codeBytes.push_back(0xE4);
+	while (codeBytes.size() & 3)
+		codeBytes.push_back(0xE4);
+
+	const size_t length = end_ - start_;
+	_assert_(length > 0 && (length & 3) == 0 && length <= MAX_FUNCTION_LENGTH);
+	const u32 codeWords = (u32)codeBytes.size() / 4;
+	_assert_(codeWords <= 31 && epilogs_.size() <= 31);
+
+	std::vector<u8> data;
+	auto push32 = [&](u32 v) {
+		for (int i = 0; i < 4; i++)
+			data.push_back((u8)(v >> (i * 8)));
+	};
+	// Function length in words, version 0, no exception data, epilog scopes listed below.
+	push32((u32)(length / 4) | ((u32)epilogs_.size() << 22) | (codeWords << 27));
+	for (const Epilog &epilog : epilogs_) {
+		// An epilog that mirrors the prologue shares its codes.
+		const u32 index = epilog.mirror ? 0 : endIndex;
+		push32(epilog.offset | (index << 22));
+	}
+	data.insert(data.end(), codeBytes.begin(), codeBytes.end());
+	return data;
+}
+
 const int kWRegSizeInBits = 32;
 const int kXRegSizeInBits = 64;
 
@@ -3988,7 +4115,7 @@ void ARM64FloatEmitter::FMLA(u8 size, ARM64Reg Rd, ARM64Reg Rn, ARM64Reg Rm, u8 
 	EmitVectorxElement(0, 2 | (size >> 6), L, 1, H, Rd, Rn, Rm);
 }
 
-void ARM64FloatEmitter::ABI_PushRegisters(uint32_t registers, uint32_t fp_registers) {
+void ARM64FloatEmitter::ABI_PushRegisters(uint32_t registers, uint32_t fp_registers, Arm64UnwindInfo *unwind) {
 	_assert_msg_((registers & 0x60000000) == 0, "ABI_PushRegisters: Do not include FP and LR, those are handled non-conditionally");
 
 	ARM64Reg gprs[32]{}, fprs[32]{};
@@ -4008,27 +4135,55 @@ void ARM64FloatEmitter::ABI_PushRegisters(uint32_t registers, uint32_t fp_regist
 	// Stack is required to be quad-word aligned.
 	if (stack_size < 256) {
 		m_emit->STP(INDEX_PRE, FP, LR, SP, -(s32)stack_size);
+		if (unwind)
+			unwind->SaveFpLrX(m_emit->GetCodePointer(), stack_size);
 	} else {
 		m_emit->SUB(SP, SP, stack_size);
+		if (unwind)
+			unwind->Alloc(m_emit->GetCodePointer(), stack_size);
 		m_emit->STP(INDEX_UNSIGNED, FP, LR, SP, 0);
+		if (unwind)
+			unwind->SaveFpLr(m_emit->GetCodePointer(), 0);
 	}
 	m_emit->MOVfromSP(X29);  // Set new frame pointer
+	if (unwind)
+		unwind->SetFp(m_emit->GetCodePointer());
 	int offset = 16;
 	for (int i = 0; i < num_gprs / 2; i++) {
 		m_emit->STP(INDEX_SIGNED, gprs[i*2], gprs[i*2+1], X29, offset);
+		if (unwind) {
+			if (gprs[i * 2] >= X19 && gprs[i * 2 + 1] == gprs[i * 2] + 1 && offset <= 504)
+				unwind->SaveRegPair(m_emit->GetCodePointer(), gprs[i * 2], offset);
+			else
+				unwind->Nop(m_emit->GetCodePointer());
+		}
 		offset += 16;
 	}
 	if (num_gprs & 1) {
 		m_emit->STR(INDEX_UNSIGNED, gprs[num_gprs - 1], X29, offset);
+		if (unwind) {
+			if (gprs[num_gprs - 1] >= X19 && offset <= 504)
+				unwind->SaveReg(m_emit->GetCodePointer(), gprs[num_gprs - 1], offset);
+			else
+				unwind->Nop(m_emit->GetCodePointer());
+		}
 		offset += 16;
 	}
 
 	for (int i = 0; i < num_fprs / 2; i++) {
 		STP(64, INDEX_SIGNED, fprs[i * 2], fprs[i * 2 + 1], SP, offset);
+		if (unwind) {
+			if (fprs[i * 2] >= D8 && fprs[i * 2] <= D14 && fprs[i * 2 + 1] == fprs[i * 2] + 1 && offset <= 504)
+				unwind->SaveFRegPair(m_emit->GetCodePointer(), fprs[i * 2], offset);
+			else
+				unwind->Nop(m_emit->GetCodePointer());
+		}
 		offset += 16;
 	}
 	if (num_fprs & 1) {
 		STR(64, INDEX_UNSIGNED, fprs[num_fprs - 1], X29, offset);
+		if (unwind)
+			unwind->Nop(m_emit->GetCodePointer());
 		offset += 16;
 	}
 	// Now offset should be == stack_size.
