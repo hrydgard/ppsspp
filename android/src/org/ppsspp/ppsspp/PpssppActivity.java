@@ -491,12 +491,8 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 
 		String extStorageState = Environment.getExternalStorageState();
 		String extStorageDir = Environment.getExternalStorageDirectory().getAbsolutePath();
-		// getExternalFilesDir(null) creates the directory if it's missing, a binder call to the storage service that has
-		// been slow enough to ANR, so build the path the same way it does. The SdCardPaths thread below creates it.
-		String externalFilesDir = "";
-		if (Environment.MEDIA_MOUNTED.equals(extStorageState)) {
-			externalFilesDir = extStorageDir + "/Android/data/" + getPackageName() + "/files";
-		}
+		File externalFiles = this.getExternalFilesDir(null);
+		String externalFilesDir = externalFiles == null ? "" : externalFiles.getAbsolutePath();
 		String nativeLibDir = appInfo.nativeLibraryDir;
 
 		Log.i(TAG, "Ext storage: " + extStorageState + " " + extStorageDir);
