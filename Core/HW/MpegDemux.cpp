@@ -49,11 +49,16 @@ void MpegDemux::DoState(PointerWrap &p) {
 	Do(p, len);
 	Do(p, audioChannel);
 	Do(p, readSize);
-	if ((p.mode == p.MODE_READ || p.mode == p.MODE_VERIFY) &&
-		(len != m_len || index < 0 || index > len || readSize < 0 || readSize > len)) {
+	// The buffer below is m_len long, so that has to match.
+	if ((p.mode == p.MODE_READ || p.mode == p.MODE_VERIFY) && len != m_len) {
 		ERROR_LOG(Log::SaveState, "Savestate loading error: invalid MPEG demux state");
 		p.SetError(p.ERROR_FAILURE);
 		return;
+	}
+	// Up to 1.20, the index started at the stream's offset unclamped, until the first demux() reset it.
+	if (p.mode == p.MODE_READ) {
+		index = std::clamp(index, 0, len);
+		readSize = std::clamp(readSize, 0, len);
 	}
 	m_index = index;
 	m_audioChannel = audioChannel;

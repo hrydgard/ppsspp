@@ -208,12 +208,11 @@ void VirtualDiscFileSystem::DoState(PointerWrap &p)
 		Do(p, fileList[i].fileName);
 		Do(p, fileList[i].firstBlock);
 		Do(p, fileList[i].totalSize);
-		// Same check as for the index file, these get opened under basePath.
+		// Same check as for the index file, these get opened under basePath. Up to 1.20 the index file could have
+		// them, so a file open on one stays closed, like one that fails to reopen.
 		if (HasParentDirComponent(fileList[i].fileName)) {
-			ERROR_LOG(Log::FileSystem, "Savestate has a file name with a parent directory reference");
-			p.SetError(p.ERROR_FAILURE);
+			WARN_LOG(Log::FileSystem, "Savestate has a file name with a parent directory reference");
 			fileList[i].fileName.clear();
-			return;
 		}
 	}
 
@@ -242,8 +241,8 @@ void VirtualDiscFileSystem::DoState(PointerWrap &p)
 			if (of.type != VFILETYPE_ISO) {
 				// A file opened without a file list entry is saved with index -1. The name isn't saved, so
 				// it stays closed, like a file that fails to reopen below.
-				if (of.fileIndex >= fileList.size()) {
-					ERROR_LOG(Log::FileSystem, "Savestate has an open file with no file list entry (index %d), leaving it closed", (int)of.fileIndex);
+				if (of.fileIndex >= fileList.size() || fileList[of.fileIndex].fileName.empty()) {
+					ERROR_LOG(Log::FileSystem, "Savestate has an open file with no usable file list entry (index %d), leaving it closed", (int)of.fileIndex);
 					entries[fd] = of;
 					continue;
 				}
