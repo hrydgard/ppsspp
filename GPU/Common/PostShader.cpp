@@ -181,6 +181,7 @@ void LoadPostShaderInfo(Draw::DrawContext *draw, const std::vector<Path> &direct
 					}
 					section.Get("60fps", &info.requires60fps);
 					section.Get("UsePreviousFrame", &info.usePreviousFrame);
+					section.Get("Sampler1", &info.sampler1Pass);
 
 					if (info.parent == "Off")
 						info.parent.clear();

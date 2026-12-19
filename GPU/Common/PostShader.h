@@ -31,6 +31,7 @@ struct ShaderInfo {
 	std::string section;  // ini file section. This is saved.
 	std::string name;     // Fancy display name.
 	std::string parent;   // Parent shader ini section name.
+	std::string sampler1Pass;  // Earlier pass in the chain to bind as sampler1 (ini section name). Empty: the game's image.
 
 	Path fragmentShaderFile;
 	Path vertexShaderFile;
