@@ -135,7 +135,7 @@ static int SetupVertexAttribs(VkVertexInputAttributeDescription attrs[], const D
 	return count;
 }
 
-static int SetupVertexAttribsPretransformed(VkVertexInputAttributeDescription attrs[], bool needsUV, bool needsColor1, bool needsFog) {
+static int SetupVertexAttribsPretransformed(VkVertexInputAttributeDescription attrs[], bool needsUV, bool needsColor1, bool needsFog, bool needsTexClamp) {
 	int count = 0;
 	VertexAttribSetup(&attrs[count++], DEC_FLOAT_4, offsetof(TransformedVertex, pos), PspAttributeLocation::POSITION);
 	if (needsUV) {
@@ -147,6 +147,9 @@ static int SetupVertexAttribsPretransformed(VkVertexInputAttributeDescription at
 	}
 	if (needsFog) {
 		VertexAttribSetup(&attrs[count++], DEC_FLOAT_1, offsetof(TransformedVertex, fog), PspAttributeLocation::NORMAL);
+	}
+	if (needsTexClamp) {
+		VertexAttribSetup(&attrs[count++], DEC_FLOAT_4, offsetof(TransformedVertex, texclamp), PspAttributeLocation::TEXCLAMP);
 	}
 	return count;
 }
@@ -307,7 +310,7 @@ static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, 
 	} else {
 		bool needsUV = true;
 		bool needsColor1 = vs->GetID().Bit(VS_BIT_LMODE);
-		attributeCount = SetupVertexAttribsPretransformed(attrs, needsUV, needsColor1, true);
+		attributeCount = SetupVertexAttribsPretransformed(attrs, needsUV, needsColor1, true, vs->GetID().Bit(VS_BIT_VERTEX_TEX_CLAMP));
 		vertexStride = (int)sizeof(TransformedVertex);
 	}
 
