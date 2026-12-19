@@ -15,6 +15,7 @@
 #include <thread>
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/GPU/Metal/MetalGraphicsContext.h"
+#include "Common/GPU/Vulkan/VulkanGraphicsContext.h"
 #include "Common/System/Request.h"
 #include "Common/System/System.h"
 #include "Common/Input/InputState.h"
@@ -686,13 +687,23 @@ static bool WritePickedImageData(NSData *data, NSString *targetFilename) {
 	keyboardInputView_ = [[KeyboardInputView alloc] initWithFrame:CGRectZero];
 	[self.view addSubview:keyboardInputView_];
 
-	graphicsContext = new MetalGraphicsContext();
 	std::string errorMessage;
-	if (!graphicsContext->InitAPI(nullptr, &g_Config.sVulkanDevice, &errorMessage)) {
-		delete graphicsContext;
-		graphicsContext = nullptr;  // The render loop and shutdown check for this.
-		// There's no other backend to fall back to.
-		ERROR_LOG(Log::System, "Failed to initialize graphics: %s", errorMessage.c_str());
+	if (g_Config.iGPUBackend == (int)GPUBackend::VULKAN) {
+		graphicsContext = new VulkanGraphicsContext();
+		if (!graphicsContext->InitAPI(nullptr, &g_Config.sVulkanDevice, &errorMessage)) {
+			ERROR_LOG(Log::System, "Failed to initialize Vulkan, falling back to Metal: %s", errorMessage.c_str());
+			delete graphicsContext;
+			graphicsContext = nullptr;
+			g_Config.iGPUBackend = (int)GPUBackend::METAL;
+		}
+	}
+	if (!graphicsContext) {
+		graphicsContext = new MetalGraphicsContext();
+		if (!graphicsContext->InitAPI(nullptr, &g_Config.sVulkanDevice, &errorMessage)) {
+			delete graphicsContext;
+			graphicsContext = nullptr;  // The render loop and shutdown check for this.
+			ERROR_LOG(Log::System, "Failed to initialize graphics: %s", errorMessage.c_str());
+		}
 	}
 
 	[self updateResolutionWithView:self.view];
