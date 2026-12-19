@@ -920,6 +920,16 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
 		}
 	}
 
+	// Like --vsh, when there's nothing else to start with. Without an XMB installed, it's ignored, and a
+	// debugger client expects the app as it normally starts.
+	if (boot_filename.empty() && g_Config.bLaunchXmbAtStartup && !cmdLineOptions.startScreen.has_value() && !cmdLineOptions.DebuggerPort().has_value()) {
+		boot_filename = GetVSHBootPath();
+		if (!boot_filename.empty()) {
+			INFO_LOG(Log::System, "Launching the XMB at startup");
+			skipLogo = true;
+		}
+	}
+
 	if (cmdLineOptions.log.has_value() && !cmdLineOptions.log.value().empty()) {
 		// Start logging immediately.
 		g_logManager.EnableOutput(LogOutput::File);
