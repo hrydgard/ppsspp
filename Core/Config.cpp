@@ -1485,7 +1485,7 @@ static constexpr ConfigSetting networkSettings[] = {
 		.Label(I18NCat::DEVELOPER, "Don't download infra-dns.json"),
 	ConfigSetting("proAdhocServerList", SETTING(g_Config, vCustomAdhocServerList), &emptyList, CfgFlag::DEFAULT),  // Customizable server list.
 	ConfigSetting("RelayAdhocServerList", SETTING(g_Config, vCustomAdhocServerListWithRelay), &emptyList, CfgFlag::DEFAULT),  // Customizable server list.
-	ConfigSetting("AdhocServerListUrl", SETTING(g_Config, sAdhocServerListUrl), "https://report.ppsspp.org/api/v1/adhoc-servers", CfgFlag::DEFAULT),  // URL for the server list. Can be set to a local path too.
+	ConfigSetting("AdhocServerListUrl", SETTING(g_Config, sAdhocServerListUrl), Config::ADHOC_SERVER_LIST_URL, CfgFlag::DEFAULT),  // URL for the server list. Can be set to a local path too.
 	ConfigSetting("EnableNetworkChat", SETTING(g_Config, bEnableNetworkChat), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::NETWORKING, "Enable network chat"),
 	ConfigSetting("ChatButtonPosition", SETTING(g_Config, iChatButtonPosition), (int)ScreenEdgePosition::BOTTOM_LEFT, CfgFlag::PER_GAME)
@@ -1914,8 +1914,8 @@ void Config::Load(const char *iniFileName, const char *controllerIniFilename) {
 	}
 
 	// The ini keeps the old default URL, so move it to the new one. A URL the user set stays.
-	if (sAdhocServerListUrl == "http://metadata.ppsspp.org/adhoc-servers.json") {
-		sAdhocServerListUrl = "https://report.ppsspp.org/api/v1/adhoc-servers";
+	if (sAdhocServerListUrl == ADHOC_SERVER_LIST_URL_STATIC) {
+		sAdhocServerListUrl = ADHOC_SERVER_LIST_URL;
 	}
 
 	if (iMaxRecent > 0) {

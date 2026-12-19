@@ -42,6 +42,7 @@
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/TimeUtil.h"
 #include "Common/Net/HTTPRequest.h"
+#include "Common/Net/HTTPClient.h"
 
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/Util/PortManager.h"
@@ -197,6 +198,11 @@ static bool ParseServerListEntriesJSON(std::string_view json) {
 	const JsonGet root = reader.root();
 
 	const JsonNode *servers = root.getArray("servers");
+	if (!servers) {
+		// Like an error object from the report server.
+		ERROR_LOG(Log::IO, "No servers in the adhoc server list JSON");
+		return false;
+	}
 
 	std::vector<AdhocServerListEntry> newList;
 
@@ -253,6 +259,37 @@ static void LoadFallbackServerList() {
 	g_serverListLoaded = true;
 }
 
+// The report server's list is https only (plain http gets redirected), so without https, use the
+// static list, which has the same servers without the monitor data.
+static std::string GetServerListUrl() {
+	const std::string &url = g_Config.sAdhocServerListUrl;
+	if (url == Config::ADHOC_SERVER_LIST_URL && !System_GetPropertyBool(SYSPROP_SUPPORTS_HTTPS)) {
+		return Config::ADHOC_SERVER_LIST_URL_STATIC;
+	}
+	return http::RemoveHttpsIfNeeded(url);
+}
+
+// If the download fails, or doesn't parse, tries the static list, then the one in assets.
+static void DownloadServerList(const std::string &url) {
+	const bool lastTry = url == Config::ADHOC_SERVER_LIST_URL_STATIC;
+	g_DownloadManager.StartDownload(url, Path(), http::RequestFlags::Cached15Min, nullptr, "adhoc-servers", [url, lastTry](http::Request &request) {
+		if (!request.Failed()) {
+			std::string json;
+			request.buffer().TakeAll(&json);
+			if (ParseServerListEntriesJSON(std::string_view(json.data(), json.size()))) {
+				INFO_LOG(Log::sceNet, "Successfully downloaded adhoc server list from %s", url.c_str());
+				return;
+			}
+		}
+		ERROR_LOG(Log::sceNet, "Failed to download adhoc server list from %s, falling back.", url.c_str());
+		if (lastTry) {
+			LoadFallbackServerList();
+		} else {
+			DownloadServerList(Config::ADHOC_SERVER_LIST_URL_STATIC);
+		}
+	});
+}
+
 void AdhocLoadServerList(AdhocLoadListMode loadMode) {
 	if (loadMode == AdhocLoadListMode::CacheOnlySync) {
 		std::lock_guard<std::mutex> guard(g_proAdhocServerListMutex);
@@ -265,36 +302,22 @@ void AdhocLoadServerList(AdhocLoadListMode loadMode) {
 	// There's currently no file:// support, as far as I remember.
 
 	if (startsWith(g_Config.sAdhocServerListUrl, "http")) {
+		const std::string url = GetServerListUrl();
 		if (loadMode == AdhocLoadListMode::CacheOnlySync) {
-			std::string json;
-			if (g_DownloadManager.ReadFileFromCache(g_Config.sAdhocServerListUrl, &json)) {
-				if (ParseServerListEntriesJSON(std::string_view(json.data(), json.size()))) {
+			// The static list's cache is from a time the other one failed.
+			for (const std::string &cachedUrl : { url, std::string(Config::ADHOC_SERVER_LIST_URL_STATIC) }) {
+				std::string json;
+				if (g_DownloadManager.ReadFileFromCache(cachedUrl, &json) && ParseServerListEntriesJSON(std::string_view(json.data(), json.size()))) {
 					g_serverListLoaded = true;
 					return;
 				}
 			}
-			INFO_LOG(Log::sceNet, "Failed to load cached adhoc server list %s from cache, falling back.", g_Config.sAdhocServerListUrl.c_str());
+			INFO_LOG(Log::sceNet, "Failed to load cached adhoc server list %s from cache, falling back.", url.c_str());
 			LoadFallbackServerList();
 			return;
 		}
 
-		// Download the list.
-		auto dl = g_DownloadManager.StartDownload(g_Config.sAdhocServerListUrl, Path(), http::RequestFlags::Cached15Min, nullptr, "adhoc-servers", [url = g_Config.sAdhocServerListUrl](http::Request &request) {
-			if (request.Failed()) {
-				ERROR_LOG(Log::sceNet, "Failed to download adhoc server list from %s, falling back.", url.c_str());
-				LoadFallbackServerList();
-				return;
-			}
-
-			INFO_LOG(Log::sceNet, "Successfully downloaded adhoc server list from %s", url.c_str());
-
-			std::string json;
-			request.buffer().TakeAll(&json);
-			if (!ParseServerListEntriesJSON(std::string_view(json.data(), json.size()))) {
-				LoadFallbackServerList();
-				return;
-			}
-		});
+		DownloadServerList(url);
 		g_serverListLoaded = true;
 	} else if (!g_Config.sAdhocServerListUrl.empty()) {
 		// Try to read local file.
