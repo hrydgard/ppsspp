@@ -299,7 +299,9 @@ uint32_t PackDepalBits(bool pixelMapped) {
 	// maybe we can share it somehow.
 	// TODO: Handle replaced textures.
 	bool bilinear = gstate.isMagnifyFilteringEnabled() && !pixelMapped;
-	switch (GetTextureFilteringSetting()) {
+	// GE_FORMAT_CLUT8 is a texture from memory, the other formats are framebuffers.
+	const int filtering = format == GE_FORMAT_CLUT8 ? GetTextureFilteringSetting() : GetFramebufferTextureFilteringSetting();
+	switch (filtering) {
 	case TEX_FILTER_FORCE_NEAREST:
 		bilinear = false;
 		break;

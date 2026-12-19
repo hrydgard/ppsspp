@@ -143,6 +143,16 @@ int GetTextureFilteringSetting() {
 	return g_Config.iTexFiltering;
 }
 
+int GetFramebufferTextureFilteringSetting() {
+	const int setting = GetTextureFilteringSetting();
+	// A framebuffer used as a texture is usually an effect, like a blur, bloom or depth of field drawn small and
+	// scaled up, and nearest turns it into blocks (Miami Vice: The Game, Sonic Rivals).
+	if (setting == TEX_FILTER_FORCE_NEAREST) {
+		return TEX_FILTER_AUTO;
+	}
+	return setting;
+}
+
 bool IsDepthTestEffectivelyDisabled() {
 	if (!gstate.isDepthTestEnabled())
 		return true;

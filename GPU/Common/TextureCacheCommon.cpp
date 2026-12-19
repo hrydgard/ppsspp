@@ -383,7 +383,7 @@ SamplerCacheKey GetFramebufferSamplingParams(const GEState &gstate, u16 bufferWi
 	key.texture3d = false;
 
 	// Filtering overrides from replacements or settings.
-	switch ((TextureFiltering)GetTextureFilteringSetting()) {
+	switch ((TextureFiltering)GetFramebufferTextureFilteringSetting()) {
 	case TEX_FILTER_AUTO:
 	case TEX_FILTER_AUTO_MAX_QUALITY:
 		if (pixelMapped) {
