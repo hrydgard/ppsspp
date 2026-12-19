@@ -2993,8 +2993,15 @@ static bool __KernelLoadExecFromPtr(MIPSState * mips, const u8 *data, size_t siz
 		option.attribute = module->nm.module_start_thread_attr;
 	if (module->nm.module_start_thread_priority != 0)
 		option.priority = module->nm.module_start_thread_priority;
-	if (module->nm.module_start_thread_stacksize != 0)
-		option.stacksize = module->nm.module_start_thread_stacksize;
+	if (module->nm.module_start_thread_stacksize != 0) {
+		// The root thread is set up without the checks sceKernelCreateThread does, and a broken or modified
+		// EBOOT can declare a stack too small to allocate.
+		if (module->nm.module_start_thread_stacksize >= 0x200) {
+			option.stacksize = module->nm.module_start_thread_stacksize;
+		} else {
+			ERROR_LOG_REPORT(Log::sceModule, "Ignoring root thread stack size %08x, too small", module->nm.module_start_thread_stacksize);
+		}
+	}
 
 	if (!g_runningVSH && LLEUtilityEnabled()) {
 		std::string err;
