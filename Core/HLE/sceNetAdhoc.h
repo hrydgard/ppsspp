@@ -102,6 +102,13 @@ enum class AdhocDataMode {
 	AemuPostoffice,
 };
 
+enum class AdhocServerStatus {
+	Unknown,  // Also when the list has no monitor data.
+	Up,
+	Partial,  // Only one of the two ports (ad hoc and relay) answered.
+	Down,
+};
+
 struct AdhocServerListEntry {
 	std::string name;
 	std::string host;
@@ -115,6 +122,14 @@ struct AdhocServerListEntry {
 	std::string statusWebUrl;
 	bool hidden = false;
 	AdhocDataMode mode = AdhocDataMode::P2P;
+
+	// From the "monitor" object the report server adds: checks it runs every 15 minutes. Any of it
+	// can be missing. The ping it measures is left out, since it's from the report server, not the player.
+	AdhocServerStatus status = AdhocServerStatus::Unknown;
+	int players = -1;  // -1 if not known.
+	float uptime24h = -1.0f;  // Percent, -1 if not known.
+	float uptime7d = -1.0f;
+	std::string lastUp;  // ISO 8601 UTC, the latest check the server answered. Empty if not known.
 };
 
 enum class AdhocLoadListMode {

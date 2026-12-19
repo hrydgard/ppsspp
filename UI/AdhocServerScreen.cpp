@@ -217,6 +217,78 @@ private:
 	bool hasRelay_ = false;
 };
 
+// A dot in the color of the server's status at the report server's latest check.
+class AdhocServerStatusDot : public UI::InertView {
+public:
+	AdhocServerStatusDot(AdhocServerStatus status, UI::LayoutParams *layoutParams)
+		: UI::InertView(layoutParams), status_(status) {}
+
+	void GetContentDimensions(const UIContext &dc, float &w, float &h) const override {
+		w = 16.0f;
+		h = 16.0f;
+	}
+	void Draw(UIContext &dc) override {
+		uint32_t color;
+		switch (status_) {
+		case AdhocServerStatus::Up: color = 0xFF40C040; break;
+		case AdhocServerStatus::Partial: color = 0xFF20C8E8; break;
+		default: color = 0xFF4040E0; break;
+		}
+		dc.Flush();
+		dc.BeginNoTex();
+		dc.Draw()->FillCircle(bounds_.centerX(), bounds_.centerY(), 6.0f, 20, color);
+		dc.Flush();
+		dc.Begin();
+	}
+	std::string DescribeText() const override;
+
+private:
+	AdhocServerStatus status_;
+};
+
+static std::string_view AdhocServerStatusText(AdhocServerStatus status) {
+	auto n = GetI18NCategory(I18NCat::NETWORKING);
+	switch (status) {
+	case AdhocServerStatus::Up: return n->T("Online");
+	case AdhocServerStatus::Partial: return n->T("Partly online");
+	case AdhocServerStatus::Down: return n->T("Offline");
+	default: return "";
+	}
+}
+
+std::string AdhocServerStatusDot::DescribeText() const {
+	return std::string(AdhocServerStatusText(status_));
+}
+
+// The name, with the status dot in front if the list has one.
+static UI::View *CreateServerNameLine(UI::ViewGroup *parent, const AdhocServerListEntry &entry, UI::View *nameView) {
+	using namespace UI;
+	if (entry.status == AdhocServerStatus::Unknown) {
+		return parent->Add(nameView);
+	}
+	LinearLayout *line = parent->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT)));
+	line->SetSpacing(6.0f);
+	line->Add(new AdhocServerStatusDot(entry.status, new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::G_VCENTER)));
+	return line->Add(nameView);
+}
+
+static void AddPlayerCount(UI::ViewGroup *parent, const AdhocServerListEntry &entry) {
+	using namespace UI;
+	if (entry.players < 0) {
+		return;
+	}
+	auto n = GetI18NCategory(I18NCat::NETWORKING);
+	parent->Add(new TextView(ApplySafeSubstitutions(n->T("players: %1"), entry.players), new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::G_VCENTER, Margins(10.0f, 0.0f))))->SetTextSize(TextSize::Small);
+}
+
+// "2026-12-19T10:15:00.000Z" as "2026-12-19 10:15 UTC".
+static std::string FormatMonitorTime(std::string_view iso) {
+	if (iso.size() < 16 || iso[10] != 'T') {
+		return std::string(iso);
+	}
+	return std::string(iso.substr(0, 10)) + " " + std::string(iso.substr(11, 5)) + " UTC";
+}
+
 AdhocServerCompactInfo::AdhocServerCompactInfo(const AdhocServerListEntry &entry, UI::LayoutParams *layoutParams)
 	: UI::LinearLayout(ORIENT_HORIZONTAL, layoutParams ? layoutParams : new UI::LinearLayoutParams(UI::FILL_PARENT, UI::WRAP_CONTENT)), entry_(entry) {
 	using namespace UI;
@@ -225,7 +297,7 @@ AdhocServerCompactInfo::AdhocServerCompactInfo(const AdhocServerListEntry &entry
 
 	LinearLayout *lines = Add(new LinearLayout(ORIENT_VERTICAL));
 	lines->SetSpacing(0.0f);
-	TextView *name = lines->Add(new TextView(entry.name));
+	CreateServerNameLine(lines, entry, new TextView(entry.name));
 
 	std::string secondLine = entry.host;
 	auto n = GetI18NCategory(I18NCat::NETWORKING);
@@ -236,6 +308,8 @@ AdhocServerCompactInfo::AdhocServerCompactInfo(const AdhocServerListEntry &entry
 	lines->Add(new TextView(secondLine))->SetTextSize(TextSize::Small)->SetWordWrap();
 
 	Add(new Spacer(0.0f, new LinearLayoutParams(1.0f)));
+
+	AddPlayerCount(this, entry);
 
 	if (entry.mode == AdhocDataMode::AemuPostoffice) {
 		TextView *relay = Add(new TextView(n->T("Relay"), new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::G_VCENTER, Margins(0.0))));
@@ -378,6 +452,20 @@ void AdhocServerInfoScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	}
 	content->Add(new HintView(entry_.description));
 
+	if (entry_.status != AdhocServerStatus::Unknown) {
+		std::string status(AdhocServerStatusText(entry_.status));
+		if (entry_.uptime24h >= 0.0f && entry_.uptime7d >= 0.0f) {
+			char uptime24h[16], uptime7d[16];
+			snprintf(uptime24h, sizeof(uptime24h), "%g%%", entry_.uptime24h);
+			snprintf(uptime7d, sizeof(uptime7d), "%g%%", entry_.uptime7d);
+			status += " - " + ApplySafeSubstitutions(ni->T("Uptime: %1 (24 hours), %2 (7 days)"), uptime24h, uptime7d);
+		}
+		content->Add(new TextView(status, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 0))))->SetTextSize(TextSize::Small)->SetWordWrap();
+		if (entry_.status != AdhocServerStatus::Up && !entry_.lastUp.empty()) {
+			content->Add(new TextView(ApplySafeSubstitutions(ni->T("Last online: %1"), FormatMonitorTime(entry_.lastUp)), new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 0))))->SetTextSize(TextSize::Small)->SetWordWrap();
+		}
+	}
+
 	LinearLayout *buttonStrip = content->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT)));
 	buttonStrip->SetSpacing(12);
 	if (!entry_.web.empty() || !entry_.discord.empty()) {
@@ -512,7 +600,8 @@ AdhocServerRow::AdhocServerRow(std::string *editValue, const AdhocServerListEntr
 
 	LinearLayout *lines = Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(Margins(0.0f, 5))));
 	lines->SetSpacing(0.0f);
-	ClickableTextView *name = lines->Add(new ClickableTextView(entry.name));
+	ClickableTextView *name = new ClickableTextView(entry.name);
+	CreateServerNameLine(lines, entry, name);
 	name->SetFocusable(true);
 	name->OnClick.Add([this](UI::EventParams &e) {
 		EventParams e2;
