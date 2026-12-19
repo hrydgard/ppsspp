@@ -1535,6 +1535,13 @@ if(TargetBin)
 				set(MACOSX_BUNDLE_BUNDLE_NAME "PPSSPP")
 				set(MACOSX_BUNDLE_GUI_IDENTIFIER org.ppsspp.ppsspp)
 			endif()
+			# The macOS bundle is the only frontend on this platform, so the
+			# product name doesn't need the build-system detail (issue #17362).
+			if(GOLD)
+				set(BUNDLE_OUTPUT_NAME "PPSSPPGold")
+			else()
+				set(BUNDLE_OUTPUT_NAME "PPSSPP")
+			endif()
 			set_source_files_properties(${ICON_PATH_ABS} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
 
 			# macOS 26 and later draw the light, dark and tinted app icons from an Icon Composer
@@ -1593,7 +1600,8 @@ if(TargetBin)
 			add_executable(${TargetBin} MACOSX_BUNDLE ${NativeAssets} ${BigFontAssets} ${UIImages} ${AssetCatalog} ${SHADER_FILES} ${THEME_FILE} ${DEBUGGER_FILES} ${WEB_UPLOAD_FILES} ${FLASH0_FILES} ${LANG_FILES} ${NativeAppSource} "ios/Launch Screen.storyboard" ios/PrivacyInfo.xcprivacy)
 		else()
 			add_executable(${TargetBin} MACOSX_BUNDLE ${ICON_PATH_ABS} ${NativeAssets} ${BigFontAssets} ${UIImages} ${SHADER_FILES} ${THEME_FILE} ${DEBUGGER_FILES} ${WEB_UPLOAD_FILES} ${FLASH0_FILES} ${LANG_FILES} ${NativeAppSource})
-			file(INSTALL "${CMAKE_SOURCE_DIR}/ext/vulkan/macOS/Frameworks/libMoltenVK.dylib" DESTINATION "${CMAKE_BINARY_DIR}/${TargetBin}.app/Contents/Frameworks/")
+			set_target_properties(${TargetBin} PROPERTIES OUTPUT_NAME "${BUNDLE_OUTPUT_NAME}")
+			file(INSTALL "${CMAKE_SOURCE_DIR}/ext/vulkan/macOS/Frameworks/libMoltenVK.dylib" DESTINATION "${CMAKE_BINARY_DIR}/${BUNDLE_OUTPUT_NAME}.app/Contents/Frameworks/")
 		endif()
 	elseif(WIN32)
 		add_executable(${TargetBin} WIN32 ${NativeAppSource})
