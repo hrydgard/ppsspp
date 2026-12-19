@@ -79,7 +79,7 @@ bool RequestManager::ReadFileFromCache(std::string_view url, std::string *data) 
 }
 
 std::shared_ptr<Request> RequestManager::StartDownload(std::string_view url, const Path &outfile, RequestFlags flags, const char *acceptMime, std::string_view name, RequestCompletionCallback completionCallback) {
-	const bool enableCache = !cacheDir_.empty() && (flags & RequestFlags::Cached24H);
+	const bool enableCache = !cacheDir_.empty() && (flags & RequestFlags::Cached15Min);
 
 	// Come up with a cache file path.
 	Path cacheFile = UrlToCachePath(url);
@@ -91,7 +91,7 @@ std::shared_ptr<Request> RequestManager::StartDownload(std::string_view url, con
 		time_t cacheFileTime;
 		if (File::GetModifTimeT(cacheFile, &cacheFileTime)) {
 			time_t now = (time_t)time_now_unix_utc();
-			if (cacheFileTime > now - 24 * 60 * 60) {
+			if (cacheFileTime > now - 15 * 60) {
 				// The file is new enough. Let's construct a fake, already finished download so we don't need
 				// to modify the calling code.
 				std::string contents;
