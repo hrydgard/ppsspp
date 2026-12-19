@@ -436,11 +436,13 @@ inline const u8 *GenerateArm64VfpuMultiDot(Arm64Gen::ARM64XEmitter *e, Arm64Gen:
 	e->MOVI2R(W4, 0);
 	e->MOVP2R(X16, &vfpu_multi_dot);
 	e->BLR(X16);
+	PopArm64VfpuDotCallerSaved(e, fp, 8, slowPathUnwind);
+	// From here sp and lr are back as the caller left them, as an unwinder assumes outside any frame.
+	// ctx may be one of the registers the call clobbered, so this comes after the pops.
+	slowPathUnwind->End(e->GetCodePointer());
 	e->ADDI2R(X16, ctx, result);
 	fp->LDR(128, INDEX_UNSIGNED, Q0, X16, 0);
-	PopArm64VfpuDotCallerSaved(e, fp, 8, slowPathUnwind);
 	e->B(done);
-	slowPathUnwind->End(e->GetCodePointer());
 	return start;
 }
 
