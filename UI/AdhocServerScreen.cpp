@@ -460,9 +460,9 @@ void AdhocServerInfoScreen::CreatePopupContents(UI::ViewGroup *parent) {
 			snprintf(uptime7d, sizeof(uptime7d), "%g%%", entry_.uptime7d);
 			status += " - " + ApplySafeSubstitutions(ni->T("Uptime: %1 (24 hours), %2 (7 days)"), uptime24h, uptime7d);
 		}
-		content->Add(new TextView(status, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 0))))->SetWordWrap();
+		content->Add(new TextView(status, new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 0))))->SetTextSize(TextSize::Small)->SetWordWrap();
 		if (entry_.status != AdhocServerStatus::Up && !entry_.lastUp.empty()) {
-			content->Add(new TextView(ApplySafeSubstitutions(ni->T("Last online: %1"), FormatMonitorTime(entry_.lastUp)), new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 0))))->SetWordWrap();
+			content->Add(new TextView(ApplySafeSubstitutions(ni->T("Last online: %1"), FormatMonitorTime(entry_.lastUp)), new LinearLayoutParams(FILL_PARENT, WRAP_CONTENT, Margins(12, 0))))->SetTextSize(TextSize::Small)->SetWordWrap();
 		}
 	}
 
@@ -622,8 +622,6 @@ AdhocServerRow::AdhocServerRow(std::string *editValue, const AdhocServerListEntr
 	lines->Add(new TextView(secondLine))->SetTextSize(TextSize::Small)->SetWordWrap();
 
 	Add(new Spacer(0.0f, new LinearLayoutParams(1.0f, Margins(0.0f, 5.0f))));
-
-	AddPlayerCount(this, entry);
 
 	if (entry.mode == AdhocDataMode::AemuPostoffice) {
 		TextView *relay = Add(new TextView(n->T("Relay"), new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity::G_VCENTER, Margins(10.0))));
