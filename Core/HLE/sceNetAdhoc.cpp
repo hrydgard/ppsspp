@@ -230,6 +230,23 @@ static bool ParseServerListEntriesJSON(std::string_view json) {
 		entry.statusXmlUrl = server.getStringOr("status_xml", "");
 		entry.statusWebUrl = server.getStringOr("status_web", "");
 
+		const JsonGet monitor = server.getDict("monitor");
+		if (monitor) {
+			const std::string_view status = monitor.getStringOr("status", "");
+			if (status == "up") {
+				entry.status = AdhocServerStatus::Up;
+			} else if (status == "partial") {
+				entry.status = AdhocServerStatus::Partial;
+			} else if (status == "down") {
+				entry.status = AdhocServerStatus::Down;
+			}
+			// Null fields aren't numbers, so they get the defaults.
+			entry.players = monitor.getInt("players", -1);
+			entry.uptime24h = (float)monitor.getFloat("uptime_24h", -1.0);
+			entry.uptime7d = (float)monitor.getFloat("uptime_7d", -1.0);
+			entry.lastUp = monitor.getStringOr("last_up", "");
+		}
+
 		if (entry.host.empty()) {
 			// Skipping invalid entry.
 			continue;
