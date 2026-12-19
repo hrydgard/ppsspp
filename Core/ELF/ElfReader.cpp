@@ -1080,7 +1080,7 @@ static bool CompanionElfFileMatchesModule(const Path &path, u64 fileSize, u32 mo
 	bool ok = fread(&header, sizeof(header), 1, f) == 1;
 	if (ok && header.e_shoff && (u64)header.e_shoff + (u64)header.e_shnum * header.e_shentsize <= fileSize) {
 		sectionHeaders.resize((size_t)header.e_shnum * header.e_shentsize);
-		ok = fseek(f, header.e_shoff, SEEK_SET) == 0 && (sectionHeaders.empty() || fread(sectionHeaders.data(), sectionHeaders.size(), 1, f) == 1);
+		ok = File::Fseek(f, header.e_shoff, SEEK_SET) == 0 && (sectionHeaders.empty() || fread(sectionHeaders.data(), sectionHeaders.size(), 1, f) == 1);
 	}
 	fclose(f);
 	if (!ok)
