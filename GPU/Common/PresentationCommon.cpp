@@ -1234,6 +1234,10 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 
 	PostShaderUniforms uniforms;
 	if (isFinalAtOutputResolution && previousFramebuffers_.empty()) {
+		if (postShaderOutput_) {
+			// u_texelDelta describes sampler0, which is the previous pass here.
+			draw_->GetFramebufferDimensions(postShaderOutput_, &lastWidth, &lastHeight);
+		}
 		CalculatePostShaderUniforms(lastWidth, lastHeight, (int)rc_.w, (int)rc_.h, &postShaderInfo_.back(), &uniforms);
 		draw_->UpdateDynamicUniformBuffer(&uniforms, sizeof(uniforms));
 		previousUniforms_ = uniforms;
