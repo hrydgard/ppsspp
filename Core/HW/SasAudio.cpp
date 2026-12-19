@@ -826,11 +826,13 @@ void SasInstance::DoState(PointerWrap &p) {
 		return;
 
 	Do(p, grainSize);
+	// The buffers below were saved at this size.
+	const int savedGrainSize = grainSize;
 	if (p.mode == p.MODE_READ) {
 		if (grainSize > PSP_SAS_MAX_GRAIN) {
-			ERROR_LOG(Log::SaveState, "Bad SAS grain size %d", grainSize);
-			p.SetError(p.ERROR_FAILURE);
-			return;
+			// Up to 1.20, sceSasSetGrain took any size. The mixer's buffers don't fit more.
+			WARN_LOG(Log::SaveState, "SAS grain size %d in savestate is too big, using %d", grainSize, PSP_SAS_MAX_GRAIN);
+			grainSize = PSP_SAS_MAX_GRAIN;
 		}
 		if (grainSize > 0) {
 			SetGrainSize(grainSize);
@@ -848,17 +850,26 @@ void SasInstance::DoState(PointerWrap &p) {
 	Do(p, sampleRate);
 	Do(p, outputMode);
 
-	// SetGrainSize() / ClearGrainSize() should've made our buffers match.
-	if (mixBuffer != NULL && grainSize > 0) {
-		DoArray(p, mixBuffer, grainSize * 2);
+	// SetGrainSize() / ClearGrainSize() should've made our buffers match, unless the grain was too big above.
+	// Then the saved contents are skipped.
+	auto doGrainBuffer = [&](s32 *buffer) {
+		if (savedGrainSize == grainSize) {
+			DoArray(p, buffer, grainSize * 2);
+		} else {
+			std::vector<s32> skipped(savedGrainSize * 2);
+			DoArray(p, skipped.data(), (int)skipped.size());
+		}
+	};
+	if (mixBuffer != NULL && savedGrainSize > 0) {
+		doGrainBuffer(mixBuffer);
 	}
-	if (sendBuffer != NULL && grainSize > 0) {
-		DoArray(p, sendBuffer, grainSize * 2);
+	if (sendBuffer != NULL && savedGrainSize > 0) {
+		doGrainBuffer(sendBuffer);
 	}
-	if (sendBuffer != NULL && grainSize > 0) {
+	if (sendBuffer != NULL && savedGrainSize > 0) {
 		// Backwards compat
-		int16_t *resampleBuf = new int16_t[grainSize * 4 + 3]();
-		DoArray(p, resampleBuf, grainSize * 4 + 3);
+		int16_t *resampleBuf = new int16_t[savedGrainSize * 4 + 3]();
+		DoArray(p, resampleBuf, savedGrainSize * 4 + 3);
 		delete[] resampleBuf;
 	}
 

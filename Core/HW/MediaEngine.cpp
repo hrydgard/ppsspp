@@ -177,14 +177,11 @@ void MediaEngine::DoState(PointerWrap &p) {
 
 	Do(p, m_ringbuffersize);
 
-	// The header ones index m_mpegheader. openContext() can leave the read position one past the end.
-	if (p.mode == p.MODE_READ && (m_mpegheaderSize < 0 || m_mpegheaderSize > (int)sizeof(m_mpegheader) || m_mpegheaderReadPos < 0)) {
-		ERROR_LOG(Log::SaveState, "MediaEngine: bad header size %d or position %d in savestate", m_mpegheaderSize, m_mpegheaderReadPos);
-		p.SetError(p.ERROR_FAILURE);
-		return;
-	}
-	if (p.mode == p.MODE_READ && m_mpegheaderReadPos > m_mpegheaderSize) {
-		m_mpegheaderReadPos = m_mpegheaderSize;
+	// The header ones index m_mpegheader. openContext() can leave the read position one past the end, and up to
+	// 1.20, a stream whose first open failed could take a negative header size from the stream data.
+	if (p.mode == p.MODE_READ) {
+		m_mpegheaderSize = std::clamp(m_mpegheaderSize, 0, (int)sizeof(m_mpegheader));
+		m_mpegheaderReadPos = std::clamp(m_mpegheaderReadPos, 0, m_mpegheaderSize);
 	}
 
 	u32 hasloadStream = m_pdata != nullptr;

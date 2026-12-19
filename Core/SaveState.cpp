@@ -1186,19 +1186,6 @@ int g_screenshotFailures;
 		if (g_Config.bHideStateWarnings)
 			return Status::SUCCESS;
 
-		if (IsStale()) {
-			// For anyone wondering why (too long to put on the screen in an osm):
-			// Using save states instead of saves simulates many hour play sessions.
-			// Sometimes this exposes game bugs that were rarely seen on real devices,
-			// because few people played on a real PSP for 10 hours straight.
-			callbackMessage = sc->T("Loaded. Save in game, restart, and load for less bugs.");
-			return Status::SUCCESS;
-		}
-		if (IsOldVersion()) {
-			// Save states also preserve bugs from old PPSSPP versions, so warn.
-			callbackMessage = sc->T("Loaded. Save in game, restart, and load for less bugs.");
-			return Status::SUCCESS;
-		}
 		// If the loaded state (saveDataGeneration) is older, the game may prevent saving again.
 		// This can happen with newer too, but ignore to/from 0 as a common likely safe case.
 		if (saveDataGeneration != lastSaveDataGeneration && saveDataGeneration != 0 && lastSaveDataGeneration != 0) {

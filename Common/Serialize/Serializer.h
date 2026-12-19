@@ -141,6 +141,11 @@ public:
 		return firstBadSectionTitle_;
 	}
 
+	// In MODE_MEASURE, the first section's 16-byte marker as Section() writes it, or nullptr if there was none.
+	const char *FirstSectionMarker() const {
+		return checkpoints_.empty() ? nullptr : checkpoints_[0].title;
+	}
+
 	// Same as DoVoid, except doesn't advance pointer if it doesn't match on read.
 	bool ExpectVoid(void *data, int size);
 	void DoVoid(void *data, int size);

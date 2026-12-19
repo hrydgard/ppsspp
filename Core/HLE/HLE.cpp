@@ -547,7 +547,14 @@ void HLEDoState(PointerWrap &p) {
 			Do(p, actionTypeID);
 			if (actionTypeID != -1) {
 				if (p.mode == p.MODE_READ) {
-					action = __KernelCreateAction(actionTypeID);
+					// The modules only restore their saved type IDs later, so the IDs here are looked up in this
+					// session's boot numbering. Up to 1.20 that had no exit callback type, which moved sceMpeg's,
+					// sceFont's and sceNet's up by one, and a state saved after loading such a state keeps its
+					// numbering. So the type is picked by the section name its state starts with.
+					if (!p.CheckRead(16)) {
+						return;
+					}
+					action = __KernelCreateActionForState(actionTypeID, *p.GetPPtr());
 					if (!action) {
 						ERROR_LOG(Log::SaveState, "Unable to load state: unknown action type %d", actionTypeID);
 						p.SetError(p.ERROR_FAILURE);

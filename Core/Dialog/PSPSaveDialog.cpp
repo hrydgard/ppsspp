@@ -1423,6 +1423,12 @@ void PSPSaveDialog::DoState(PointerWrap &p) {
 	}
 	Do(p, requestAddr);
 	Do(p, currentSelectedSave);
+	if (p.mode == p.MODE_READ) {
+		// SetPspParam() above listed the saves again, from what's on this memory stick now. For the delete-all list,
+		// that's every save there, so fewer than when the state was saved if any were deleted since.
+		const int count = hasParam ? param.GetFilenameCount() : 0;
+		currentSelectedSave = std::clamp(currentSelectedSave, 0, std::max(0, count - 1));
+	}
 	Do(p, yesnoChoice);
 	SaveIOStatus ioStatus = ioThreadStatus;
 	if (s > 2) {

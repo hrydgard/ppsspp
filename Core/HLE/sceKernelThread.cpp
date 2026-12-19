@@ -175,6 +175,28 @@ public:
 		return NULL;
 	}
 
+	bool actionTypeMatchesSection(int actionType, const u8 *marker) {
+		if (actionType < 0 || actionType >= (int)types_.size() || types_[actionType] == NULL) {
+			return false;
+		}
+		PSPAction *a = types_[actionType]();
+		u8 *ptr = nullptr;
+		PointerWrap measure(&ptr, PointerWrap::MODE_MEASURE);
+		a->DoState(measure);
+		delete a;
+		const char *title = measure.FirstSectionMarker();
+		return title != nullptr && memcmp(title, marker, 16) == 0;
+	}
+
+	int findActionTypeBySection(const u8 *marker) {
+		for (int i = 0; i < (int)types_.size(); i++) {
+			if (actionTypeMatchesSection(i, marker)) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
 	void DoState(PointerWrap &p) {
 		auto s = p.Section("MipsCallManager", 1);
 		if (!s)
@@ -594,6 +616,17 @@ void __KernelRestoreActionType(int actionType, ActionCreator creator) {
 }
 
 PSPAction *__KernelCreateAction(int actionType) {
+	return mipsCalls.createActionByType(actionType);
+}
+
+PSPAction *__KernelCreateActionForState(int actionType, const u8 *marker) {
+	if (!mipsCalls.actionTypeMatchesSection(actionType, marker)) {
+		const int found = mipsCalls.findActionTypeBySection(marker);
+		if (found >= 0) {
+			WARN_LOG(Log::SaveState, "Action type %d in savestate is %d here", actionType, found);
+			actionType = found;
+		}
+	}
 	return mipsCalls.createActionByType(actionType);
 }
 

@@ -461,6 +461,9 @@ u32 __KernelSetThreadRA(SceUID threadID, u32 nid);
 // Similar to Callback-s (NOT CallbackInfos) in JPCSP.
 typedef PSPAction *(*ActionCreator)();
 PSPAction *__KernelCreateAction(int actionType);
+// For an action in a savestate whose state starts at marker (a section's 16-byte marker). Before the modules have
+// restored their action types, the saved type may name another one, so this picks the type by its section name.
+PSPAction *__KernelCreateActionForState(int actionType, const u8 *marker);
 int __KernelRegisterActionType(ActionCreator creator);
 void __KernelRestoreActionType(int actionType, ActionCreator creator);
 

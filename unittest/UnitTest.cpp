@@ -134,6 +134,7 @@
 #include "Core/KeyMap.h"
 #include "Core/ControlMapper.h"
 #include "Core/HLE/sceCtrl.h"
+#include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceUsbMic.h"
 #include "Core/Util/MemStick.h"
 #include "Core/Util/StorageTest.h"
@@ -742,7 +743,69 @@ static std::vector<u8> SerializerBufferWithCount(int count, size_t totalSize) {
 	return buf;
 }
 
+// Two action types, for picking a pending action's type from a savestate by its section name.
+struct SerializerTestActionA : public PSPAction {
+	static PSPAction *Create() { return new SerializerTestActionA(); }
+	void run(MipsCall &call) override {}
+	void DoState(PointerWrap &p) override {
+		auto s = p.Section("TestActionA", 1);
+		if (!s)
+			return;
+		Do(p, value);
+	}
+	u32 value = 0;
+};
+
+struct SerializerTestActionB : public PSPAction {
+	static PSPAction *Create() { return new SerializerTestActionB(); }
+	void run(MipsCall &call) override {}
+	void DoState(PointerWrap &p) override {
+		auto s = p.Section("TestActionB", 1);
+		if (!s)
+			return;
+		Do(p, value);
+	}
+	u32 value = 0;
+};
+
+static bool TestSavestateActionTypes() {
+	const int typeA = __KernelRegisterActionType(&SerializerTestActionA::Create);
+	const int typeB = __KernelRegisterActionType(&SerializerTestActionB::Create);
+
+	SerializerTestActionB saved;
+	saved.value = 1234;
+	std::vector<u8> buf;
+	EXPECT_TRUE(SerializerWrite(&buf, [&](PointerWrap &p) { saved.DoState(p); }));
+
+	// The saved type ID is the one this session numbers B with: nothing changes.
+	PSPAction *action = __KernelCreateActionForState(typeB, buf.data());
+	EXPECT_TRUE(action != nullptr && action->actionTypeID == typeB);
+	delete action;
+
+	// The saved ID is A's here, as when a version numbered the types differently: the section name picks B.
+	action = __KernelCreateActionForState(typeA, buf.data());
+	EXPECT_TRUE(action != nullptr && action->actionTypeID == typeB);
+	if (action) {
+		EXPECT_EQ_INT((int)SerializerRead(buf, [&](PointerWrap &p) { action->DoState(p); }), (int)PointerWrap::ERROR_NONE);
+		EXPECT_EQ_INT((int)((SerializerTestActionB *)action)->value, 1234);
+	}
+	delete action;
+
+	// No type has the section: the saved ID is used, as before.
+	std::vector<u8> other;
+	SerializerTestState unknown;
+	EXPECT_TRUE(SerializerWrite(&other, [&](PointerWrap &p) { unknown.DoState(p); }));
+	action = __KernelCreateActionForState(typeA, other.data());
+	EXPECT_TRUE(action != nullptr && action->actionTypeID == typeA);
+	delete action;
+	return true;
+}
+
 bool TestSerializer() {
+	if (!TestSavestateActionTypes()) {
+		return false;
+	}
+
 	// Plain values and PODs survive a measure/write/read round trip, and the measure pass agrees
 	// with the write pass about the size.
 	{
