@@ -727,7 +727,8 @@ public:
 		if (mode != shaderDepalMode || (mode != ShaderDepalMode::OFF && texFormat != depalTextureFormat)) {
 			shaderDepalMode = mode;
 			depalTextureFormat = texFormat;
-			Dirty(DIRTY_FRAGMENTSHADER_STATE);
+			// The filtering in the depal uniform depends on the format (see PackDepalBits).
+			Dirty(DIRTY_FRAGMENTSHADER_STATE | DIRTY_DEPAL);
 		}
 	}
 
