@@ -23,8 +23,8 @@ inline bool needFragmentDepthClamp() {
 	return (gstate.getDepthRangeMin() == 0 || gstate.getDepthRangeMax() == 0xFFFF) && gstate.isDepthClipEnabled();
 }
 
-// These IDs are stored in the OpenGL and Vulkan shader caches on disk. Changing the bit layout or meaning
-// requires bumping CACHE_VERSION in both ShaderManagerGLES.cpp and ShaderManagerVulkan.cpp.
+// These IDs are stored in the OpenGL, Vulkan and Metal shader caches on disk. Changing the bit layout or meaning
+// requires bumping SHADER_CACHE_VERSION in ShaderCommon.h.
 
 // VS_BIT_LIGHT_UBERSHADER indicates that some groups of these will be
 // sent to the shader and processed there. This cuts down the number of shaders ("ubershader approach").
