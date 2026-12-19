@@ -23,6 +23,7 @@
 #include "Common/Math/CrossSIMD.h"
 #include <cmath>
 
+#include "Common/VR/PPSSPPVR.h"
 #include "Core/Config.h"
 #include "Core/HLE/sceCtrl.h"
 #include "Core/MemMap.h"
@@ -475,8 +476,9 @@ void UpdateCameraHacksForFrame() {
 		(g_Config.fCameraDistance != 0.0f || g_Config.fCameraHeight != 0.0f || g_Config.fCameraSide != 0.0f || g_Config.fCameraPitch != 0.0f);
 	gstate_c.cameraChanged = gstate_c.cameraOffsetActive ||
 		(gstate_c.cameraHacksActive && (g_Config.fFieldOfViewPercentage != 100.0f || g_Config.fProjectionAspectRatio != 1.0f));
-	if (gstate_c.cameraOffsetActive) {
-		// The offsets need the game's world scale and mirroring. Loaded here, so the hacks can be turned on in-game.
+	if (gstate_c.cameraOffsetActive || gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE)) {
+		// The offsets need the game's world scale and mirroring, and flat stereo's eye separation the scale.
+		// Loaded here, so the hacks can be turned on in-game.
 		PSP_CoreParameter().compat.LoadVR();
 	}
 }
@@ -490,24 +492,9 @@ const float *GetRenderViewMatrix(float temp[12]) {
 		return v;
 	}
 
-	// 2D draws keep the game's camera (Is2DVRObject).
+	// 2D draws keep the game's camera.
 	const float *p = gstate.projMatrix;
-	const float eps = 0.001f;
-	if (fabsf(fabsf(p[12]) - 1.0f) < eps && fabsf(fabsf(p[13]) - 1.0f) < eps && fabsf(fabsf(p[14]) - 1.0f) < eps) {
-		return v;
-	}
-	if ((fabsf(p[0]) > 10.0f && fabsf(p[5]) > 10.0f) || fabsf(p[15] - 1.0f) < eps) {
-		return v;
-	}
-	static const float identity[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
-	bool projIdentity = true;
-	for (int i = 0; i < 16; i++) {
-		if (fabsf(p[i] - identity[i]) > eps) {
-			projIdentity = false;
-			break;
-		}
-	}
-	if (projIdentity) {
+	if (IsProjection2D(p)) {
 		return v;
 	}
 
@@ -515,7 +502,8 @@ const float *GetRenderViewMatrix(float temp[12]) {
 	if (compat.IdentityViewHack) {
 		bool viewIdentity = true;
 		for (int i = 0; i < 12; i++) {
-			if (fabsf(v[i] - identity[(i / 3) * 4 + i % 3]) > eps) {
+			const float identity = (i % 4 == 0) ? 1.0f : 0.0f;
+			if (fabsf(v[i] - identity) > 0.001f) {
 				viewIdentity = false;
 				break;
 			}
@@ -535,7 +523,7 @@ const float *GetRenderViewMatrix(float temp[12]) {
 	}
 	const bool mirrorPitch = variant > 2;
 
-	const float scale = compat.UnitsPerMeter > 0.0f ? compat.UnitsPerMeter : 1.0f;
+	const float scale = GetWorldUnitsPerMeter();
 	const float pitch = g_Config.fCameraPitch * (3.14159265f / 180.0f);
 	const float s = sinf(pitch);
 	const float c = cosf(pitch);
