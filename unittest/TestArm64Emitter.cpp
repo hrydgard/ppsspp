@@ -298,6 +298,48 @@ bool TestArm64Emitter() {
 		EXPECT_EQ_HEX(instrs[1], 0x6EA0F800);
 	}
 
+	{
+		// Windows unwind data (.xdata) for the JIT dispatcher's frame, checked against the encodings
+		// in Microsoft's "ARM64 exception handling".
+		u32 buf[64];
+		ARM64XEmitter e((u8 *)buf, (u8 *)buf);
+		ARM64FloatEmitter efp(&e);
+		Arm64UnwindInfo unwind;
+		unwind.Begin(e.GetCodePointer());
+		efp.ABI_PushRegisters(ALL_CALLEE_SAVED, ALL_CALLEE_SAVED_FP, &unwind);
+		EXPECT_EQ_INT((int)(e.GetCodePointer() - (const u8 *)buf), 11 * 4);
+		efp.ABI_PopRegisters(ALL_CALLEE_SAVED, ALL_CALLEE_SAVED_FP);
+		unwind.EpilogRet(e.GetCodePointer());
+		(e.RET)();  // Parenthesized past UnitTest.h's RET macro.
+		unwind.End(e.GetCodePointer());
+
+		// The prologue's codes, last instruction first: save_fregp d14-d8, save_regp x27-x19, set_fp,
+		// save_fplr_x 160, end, then padding.
+		static const u8 codes[] = {
+			0xD9, 0x92, 0xD9, 0x10, 0xD8, 0x8E, 0xD8, 0x0C,
+			0xCA, 0x0A, 0xC9, 0x88, 0xC9, 0x06, 0xC8, 0x84, 0xC8, 0x02,
+			0xE1, 0x93, 0xE4, 0xE4, 0xE4, 0xE4,
+		};
+		auto word = [](const std::vector<u8> &v, size_t i) {
+			return (u32)(v[i] | (v[i + 1] << 8) | (v[i + 2] << 16) | (v[i + 3] << 24));
+		};
+
+		std::vector<u8> xdata = unwind.Serialize();
+		EXPECT_EQ_INT((int)xdata.size(), 8 + (int)sizeof(codes));
+		// 23 instructions, one epilog scope, 6 words of codes.
+		EXPECT_EQ_HEX(word(xdata, 0), 0x30400017);
+		// The epilog is the ret at instruction 22, with only the end (byte 20).
+		EXPECT_EQ_HEX(word(xdata, 4), (20 << 22) | 22);
+		EXPECT_TRUE(memcmp(&xdata[8], codes, sizeof(codes)) == 0);
+
+		// Blocks in the frame: a phantom prologue (end_c first), no epilogs.
+		std::vector<u8> phantom = unwind.InFrame((const u8 *)buf, (const u8 *)buf + 0x100).Serialize();
+		EXPECT_EQ_INT((int)phantom.size(), 4 + 24);
+		EXPECT_EQ_HEX(word(phantom, 0), 0x30000040);
+		EXPECT_EQ_INT(phantom[4], 0xE5);
+		EXPECT_TRUE(memcmp(&phantom[5], codes, 21) == 0);
+	}
+
 	printf("ARM64 emitter test completed!\n");
 	//emitter.ANDI2R(W1, W3, 0xFF00FF00FF00FF00ULL, INVALID_REG);
 	//RET(CheckLast(emitter, "00000000 and x1, x3, 0xFF00FF00FF00FF00"));

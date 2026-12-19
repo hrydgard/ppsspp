@@ -55,6 +55,12 @@ protected:
 	}
 
 private:
+	// Windows unwind info, so that profilers and debuggers can walk the stack through jitted code.
+	// Writes the .xdata of unwind_, and of blockFrame for the blocks, which start after it.
+	void EmitUnwindInfo(const Arm64Gen::Arm64UnwindInfo &blockFrame);
+	void RegisterUnwindInfo();
+	void UnregisterUnwindInfo();
+
 	void RestoreRoundingMode(bool force = false);
 	void ApplyRoundingMode(bool force = false);
 	void UpdateRoundingMode(bool force = false);
@@ -171,6 +177,12 @@ private:
 
 	// Note: mutable state used at runtime.
 	const u8 *currentRoundingFunc_ = nullptr;
+
+	// Functions in the fixed code that aren't leaves, in address order.
+	std::vector<Arm64Gen::Arm64UnwindInfo> unwind_;
+	// RUNTIME_FUNCTION entries: start and .xdata offsets from the base pointer.
+	std::vector<uint32_t> unwindTableData_;
+	void *unwindTable_ = nullptr;
 
 	int jitStartOffset_ = 0;
 	int compilingBlockNum_ = -1;

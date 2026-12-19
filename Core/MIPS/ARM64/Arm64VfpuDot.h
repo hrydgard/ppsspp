@@ -27,32 +27,59 @@
 
 namespace MIPSComp {
 
+// Saves what C may clobber around a call from the VFPU dot routines, from q(firstQ) up. The pushes and
+// pops mirror each other, one per instruction, with lr first, so that unwind can describe the frame.
+inline void PushArm64VfpuDotCallerSaved(Arm64Gen::ARM64XEmitter *e, Arm64Gen::ARM64FloatEmitter *fp, int firstQ, Arm64Gen::Arm64UnwindInfo *unwind) {
+	using namespace Arm64Gen;
+	e->STR(INDEX_PRE, X30, SP, -16);
+	unwind->SaveRegX(e->GetCodePointer(), X30, 16);
+	// The rest needn't be restored by an unwinder, so they're just allocations to it.
+	e->STR(INDEX_PRE, X18, SP, -16);
+	unwind->Alloc(e->GetCodePointer(), 16);
+	for (int i = 0; i < 16; i += 2) {
+		e->STP(INDEX_PRE, (ARM64Reg)(X0 + i), (ARM64Reg)(X0 + i + 1), SP, -16);
+		unwind->Alloc(e->GetCodePointer(), 16);
+	}
+	for (int i = firstQ; i < 32; i += 2) {
+		fp->STP(128, INDEX_PRE, (ARM64Reg)(Q0 + i), (ARM64Reg)(Q0 + i + 1), SP, -32);
+		unwind->Alloc(e->GetCodePointer(), 32);
+	}
+}
+
+inline void PopArm64VfpuDotCallerSaved(Arm64Gen::ARM64XEmitter *e, Arm64Gen::ARM64FloatEmitter *fp, int firstQ, Arm64Gen::Arm64UnwindInfo *unwind) {
+	using namespace Arm64Gen;
+	unwind->EpilogMirror(e->GetCodePointer());
+	for (int i = 30; i >= firstQ; i -= 2)
+		fp->LDP(128, INDEX_POST, (ARM64Reg)(Q0 + i), (ARM64Reg)(Q0 + i + 1), SP, 32);
+	for (int i = 14; i >= 0; i -= 2)
+		e->LDP(INDEX_POST, (ARM64Reg)(X0 + i), (ARM64Reg)(X0 + i + 1), SP, 16);
+	e->LDR(INDEX_POST, X18, SP, 16);
+	e->LDR(INDEX_POST, X30, SP, 16);
+}
+
 // Generates the routine for the inf and NaN dot products: vfpu_dot_reference() of the two Vec4s in
 // mips->vfpuDotArgs, written to mips->vfpuDotResult. ctx holds the MIPSState pointer. It clobbers
 // q0-q3, x16, x17, x30 and the flags, which the IR JIT keeps free of guest state, and preserves
 // everything else.
-inline const u8 *GenerateArm64VfpuDotSpecial(Arm64Gen::ARM64XEmitter *e, Arm64Gen::ARM64FloatEmitter *fp, Arm64Gen::ARM64Reg ctx) {
+inline const u8 *GenerateArm64VfpuDotSpecial(Arm64Gen::ARM64XEmitter *e, Arm64Gen::ARM64FloatEmitter *fp, Arm64Gen::ARM64Reg ctx, Arm64Gen::Arm64UnwindInfo *unwind = nullptr) {
 	using namespace Arm64Gen;
 	const s32 args = (s32)offsetof(MIPSState, vfpuDotArgs);
 	const s32 result = (s32)offsetof(MIPSState, vfpuDotResult);
+	Arm64UnwindInfo unused;
+	if (!unwind)
+		unwind = &unused;
 
 	const u8 *start = e->AlignCode16();
-	for (int i = 0; i < 16; i += 2)
-		e->STP(INDEX_PRE, (ARM64Reg)(X0 + i), (ARM64Reg)(X0 + i + 1), SP, -16);
-	e->STP(INDEX_PRE, X18, X30, SP, -16);
-	for (int i = 4; i < 32; i += 2)
-		fp->STP(128, INDEX_PRE, (ARM64Reg)(Q0 + i), (ARM64Reg)(Q0 + i + 1), SP, -32);
+	unwind->Begin(start);
+	PushArm64VfpuDotCallerSaved(e, fp, 4, unwind);
 	e->ADDI2R(X0, ctx, args);
 	e->ADDI2R(X1, ctx, args + 16);
 	e->MOVP2R(X16, &vfpu_dot_reference);
 	e->BLR(X16);
 	fp->STR(32, INDEX_UNSIGNED, S0, ctx, result);
-	for (int i = 30; i >= 4; i -= 2)
-		fp->LDP(128, INDEX_POST, (ARM64Reg)(Q0 + i), (ARM64Reg)(Q0 + i + 1), SP, 32);
-	e->LDP(INDEX_POST, X18, X30, SP, 16);
-	for (int i = 14; i >= 0; i -= 2)
-		e->LDP(INDEX_POST, (ARM64Reg)(X0 + i), (ARM64Reg)(X0 + i + 1), SP, 16);
+	PopArm64VfpuDotCallerSaved(e, fp, 4, unwind);
 	e->RET();
+	unwind->End(e->GetCodePointer());
 	return start;
 }
 
@@ -62,8 +89,12 @@ inline const u8 *GenerateArm64VfpuDotSpecial(Arm64Gen::ARM64XEmitter *e, Arm64Ge
 // inf and NaN path first, so the branch to it can come last, and the multiplies start right away.
 // It clobbers q0-q6, x0-x3, x16, x17, x30 and the flags, and saves nothing: the call site flushes
 // whatever of those holds guest state, which in most blocks is nothing.
-inline const u8 *GenerateArm64VfpuDotCall(Arm64Gen::ARM64XEmitter *e, Arm64Gen::ARM64FloatEmitter *fp, Arm64Gen::ARM64Reg ctx, const u8 *special) {
+// The path that calls special gets its frame in slowPathUnwind, if given.
+inline const u8 *GenerateArm64VfpuDotCall(Arm64Gen::ARM64XEmitter *e, Arm64Gen::ARM64FloatEmitter *fp, Arm64Gen::ARM64Reg ctx, const u8 *special, Arm64Gen::Arm64UnwindInfo *slowPathUnwind = nullptr) {
 	using namespace Arm64Gen;
+	Arm64UnwindInfo unused;
+	if (!slowPathUnwind)
+		slowPathUnwind = &unused;
 	auto D = [](ARM64Reg q) { return EncodeRegToDouble(q); };
 	const ARM64Reg emax = W16, sum = W17, sign = W0, m = W1, t2 = W2, t3 = W3;
 
@@ -157,11 +188,15 @@ inline const u8 *GenerateArm64VfpuDotCall(Arm64Gen::ARM64XEmitter *e, Arm64Gen::
 
 	// The operands are already in mips->vfpuDotArgs.
 	e->SetJumpTarget(specialBranch);
+	slowPathUnwind->Begin(e->GetCodePointer());
 	e->STR(INDEX_PRE, X30, SP, -16);
+	slowPathUnwind->SaveRegX(e->GetCodePointer(), X30, 16);
 	e->BL(special);
-	e->LDR(INDEX_POST, X30, SP, 16);
 	e->LDR(INDEX_UNSIGNED, W1, ctx, offsetof(MIPSState, vfpuDotResult));
+	slowPathUnwind->EpilogMirror(e->GetCodePointer());
+	e->LDR(INDEX_POST, X30, SP, 16);
 	e->RET();
+	slowPathUnwind->End(e->GetCodePointer());
 	return start;
 }
 
@@ -181,8 +216,12 @@ inline u32 Arm64VfpuMultiDotClobbers(int terms) {
 	return mask;
 }
 
-inline const u8 *GenerateArm64VfpuMultiDot(Arm64Gen::ARM64XEmitter *e, Arm64Gen::ARM64FloatEmitter *fp, Arm64Gen::ARM64Reg ctx, int terms) {
+// The path that calls vfpu_multi_dot() gets its frame in slowPathUnwind, if given.
+inline const u8 *GenerateArm64VfpuMultiDot(Arm64Gen::ARM64XEmitter *e, Arm64Gen::ARM64FloatEmitter *fp, Arm64Gen::ARM64Reg ctx, int terms, Arm64Gen::Arm64UnwindInfo *slowPathUnwind = nullptr) {
 	using namespace Arm64Gen;
+	Arm64UnwindInfo unused;
+	if (!slowPathUnwind)
+		slowPathUnwind = &unused;
 	const s32 args = (s32)offsetof(MIPSState, vfpuMultiDotArgs);
 	const s32 result = (s32)offsetof(MIPSState, vfpuMultiDotResult);
 	auto D = [](ARM64Reg q) { return EncodeRegToDouble(q); };
@@ -387,11 +426,9 @@ inline const u8 *GenerateArm64VfpuMultiDot(Arm64Gen::ARM64XEmitter *e, Arm64Gen:
 	fp->STP(128, INDEX_SIGNED, Q0, Q1, X16, 0);
 	fp->STP(128, INDEX_SIGNED, Q2, Q3, X16, 32);
 	fp->STR(128, INDEX_UNSIGNED, Q4, X16, 64);
-	for (int i = 0; i < 16; i += 2)
-		e->STP(INDEX_PRE, (ARM64Reg)(X0 + i), (ARM64Reg)(X0 + i + 1), SP, -16);
-	e->STP(INDEX_PRE, X18, X30, SP, -16);
-	for (int i = 8; i < 32; i += 2)
-		fp->STP(128, INDEX_PRE, (ARM64Reg)(Q0 + i), (ARM64Reg)(Q0 + i + 1), SP, -32);
+	// The frame starts here, as a function of its own to an unwinder.
+	slowPathUnwind->Begin(e->GetCodePointer());
+	PushArm64VfpuDotCallerSaved(e, fp, 8, slowPathUnwind);
 	e->ADDI2R(X0, ctx, result);
 	e->ADDI2R(X1, ctx, args);
 	e->ADDI2R(X2, ctx, args + 64);
@@ -399,14 +436,11 @@ inline const u8 *GenerateArm64VfpuMultiDot(Arm64Gen::ARM64XEmitter *e, Arm64Gen:
 	e->MOVI2R(W4, 0);
 	e->MOVP2R(X16, &vfpu_multi_dot);
 	e->BLR(X16);
-	for (int i = 30; i >= 8; i -= 2)
-		fp->LDP(128, INDEX_POST, (ARM64Reg)(Q0 + i), (ARM64Reg)(Q0 + i + 1), SP, 32);
-	e->LDP(INDEX_POST, X18, X30, SP, 16);
-	for (int i = 14; i >= 0; i -= 2)
-		e->LDP(INDEX_POST, (ARM64Reg)(X0 + i), (ARM64Reg)(X0 + i + 1), SP, 16);
 	e->ADDI2R(X16, ctx, result);
 	fp->LDR(128, INDEX_UNSIGNED, Q0, X16, 0);
+	PopArm64VfpuDotCallerSaved(e, fp, 8, slowPathUnwind);
 	e->B(done);
+	slowPathUnwind->End(e->GetCodePointer());
 	return start;
 }
 

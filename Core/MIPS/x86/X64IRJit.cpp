@@ -88,61 +88,18 @@ void X64JitBackend::EmitUnwindInfo(const X64UnwindInfo &blockFrame) {
 #endif
 }
 
-#if X64JIT_UNWIND_TABLE
-// Windows 8 and later. Unlike a callback, the table is plain data that stack walkers outside the
-// process (like ETW's) can read.
-typedef DWORD (NTAPI *RtlAddGrowableFunctionTableFunc)(PVOID *, PRUNTIME_FUNCTION, DWORD, DWORD, ULONG_PTR, ULONG_PTR);
-typedef VOID (NTAPI *RtlDeleteGrowableFunctionTableFunc)(PVOID);
-
-static RtlAddGrowableFunctionTableFunc g_rtlAddGrowableFunctionTable;
-static RtlDeleteGrowableFunctionTableFunc g_rtlDeleteGrowableFunctionTable;
-
-static bool LoadGrowableFunctionTableFuncs() {
-	static bool loaded = false;
-	if (!loaded) {
-		HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-		if (ntdll) {
-			g_rtlAddGrowableFunctionTable = (RtlAddGrowableFunctionTableFunc)GetProcAddress(ntdll, "RtlAddGrowableFunctionTable");
-			g_rtlDeleteGrowableFunctionTable = (RtlDeleteGrowableFunctionTableFunc)GetProcAddress(ntdll, "RtlDeleteGrowableFunctionTable");
-		}
-		loaded = true;
-	}
-	return g_rtlAddGrowableFunctionTable && g_rtlDeleteGrowableFunctionTable;
-}
-#endif
-
 void X64JitBackend::RegisterUnwindInfo() {
 	UnregisterUnwindInfo();
 #if X64JIT_UNWIND_TABLE
 	static_assert(sizeof(RUNTIME_FUNCTION) == 3 * sizeof(uint32_t), "RUNTIME_FUNCTION layout");
-	if (unwindTableData_.empty())
-		return;
-	PRUNTIME_FUNCTION table = (PRUNTIME_FUNCTION)unwindTableData_.data();
-	DWORD count = (DWORD)(unwindTableData_.size() / 3);
-	if (LoadGrowableFunctionTableFuncs()) {
-		ULONG_PTR base = (ULONG_PTR)GetBasePtr();
-		DWORD status = g_rtlAddGrowableFunctionTable(&unwindTable_, table, count, count, base, base + GetRegionSize());
-		if (status != 0) {
-			ERROR_LOG(Log::JIT, "RtlAddGrowableFunctionTable failed: %08x", (uint32_t)status);
-			unwindTable_ = nullptr;
-		}
-	} else if (RtlAddFunctionTable(table, count, (DWORD64)GetBasePtr())) {
-		unwindTable_ = table;
-	} else {
-		ERROR_LOG(Log::JIT, "RtlAddFunctionTable failed");
-	}
+	if (!unwindTableData_.empty())
+		unwindTable_ = RegisterFunctionTable(unwindTableData_.data(), (uint32_t)(unwindTableData_.size() / 3), GetBasePtr(), GetRegionSize());
 #endif
 }
 
 void X64JitBackend::UnregisterUnwindInfo() {
 #if X64JIT_UNWIND_TABLE
-	if (!unwindTable_)
-		return;
-	if (LoadGrowableFunctionTableFuncs()) {
-		g_rtlDeleteGrowableFunctionTable(unwindTable_);
-	} else {
-		RtlDeleteFunctionTable((PRUNTIME_FUNCTION)unwindTable_);
-	}
+	UnregisterFunctionTable(unwindTable_);
 	unwindTable_ = nullptr;
 #endif
 }

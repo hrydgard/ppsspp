@@ -57,6 +57,14 @@ void FreeAlignedMemory(void* ptr);
 
 int GetMemoryProtectPageSize();
 
+#ifdef _WIN32
+// Registers count RUNTIME_FUNCTION entries for jitted code in [base, base + size), so that stack
+// walkers (profilers, debuggers, exception dispatch) can step over its frames. The entries must stay
+// alive and unchanged until UnregisterFunctionTable(). Returns nullptr on failure.
+void *RegisterFunctionTable(void *entries, uint32_t count, const uint8_t *base, size_t size);
+void UnregisterFunctionTable(void *table);
+#endif
+
 // A buffer that uses aligned memory. Can be useful for image processing.
 template <typename T, size_t A>
 class AlignedVector {

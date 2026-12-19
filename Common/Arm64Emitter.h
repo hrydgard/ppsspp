@@ -5,6 +5,8 @@
 #pragma once
 
 #include <functional>
+#include <initializer_list>
+#include <vector>
 
 #include "Common/ArmCommon.h"
 #include "Common/BitSet.h"
@@ -355,6 +357,76 @@ public:
 		}
 		return 0;
 	}
+};
+
+// Describes a jitted function as Windows ARM64 unwind data (.xdata), so that stack walkers
+// (profilers, debuggers) can step over its frame. The prologue starts at the function's start, and
+// each method records the one instruction just emitted, with the code pointer after it.
+class Arm64UnwindInfo {
+public:
+	void Begin(const u8 *start);
+	// stp x29, lr, [sp, #-size]!
+	void SaveFpLrX(const u8 *after, int size);
+	// stp x29, lr, [sp, #offset]
+	void SaveFpLr(const u8 *after, int offset);
+	// mov x29, sp
+	void SetFp(const u8 *after);
+	// stp reg, reg+1, [sp, #offset], reg from x19.
+	void SaveRegPair(const u8 *after, ARM64Reg reg, int offset);
+	// str reg, [sp, #offset], reg from x19 (lr included).
+	void SaveReg(const u8 *after, ARM64Reg reg, int offset);
+	// str reg, [sp, #-size]!, reg from x19 (lr included).
+	void SaveRegX(const u8 *after, ARM64Reg reg, int size);
+	// stp dreg, dreg+1, [sp, #offset], dreg from d8.
+	void SaveFRegPair(const u8 *after, ARM64Reg reg, int offset);
+	// sp -= size in one instruction, like a sub or a pre-indexed store of registers that needn't be
+	// restored.
+	void Alloc(const u8 *after, int size);
+	// An instruction that needs no unwinding, or saves something that needn't be restored.
+	void Nop(const u8 *after);
+
+	// An epilog that mirrors the prologue exactly, instruction for instruction, then returns (or
+	// branches away).
+	void EpilogMirror(const u8 *start);
+	// The ret of an epilog whose earlier instructions left sp alone.
+	void EpilogRet(const u8 *ret);
+
+	void End(const u8 *end) {
+		end_ = end;
+	}
+
+	// The same frame for code that runs inside it without a prologue or epilogs of its own, like
+	// jitted blocks running in the dispatcher's frame.
+	Arm64UnwindInfo InFrame(const u8 *start, const u8 *end) const;
+
+	// The .xdata record, 4-byte aligned. The function can be at most 1MB long.
+	std::vector<u8> Serialize() const;
+
+	const u8 *Start() const {
+		return start_;
+	}
+	const u8 *End() const {
+		return end_;
+	}
+
+	// The largest function length one record can describe.
+	static constexpr size_t MAX_FUNCTION_LENGTH = 0x3FFFF * 4;
+
+private:
+	void Add(const u8 *after, std::initializer_list<u8> bytes);
+
+	struct Epilog {
+		u32 offset;
+		bool mirror;
+	};
+
+	const u8 *start_ = nullptr;
+	const u8 *end_ = nullptr;
+	const u8 *last_ = nullptr;
+	// The codes in prologue order, one per instruction, each in its own big-endian bytes.
+	std::vector<std::vector<u8>> codes_;
+	std::vector<Epilog> epilogs_;
+	bool phantom_ = false;
 };
 
 class ARM64XEmitter
@@ -1046,7 +1118,8 @@ public:
 	void MOVI2FDUP(ARM64Reg Rd, float value, ARM64Reg scratch = INVALID_REG, bool negate = false);
 
 	// ABI related
-	void ABI_PushRegisters(uint32_t gpr_registers, uint32_t fp_registers);
+	// Records the prologue in unwind if given.
+	void ABI_PushRegisters(uint32_t gpr_registers, uint32_t fp_registers, Arm64UnwindInfo *unwind = nullptr);
 	void ABI_PopRegisters(uint32_t gpr_registers, uint32_t fp_registers);
 
 private:
