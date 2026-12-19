@@ -78,5 +78,6 @@ void main() {
 		res.x = -sp;
 	}
 
-	gl_FragColor = vec4(texture2D(sampler1, center + res * u_texelDelta).rgb, 1.0);
+	// The alpha marks recolored subpixels for scalefx_lines.fsh.
+	gl_FragColor = vec4(texture2D(sampler1, center + res * u_texelDelta).rgb, sp > 0.5 ? 254.0 / 255.0 : 1.0);
 }

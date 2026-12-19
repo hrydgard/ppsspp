@@ -1,12 +1,13 @@
 # Multi-pass upscaling shaders: xBR-lv2, xBRZ and ScaleFX
 
-Three post-processing upscalers that split their work over several passes:
+Four post-processing upscalers that split their work over several passes:
 
 | Shader | Passes | Status |
 |---|---|---|
 | **5xBR lv2 Upscaler (multi-pass)** | 3 | Same image as the existing 5xBR lv2, which stays available |
 | **xBRZ Upscaler (multi-pass)** | 3 | New as a post shader (it was only a texture upscaler), works at any output size |
 | **ScaleFX Upscaler (multi-pass)** | 7 | New |
+| **ScaleFX Smooth Upscaler (multi-pass)** | 8 | New, ScaleFX with smooth lines instead of small steps |
 
 ## Why multiple passes
 
@@ -42,9 +43,10 @@ Vulkan profiler:
 | **xBR-lv2 multi-pass** | 0.12 ms | 0.16 ms |
 | **xBRZ multi-pass** | 0.08 ms | 0.12 ms |
 | **ScaleFX** | 0.08 ms | 0.13 ms |
+| **ScaleFX Smooth** | 0.16 ms | 0.21 ms |
 
 PPSSPP renders at 1x when the first shader is an upscaler, whatever the resolution setting is, so the rest of the
-frame is cheaper with them. In this 2D game, all three multi-pass shaders cost less than rendering at 8x, which leaves
+frame is cheaper with them. In this 2D game, all the multi-pass shaders cost less than rendering at 8x, which leaves
 the sprites and text blocky. Rendering at 1x without a shader is the cheapest, and blurry.
 
 A test page outside PPSSPP, which times only the shaders on a pixel art test image, shows how the gain grows with the
@@ -111,6 +113,25 @@ pass is the existing sharp bilinear shader, fitting the 3x image to the screen.
 
 ScaleFX has three settings: **Threshold**, **Filter antialiased edges** and **Filter corners**.
 
+### ScaleFX Smooth
+
+ScaleFX gives each subpixel of its 3x image one of the original colors, without blending. At 4K a subpixel is about
+2.7 pixels wide, so slopes have visible steps. xBR and xBRZ don't, as they draw lines at the output resolution and
+blend along them.
+
+ScaleFX Smooth does that too. It shares the first six passes with ScaleFX, and ends with two others:
+
+- **Lines, at 3x.** Follows each edge between two subpixels to the steps at both ends of its run, and stores a straight
+  line from the middle of one step to the middle of the other. Only steps that ScaleFX made count, so edges it left
+  alone stay sharp.
+- **Drawing, at the output resolution.** Blends along the lines, about one output pixel wide.
+
+This also shows what splitting passes is worth: with the line search in the output pass, the shader took 0.31 ms at 4K
+instead of 0.16 ms.
+
+Known flaws: very small dots, like the one on an "i", come out slightly slanted, and slopes with runs longer than
+4 subpixels can still have slight bends.
+
 ### Precision
 
 Upstream ScaleFX keeps its first two passes in float textures. PPSSPP's post-processing uses 8 bits per
@@ -145,7 +166,8 @@ values most of them have. Pixels that differ visibly (by more than 24 of 255) fr
 - **On phones**, switching render targets costs more than on a desktop GPU (see
   [gpu-performance.md](gpu-performance.md)). High-resolution phone screens should still come out ahead, but
   this has **not been measured**. The single-pass 5xBR lv2 is still there to compare with.
-- **Memory**: about 1 MB of extra render targets for xBR-lv2 and xBRZ, and 6.5 MB for ScaleFX.
+- **Memory**: about 1 MB of extra render targets for xBR-lv2 and xBRZ, 6.5 MB for ScaleFX,
+  and 11 MB for ScaleFX Smooth.
 
 ## Changes to post-processing
 
@@ -193,14 +215,15 @@ With smooth and noisy images at 1080p, xBR-lv2 goes from 0.060 to 0.020 ms, and 
 
 ## What was tested
 
-The three shaders ran in PPSSPP itself on Windows with Vulkan, Direct3D 11 and OpenGL, at 1440x816 (3x), using two
+xBR-lv2, xBRZ and ScaleFX ran in PPSSPP itself on Windows with Vulkan, Direct3D 11 and OpenGL, at 1440x816 (3x), using two
 demos from pspautotests: alone, with FXAA before them (xBR-lv2 and ScaleFX), with Vignette after ScaleFX, and with
 LCD Persistence after xBR-lv2. On the demo with a still image, all three backends show the same picture, and
 xBR-lv2 multi-pass matches the single-pass shader in every pixel, with and without FXAA. A build without the
 changes to `PresentationCommon` showed the same image for the existing shaders on that demo.
 
 A frame dump of a game (ULES01521) ran with Vulkan at 3840x2160 and the resolution set to 8x, with each of the three
-shaders, and without shaders at 1x and 8x. There, xBR-lv2 multi-pass differs from the single-pass shader in 0.0003% of pixels, by 10 of 255 at most.
+shaders, and without shaders at 1x and 8x. There, xBR-lv2 multi-pass differs from the single-pass shader in 0.0003%
+of pixels, by 10 of 255 at most. ScaleFX Smooth came later, and ran only with this dump, on Vulkan.
 FXAA followed by the single-pass 5xBR was also compared with and without the `u_texelDelta` fix: without it, the image
 isn't upscaled.
 
