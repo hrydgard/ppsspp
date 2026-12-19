@@ -204,6 +204,7 @@ protected:
 	bool AllocateFramebuffer(int w, int h);
 
 	bool BindSource(int binding, bool bindStereo);
+	void BindSampler1(size_t pass);
 
 	bool PrepareOverlayTexture(const OverlayLayout &layout);
 	void DrawOverlay(const OverlayLayout &layout, const OutputParams &output);
@@ -230,6 +231,8 @@ protected:
 	std::vector<Draw::Pipeline *> postShaderPipelines_;
 	std::vector<Draw::Framebuffer *> postShaderFramebuffers_;
 	std::vector<ShaderInfo> postShaderInfo_;
+	// For each pass, the index of the earlier pass it reads as sampler1, or -1 for the source image.
+	std::vector<int> postShaderSampler1Pass_;
 	std::vector<Draw::Framebuffer *> previousFramebuffers_;
 	
 	Draw::Pipeline *stereoPipeline_ = nullptr;

@@ -352,6 +352,22 @@ bool PresentationCommon::UpdatePostShader(const DisplayLayoutConfig &config) {
 		return false;
 	}
 
+	// AllocateFramebuffer needs these to know how long each pass's output has to stay intact.
+	for (size_t i = 0; i < shaderInfo.size(); ++i) {
+		int sampler1Pass = -1;
+		if (!shaderInfo[i]->sampler1Pass.empty()) {
+			for (int j = (int)i - 1; j >= 0 && sampler1Pass < 0; --j) {
+				if (shaderInfo[j]->section == shaderInfo[i]->sampler1Pass) {
+					sampler1Pass = j;
+				}
+			}
+			if (sampler1Pass < 0) {
+				WARN_LOG(Log::G3D, "Post shader '%s' wants '%s' as sampler1, but it's not earlier in the chain", shaderInfo[i]->section.c_str(), shaderInfo[i]->sampler1Pass.c_str());
+			}
+		}
+		postShaderSampler1Pass_.push_back(sampler1Pass);
+	}
+
 	bool usePreviousFrame = false;
 	bool usePreviousAtOutputResolution = false;
 	for (size_t i = 0; i < shaderInfo.size(); ++i) {
@@ -488,10 +504,23 @@ bool PresentationCommon::BuildPostShader(const DisplayLayoutConfig &config, cons
 bool PresentationCommon::AllocateFramebuffer(int w, int h) {
 	using namespace Draw;
 
-	// First, let's try to find a framebuffer of the right size that is NOT the most recent.
-	Framebuffer *last = postShaderFramebuffers_.empty() ? nullptr : postShaderFramebuffers_.back();
+	// The pass we're allocating for reads the previous pass, and it or a later one might read an older pass as sampler1.
+	const size_t pass = postShaderFramebuffers_.size();
+	const auto stillNeeded = [&](const Framebuffer *fbo) {
+		for (size_t i = 0; i < pass; ++i) {
+			if (postShaderFramebuffers_[i] != fbo) {
+				continue;
+			}
+			if (i + 1 == pass || std::find(postShaderSampler1Pass_.begin() + pass, postShaderSampler1Pass_.end(), (int)i) != postShaderSampler1Pass_.end()) {
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// First, let's try to find a framebuffer of the right size that can be overwritten.
 	for (const auto &prev : postShaderFBOUsage_) {
-		if (prev.w == w && prev.h == h && prev.fbo != last) {
+		if (prev.w == w && prev.h == h && !stillNeeded(prev.fbo)) {
 			// Great, this one's perfect.  Ref it for when we release.
 			prev.fbo->AddRef();
 			postShaderFramebuffers_.push_back(prev.fbo);
@@ -677,6 +706,7 @@ void PresentationCommon::DestroyPostShader() {
 	DoReleaseVector(postShaderFramebuffers_);
 	DoReleaseVector(previousFramebuffers_);
 	postShaderInfo_.clear();
+	postShaderSampler1Pass_.clear();
 	postShaderFBOUsage_.clear();
 }
 
@@ -761,6 +791,15 @@ bool PresentationCommon::BindSource(int binding, bool bindStereo) {
 	} else {
 		_assert_(false);
 		return false;
+	}
+}
+
+void PresentationCommon::BindSampler1(size_t pass) {
+	const int sampler1Pass = postShaderSampler1Pass_[pass];
+	if (sampler1Pass >= 0) {
+		draw_->BindFramebufferAsTexture(postShaderFramebuffers_[sampler1Pass], 1, Draw::Aspect::COLOR_BIT, 0);
+	} else {
+		BindSource(1, false);
 	}
 }
 
@@ -914,13 +953,14 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// Grab the previous framebuffer early so we can change previousIndex_ when we want.
 	Draw::Framebuffer *previousFramebuffer = previousFramebuffers_.empty() ? nullptr : previousFramebuffers_[previousIndex_];
 
-	const auto performShaderPass = [&](const ShaderInfo *shaderInfo, Draw::Framebuffer *postShaderFramebuffer, Draw::Pipeline *postShaderPipeline, int vertsOffset) {
+	const auto performShaderPass = [&](size_t pass, Draw::Framebuffer *postShaderFramebuffer, int vertsOffset) {
+		const ShaderInfo *shaderInfo = &postShaderInfo_[pass];
 		if (postShaderOutput_) {
 			draw_->BindFramebufferAsTexture(postShaderOutput_, 0, Draw::Aspect::COLOR_BIT, 0);
 		} else {
 			BindSource(0, false);
 		}
-		BindSource(1, false);
+		BindSampler1(pass);
 		if (shaderInfo->usePreviousFrame)
 			draw_->BindFramebufferAsTexture(previousFramebuffer, 2, Draw::Aspect::COLOR_BIT, 0);
 
@@ -933,7 +973,7 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 		PostShaderUniforms uniforms;
 		CalculatePostShaderUniforms(lastWidth, lastHeight, nextWidth, nextHeight, shaderInfo, &uniforms);
 
-		draw_->BindPipeline(postShaderPipeline);
+		draw_->BindPipeline(postShaderPipelines_[pass]);
 		draw_->UpdateDynamicUniformBuffer(&uniforms, sizeof(uniforms));
 
 		Draw::SamplerState *sampler = useNearest || shaderInfo->isUpscalingFilter ? samplerNearest_ : samplerLinear_;
@@ -968,8 +1008,6 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 		draw_->UpdateBuffer(vdata_, (const uint8_t *)verts, 0, sizeof(verts), Draw::UPDATE_DISCARD);
 
 		for (size_t i = 0; i < postShaderFramebuffers_.size(); ++i) {
-			Draw::Pipeline *postShaderPipeline = postShaderPipelines_[i];
-			const ShaderInfo *shaderInfo = &postShaderInfo_[i];
 			Draw::Framebuffer *postShaderFramebuffer = postShaderFramebuffers_[i];
 			if (!isFinalAtOutputResolution && i == postShaderFramebuffers_.size() - 1 && !previousFramebuffers_.empty()) {
 				// This is the last pass and we're going direct to the backbuffer after this.
@@ -984,7 +1022,7 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 
 			// Pick vertices 8-11 for the first pass.
 			int vertOffset = i == 0 ? (int)sizeof(Vertex) * 8 : (int)sizeof(Vertex) * 4;
-			performShaderPass(shaderInfo, postShaderFramebuffer, postShaderPipeline, vertOffset);
+			performShaderPass(i, postShaderFramebuffer, vertOffset);
 		}
 
 		if (isFinalAtOutputResolution && postShaderInfo_.back().isUpscalingFilter) {
@@ -999,9 +1037,6 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 
 	// If we need to save the previous frame, we have to save any final pass in a framebuffer.
 	if (isFinalAtOutputResolution && !previousFramebuffers_.empty()) {
-		Draw::Pipeline *postShaderPipeline = postShaderPipelines_.back();
-		const ShaderInfo *shaderInfo = &postShaderInfo_.back();
-
 		// Pick the next to render to.
 		previousIndex_++;
 		if (previousIndex_ >= (int)previousFramebuffers_.size())
@@ -1009,7 +1044,7 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 		Draw::Framebuffer *postShaderFramebuffer = previousFramebuffers_[previousIndex_];
 
 		draw_->BindFramebufferAsRenderTarget(postShaderFramebuffer, {Draw::RPAction::CLEAR, Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE}, "InterFrameBlit");
-		performShaderPass(shaderInfo, postShaderFramebuffer, postShaderPipeline, postVertsOffset);
+		performShaderPass(postShaderPipelines_.size() - 1, postShaderFramebuffer, postVertsOffset);
 	}
 }
 
@@ -1230,18 +1265,24 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 			BindSource(0, false);
 		}
 	}
-	BindSource(1, false);
 
 	PostShaderUniforms uniforms;
 	if (isFinalAtOutputResolution && previousFramebuffers_.empty()) {
+		BindSampler1(postShaderPipelines_.size() - 1);
+		if (postShaderOutput_) {
+			// u_texelDelta describes sampler0, which is the previous pass here.
+			draw_->GetFramebufferDimensions(postShaderOutput_, &lastWidth, &lastHeight);
+		}
 		CalculatePostShaderUniforms(lastWidth, lastHeight, (int)rc_.w, (int)rc_.h, &postShaderInfo_.back(), &uniforms);
 		draw_->UpdateDynamicUniformBuffer(&uniforms, sizeof(uniforms));
 		previousUniforms_ = uniforms;
 	} else if (useStereo) {
+		BindSource(1, false);
 		CalculatePostShaderUniforms(lastWidth, lastHeight, (int)rc_.w, (int)rc_.h, stereoShaderInfo_, &uniforms);
 		draw_->UpdateDynamicUniformBuffer(&uniforms, sizeof(uniforms));
 		previousUniforms_ = uniforms;
 	} else {
+		BindSource(1, false);
 		Draw::VsTexColUB ub{};
 		memcpy(ub.WorldViewProj, output.rotMatrix.m, sizeof(float) * 16);
 		draw_->UpdateDynamicUniformBuffer(&ub, sizeof(ub));
