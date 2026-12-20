@@ -131,6 +131,8 @@ bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslat
 		spirv_cross::CompilerMSL::Options options = msl.get_msl_options();
 #if PPSSPP_PLATFORM(IOS)
 		options.platform = spirv_cross::CompilerMSL::Options::iOS;
+		// The multiview vertex shader subtracts [[base_instance]]. iOS 15 needs an A9 or later, which has it.
+		options.ios_support_base_vertex_instance = true;
 #else
 		options.platform = spirv_cross::CompilerMSL::Options::macOS;
 #endif
