@@ -17,7 +17,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <memory>
 #include <sstream>
 
 #include "ppsspp_config.h"
@@ -56,7 +55,6 @@
 #include "UI/GameBrowser.h"
 #include "Core/Config.h"
 #include "Core/Loaders.h"
-#include "Core/FileLoaders/PS1EbootFileLoader.h"
 #include "Common/Data/Text/I18n.h"
 #include "Core/Util/DarwinFileSystemServices.h" // For the browser
 
@@ -183,30 +181,9 @@ static void LaunchFile(ScreenManager *screenManager, Screen *currentScreen, cons
 		}
 		case IdentifiedFileType::PSP_PS1_PBP:
 		{
-			std::unique_ptr<FileLoader> loader(ConstructFileLoader(path));
-			std::vector<PS1PBPDisc> discs;
-			std::string error;
-			if (!GetPS1PBPDiscs(loader.get(), &discs, &error)) {
-				auto di = GetI18NCategory(I18NCat::DIALOG);
-				screenManager->push(new UI::MessagePopupScreen(di->T("Error"), error, di->T("OK"), ""));
-				return;
-			}
-			if (discs.size() > 1) {
-				waitForParamSFO();
-				std::vector<std::string> choices;
-				for (const PS1PBPDisc &disc : discs) {
-					choices.push_back(StringFromFormat("Disc %d", disc.slot + 1));
-				}
-				const std::string title = SanitizeString(info->GetTitle(), StringRestriction::NoLineBreaksOrSpecials, 0, 200);
-				UI::ListPopupScreen *popup = new UI::ListPopupScreen(title, choices, -1, [=](int choice) {
-					if (choice >= 0 && choice < (int)discs.size()) {
-						LaunchInEmuScreen(screenManager, currentScreen, new EmuScreen(path, Path(), std::nullopt, discs[choice].slot));
-					}
-				});
-				screenManager->push(popup);
-				return;
-			}
-			break;
+			waitForParamSFO();
+			LaunchPS1PBP(screenManager, currentScreen, path, info->GetTitle());
+			return;
 		}
 		case IdentifiedFileType::PSP_PBP:
 		case IdentifiedFileType::PSP_PBP_DIRECTORY:
