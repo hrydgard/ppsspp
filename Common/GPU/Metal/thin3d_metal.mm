@@ -762,11 +762,8 @@ uint32_t MetalDrawContext::GetDataFormatSupport(DataFormat fmt) const {
 		support |= FMT_RENDERTARGET | FMT_AUTOGEN_MIPS;
 		break;
 	case DataFormat::R32_FLOAT:
-		// Mipmap generation filters, and Apple GPUs before Apple9 can't filter 32-bit float.
+		// No FMT_AUTOGEN_MIPS: mipmap generation filters, and not every GPU can filter 32-bit float.
 		support |= FMT_RENDERTARGET;
-		if (device_.supports32BitFloatFiltering) {
-			support |= FMT_AUTOGEN_MIPS;
-		}
 		break;
 	default:
 		break;
