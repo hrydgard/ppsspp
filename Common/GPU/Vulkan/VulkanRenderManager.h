@@ -566,7 +566,9 @@ public:
 	void ResetStats();
 
 	void StartThreads();
-	void StopThreads();
+	// cancelPendingCompiles skips the queued pipeline compiles (they're left null). Only for when every pipeline is
+	// about to be destroyed anyway, since a null one is never compiled again.
+	void StopThreads(bool cancelPendingCompiles = false);
 
 	size_t GetNumSteps() const {
 		return steps_.size();

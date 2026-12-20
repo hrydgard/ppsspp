@@ -10,6 +10,9 @@ public class AudioFocusChangeListener implements OnAudioFocusChangeListener {
 	// for now.
 	private boolean hasAudioFocus = false;
 
+	// Whether we asked for focus and haven't abandoned it since. Only used on the UI thread.
+	boolean requested = false;
+
 	@Override
 	public void onAudioFocusChange(int focusChange) {
 		switch (focusChange) {
@@ -19,6 +22,8 @@ public class AudioFocusChangeListener implements OnAudioFocusChangeListener {
 
 		case AudioManager.AUDIOFOCUS_LOSS:
 			hasAudioFocus = false;
+			// A permanent loss takes us off the focus stack, so the next update should ask again.
+			requested = false;
 			break;
 		}
 	}

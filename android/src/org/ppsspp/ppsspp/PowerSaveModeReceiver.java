@@ -1,6 +1,5 @@
 package org.ppsspp.ppsspp;
 
-import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -14,7 +13,16 @@ import android.util.Log;
 public class PowerSaveModeReceiver extends BroadcastReceiver {
 	private static final String TAG = PowerSaveModeReceiver.class.getSimpleName();
 	private static boolean isBatteryLow = false;
-	private final ContentObserver settingsObserver;
+	// One for the whole process, registered on the application context and never unregistered. Registering and
+	// unregistering are binder calls, and doing them on every activity recreate has been slow enough to ANR.
+	private static PowerSaveModeReceiver instance;
+
+	// Call on the UI thread.
+	public static void register(final Context context) {
+		if (instance == null) {
+			instance = new PowerSaveModeReceiver(context.getApplicationContext());
+		}
+	}
 
 	@Override
 	public void onReceive(final Context context, final Intent intent) {
@@ -30,14 +38,14 @@ public class PowerSaveModeReceiver extends BroadcastReceiver {
 		sendPowerSaving(context);
 	}
 
-	public PowerSaveModeReceiver(final Activity activity) {
+	private PowerSaveModeReceiver(final Context appContext) {
 		IntentFilter filter = new IntentFilter();
 		filter.addAction(Intent.ACTION_BATTERY_LOW);
 		filter.addAction(Intent.ACTION_BATTERY_OKAY);
 		filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
-		activity.registerReceiver(this, filter);
+		appContext.registerReceiver(this, filter);
 
-		settingsObserver = new ContentObserver(null) {
+		ContentObserver settingsObserver = new ContentObserver(null) {
 			@Override
 			public void onChange(boolean selfChange, Uri uri) {
 				super.onChange(selfChange, uri);
@@ -48,18 +56,12 @@ public class PowerSaveModeReceiver extends BroadcastReceiver {
 				}
 				key = key.substring(key.lastIndexOf("/") + 1);
 				if (key.equals("user_powersaver_enable") || key.equals("psm_switch") || key.equals("powersaving_switch")) {
-					sendPowerSaving(activity);
+					sendPowerSaving(appContext);
 				}
 			}
 		};
-		activity.getContentResolver().registerContentObserver(Settings.System.CONTENT_URI, true, settingsObserver);
-		sendPowerSaving(activity);
-	}
-
-	public void destroy(final Context context) {
-		context.unregisterReceiver(this);
-		// The observer holds on to the activity, and the system holds on to a registered observer.
-		context.getContentResolver().unregisterContentObserver(settingsObserver);
+		appContext.getContentResolver().registerContentObserver(Settings.System.CONTENT_URI, true, settingsObserver);
+		sendPowerSaving(appContext);
 	}
 
 	private static boolean getNativePowerSaving(final Context context) {
