@@ -186,7 +186,6 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 	// Actually this is not entirely true, see the code.
 	private final ArrayList<InputDeviceState> inputPlayers = new ArrayList<>();
 
-	private PowerSaveModeReceiver mPowerSaveModeReceiver = null;
 	// The open input boxes. There can be two, if a game's OSK pops up over a UI one.
 	private final ArrayList<AlertDialog> inputDialogs = new ArrayList<>();
 	private NativeSurfaceManager surfaceManager = null;
@@ -892,9 +891,7 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			initialized = true;
 		}
 
-		if (mPowerSaveModeReceiver == null) {
-			mPowerSaveModeReceiver = new PowerSaveModeReceiver(this);
-		}
+		PowerSaveModeReceiver.register(this);
 
 		// OK, config should be initialized, we can query for screen rotation.
 		updateScreenRotation("onCreate");
@@ -1338,10 +1335,6 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		audioManager = null;
 
 		surfaceManager.setSurfaceView(null);
-		if (mPowerSaveModeReceiver != null) {
-			mPowerSaveModeReceiver.destroy(this);
-			mPowerSaveModeReceiver = null;
-		}
 		// Otherwise its window leaks, and its request is never answered. Dismissing answers it as cancelled.
 		for (AlertDialog dlg : new ArrayList<>(inputDialogs)) {
 			dlg.dismiss();
