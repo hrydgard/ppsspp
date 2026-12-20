@@ -320,6 +320,26 @@ static const struct {
 	{ "SysMemForKernel",    { 0xF12A62F7, 0x52B54B93, 0xFEB5C72B, 0x950BCB31, 0x5136926D, 0,          0,          0,          0x9D9A5BA1 } },  // sceKernelGetBlockHeadAddr
 	{ "SysMemForKernel",    { 0xFDC97D28, 0xF2FEAFD5, 0xA4AC3934, 0,          0          } },
 	{ "SysMemForKernel",    { 0xEF29061C, 0,          0,          0,          0,          0,          0,          0xCD617A94 } },  // sceKernelGetGameInfo
+	{ "sceReg_driver",      { 0xDBA46704, 0x7F17123E, 0x873EB4E1, 0x7CA7768A, 0xE4D4F126, 0xF77FE5D5, 0x0627AD6B, 0x92E41280, 0x92E41280 } },  // sceRegOpenRegistry
+	{ "sceReg_driver",      { 0x49D77D65, 0xA349B88E, 0xF3300EBF, 0xEFE7BE31, 0x24DDA193, 0x046EEC93, 0x8B5C6948, 0xFA8A5739, 0xFA8A5739 } },  // sceRegCloseRegistry
+	{ "sceReg_driver",      { 0xC3DEEBC6, 0x079810CF, 0x632E987D, 0x03B9E96F, 0x949A46F3, 0x88F8A3CF, 0x0287BA34, 0xDEDA92BF, 0xDEDA92BF } },  // sceRegRemoveRegistry
+	{ "sceReg_driver",      { 0x4F471457, 0xBA1A6A86, 0x8A0F5133, 0x6A37E343, 0x9C756292, 0x178B7336, 0x53CB4B85, 0x1D8A762E, 0x1D8A762E } },  // sceRegOpenCategory
+	{ "sceReg_driver",      { 0xFC742751, 0xA1671F90, 0x21928F15, 0xC2E5E478, 0xD3CD942D, 0x715ACB63, 0x1349B1B1, 0x0CAE832B, 0x0CAE832B } },  // sceRegCloseCategory
+	{ "sceReg_driver",      { 0x5FD4764A, 0xAEF5B913, 0x31F9DB91, 0xBC2ECC38, 0x3273A94B, 0x90CEE4CD, 0xCA3CEDE6, 0x39461B4D, 0x39461B4D } },  // sceRegFlushRegistry
+	{ "sceReg_driver",      { 0xD743A608, 0x55C9A620, 0x0404652C, 0xFED2B205, 0x9943E18A, 0x1E75765A, 0xFC518070, 0x0D69BF40, 0x0D69BF40 } },  // sceRegFlushCategory
+	{ "sceReg_driver",      { 0x3B6CA1E6, 0x79C81DCA, 0x88F1377B, 0x762C35DC, 0x65DBF7F8, 0x1CE375BF, 0x156AD3A9, 0x57641A81, 0x57641A81 } },  // sceRegCreateKey
+	{ "sceReg_driver",      { 0x49C70163, 0x5476A667, 0xDC7EF81C, 0x43CF36BC, 0xB8FD8784, 0x98472F48, 0xFDD753D1, 0x17768E14, 0x17768E14 } },  // sceRegSetKeyValue
+	{ "sceReg_driver",      { 0x9980519F, 0xA81437D0, 0x400BB753, 0x821E99EC, 0x636D5C60, 0xD58C391F, 0x1D4E8BC4, 0xD4475AA8, 0xD4475AA8 } },  // sceRegGetKeyInfo
+	{ "sceReg_driver",      { 0xF4A3E396, 0x693B0D7F, 0x08BEB24C, 0xD905CBF9, 0xCDC72B4D, 0xD0A0DEDB, 0xA7C7B18E, 0x28A8E98A, 0x28A8E98A } },  // sceRegGetKeyValue
+	{ "sceReg_driver",      { 0xD323FC94, 0x38BC9D01, 0xF8E1F5A1, 0x180F213F, 0x9EC1712E, 0xDA07D015, 0xA9799771, 0x2C0DB9DD, 0x2C0DB9DD } },  // sceRegGetKeysNum
+	{ "sceReg_driver",      { 0xBAE3371A, 0x4E285673, 0x73B8B70E, 0xD641AC6E, 0xE9844B3D, 0x204BAC6B, 0xC9D39BCA, 0x2D211135, 0x2D211135 } },  // sceRegGetKeys
+	{ "sceReg_driver",      { 0xF2619407, 0x7149BA4A, 0xB4E27416, 0x029B2F8F, 0xFE6770A5, 0x55177D26, 0x8125A993, 0xC5768D02, 0xC5768D02 } },  // sceRegGetKeyInfoByName
+	{ "sceReg_driver",      { 0x38415B9F, 0x23B685FA, 0x4D81184D, 0x73313DA4, 0x19934DE0, 0x16600E6E, 0x5ECF94E4, 0x30BE0259, 0x30BE0259 } },  // sceRegGetKeyValueByName
+	{ "sceReg_driver",      { 0x61DB9D06, 0x3F8C163C, 0xAF9FBE8E, 0x3579EF34, 0xE8C78216, 0x81345068, 0x38E2F6CF, 0x4CA16893, 0x4CA16893 } },  // sceRegRemoveCategory
+	{ "sceReg_driver",      { 0x405D36C3, 0xECE409B6, 0x89DBFC66, 0x8B0F30E7, 0xCDE632DA, 0xCE1606B8, 0xB479B08D, 0x3615BC87, 0x3615BC87 } },  // sceRegRemoveKey
+	{ "sceReg_driver",      { 0xBDE681CF, 0x746E6D70, 0x5B06A7B9, 0xCBBB6574, 0xCBB5A10C, 0xC0725EF5, 0xB0264C6D, 0x9B25EDF1, 0x9B25EDF1 } },  // sceRegExit
+	{ "sceReg_driver",      { 0x90AA3904, 0xC1881EB5, 0x675482AD, 0x63E4B8C4, 0x0A90389F, 0x673AC022, 0x578238F1, 0xBE8C1263, 0xBE8C1263 } },  // sceRegGetCategoryNumAtRoot
+	{ "sceReg_driver",      { 0x6328E4C6, 0x44242CEB, 0x3D3A1014, 0x6BB49B45, 0x236AD205, 0xC082791C, 0x27BE130F, 0x835ECE6F, 0x835ECE6F } },  // sceRegGetCategoryListAtRoot
 };
 
 u32 GetHLENidAlias(std::string_view moduleName, u32 nid) {
@@ -467,6 +487,7 @@ void RegisterAllModules() {
 	Register_ArkCtrl();
 	Register_SystemCtrlHardware();
 	Register_sceSuspendForKernel();
+	Register_sceReg_driver();
 
 	// Not ready to enable this due to apparent softlocks in Patapon 3.
 	// Register_sceNpMatching2();

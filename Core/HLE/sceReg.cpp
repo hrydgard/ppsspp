@@ -1823,6 +1823,35 @@ const HLEFunction sceReg[] = {
 	{ 0x835ECE6F, &WrapI_IUI<sceRegGetCategoryListAtRoot>, "sceRegGetCategoryListAtRoot", 'i', "ipi" },
 };
 
+// The same functions, for kernel modules (the firmware's utility.prx). Each firmware generation numbers
+// these differently; we use 6.60's, and hleKernelNids in HLETables.cpp maps the older ones.
+const HLEFunction sceReg_driver[] = {
+	{ 0xDBA46704, &WrapI_UIU<sceRegOpenRegistry>, "sceRegOpenRegistry", 'i', "xix" },
+	{ 0x49D77D65, &WrapI_I<sceRegCloseRegistry>, "sceRegCloseRegistry", 'i', "i" },
+	{ 0xC3DEEBC6, &WrapI_U<sceRegRemoveRegistry>, "sceRegRemoveRegistry", 'i', "x" },
+	{ 0x4F471457, &WrapI_ICIU<sceRegOpenCategory>, "sceRegOpenCategory", 'i', "isix" },
+	{ 0xFC742751, &WrapI_I<sceRegCloseCategory>, "sceRegCloseCategory", 'i', "i" },
+	{ 0x5FD4764A, &WrapI_I<sceRegFlushRegistry>, "sceRegFlushRegistry", 'i', "i" },
+	{ 0xD743A608, &WrapI_I<sceRegFlushCategory>, "sceRegFlushCategory", 'i', "i" },
+	{ 0x3B6CA1E6, &WrapI_ICIU<sceRegCreateKey>, "sceRegCreateKey", 'i', "isix" },
+	{ 0x49C70163, &WrapI_ICUU<sceRegSetKeyValue>, "sceRegSetKeyValue", 'i', "isxx" },
+	{ 0x9980519F, &WrapI_ICUUU<sceRegGetKeyInfo>, "sceRegGetKeyInfo", 'i', "isxxx" },
+	{ 0xF4A3E396, &WrapI_IIUU<sceRegGetKeyValue>, "sceRegGetKeyValue", 'i', "iixx" },
+	{ 0xD323FC94, &WrapI_IU<sceRegGetKeysNum>, "sceRegGetKeysNum", 'i', "ix" },
+	{ 0xBAE3371A, &WrapI_IUI<sceRegGetKeys>, "sceRegGetKeys", 'i', "ipi" },
+	{ 0xF2619407, &WrapI_ICUU<sceRegGetKeyInfoByName>, "sceRegGetKeyInfoByName", 'i', "isxx" },
+	{ 0x38415B9F, &WrapI_ICUU<sceRegGetKeyValueByName>, "sceRegGetKeyValueByName", 'i', "isxx" },
+	{ 0x61DB9D06, &WrapI_IC<sceRegRemoveCategory>, "sceRegRemoveCategory", 'i', "i" },
+	{ 0x405D36C3, &WrapI_II<sceRegRemoveKey>, "sceRegRemoveKey", 'i', "ii" },
+	{ 0xBDE681CF, nullptr, "sceRegExit", 'i', "i" },
+	{ 0x90AA3904, &WrapI_IU<sceRegGetCategoryNumAtRoot>, "sceRegGetCategoryNumAtRoot", 'i', "ii" },
+	{ 0x6328E4C6, &WrapI_IUI<sceRegGetCategoryListAtRoot>, "sceRegGetCategoryListAtRoot", 'i', "ipi" },
+};
+
 void Register_sceReg() {
 	RegisterHLEModule("sceReg", ARRAY_SIZE(sceReg), sceReg);
+}
+
+void Register_sceReg_driver() {
+	RegisterHLEModule("sceReg_driver", ARRAY_SIZE(sceReg_driver), sceReg_driver);
 }
