@@ -585,7 +585,7 @@ inline const char *GetCharPointerUnchecked(const u32 address) {
 	return (const char *)GetPointerUnchecked(address);
 }
 
-// Differences from the above functions: Check for 16-byte alignment, disallow scratchpad (can't texture from there, I don't think).
+// Differences from the above functions: Check for 16-byte alignment.
 inline bool IsValidTextureAddress(const u32 address) {
 	if ((address & 0x3E00000F) == 0x08000000) {
 		return true;  // Can texture from RAM (not sure if kernel RAM too, but let's allow it).
@@ -595,10 +595,12 @@ inline bool IsValidTextureAddress(const u32 address) {
 		// Extended RAM. This used to repeat the first branch's full mask, which made it dead code -
 		// only the 16-byte alignment part of it belongs here.
 		return true;
+	} else if ((address & 0x0F) == 0 && IsScratchpadAddress(address)) {
+		// Mobile Train Simulator draws its HUD text from glyphs in the scratchpad.
+		return true;
 	} else if (IsPPGEAtlasFakeAddress(address, nullptr)) {
 		return true;  // PPGe atlas texture
 	} else {
-		// Can't texture from scratchpad or other kinds of memory.
 		return false;
 	}
 }
