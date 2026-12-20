@@ -227,6 +227,10 @@ static std::vector<std::string> GatherGameLibrary() {
 
 #if !PPSSPP_PLATFORM(TVOS)
 - (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window {
+	if (!System_GetPropertyBool(SYSPROP_CAN_RESTRICT_ORIENTATION)) {
+		// The setting is hidden, so don't act on a value left over from before.
+		return UIInterfaceOrientationMaskAll;
+	}
 	switch (g_Config.iScreenRotation) {
 	case ROTATION_LOCKED_HORIZONTAL:
 		return UIInterfaceOrientationMaskLandscapeRight;

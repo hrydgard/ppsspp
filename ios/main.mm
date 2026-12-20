@@ -253,6 +253,10 @@ float g_sideInsetsBottom = -1.0;
 
 static bool g_jitAvailable = true;
 
+// An iPad app that supports multitasking (no UIRequiresFullScreen) gets every orientation, even
+// full screen, so the rotation setting does nothing there.
+static bool g_canRestrictOrientation = true;
+
 static int g_iosVersionMajor;
 static std::string version;
 
@@ -433,7 +437,7 @@ bool System_GetPropertyBool(SystemProperty prop) {
 			return true;
 
 		case SYSPROP_CAN_RESTRICT_ORIENTATION:
-			return true;
+			return g_canRestrictOrientation;
 
 		case SYSPROP_CAN_GET_FREE_SPACE_FAST:
 			return false;
@@ -770,6 +774,10 @@ int main(int argc, char *argv[]) {
 	}
 
 	g_logManager.EnableOutput(LogOutput::Stdio);
+
+	if ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+		g_canRestrictOrientation = [[[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIRequiresFullScreen"] boolValue];
+	}
 
 #if PPSSPP_PLATFORM(IOS_APP_STORE) || PPSSPP_PLATFORM(TVOS)
 	g_jitAvailable = false;
