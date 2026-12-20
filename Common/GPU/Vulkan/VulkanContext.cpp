@@ -1,5 +1,6 @@
 #define __STDC_LIMIT_MACROS
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstdint>
 #include <cstring>
@@ -1519,14 +1520,6 @@ bool VulkanContext::ChooseGraphicsQueueWithoutSurface() {
 	return true;
 }
 
-int clamp(int x, int a, int b) {
-	if (x < a)
-		return a;
-	if (x > b)
-		return b;
-	return x;
-}
-
 static std::string surface_transforms_to_string(VkSurfaceTransformFlagsKHR transformFlags) {
 	std::string str;
 	if (transformFlags & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) str += "IDENTITY ";
@@ -1600,8 +1593,9 @@ bool VulkanContext::InitSwapchain(VkPresentModeKHR desiredPresentMode) {
 	}
 #endif
 
-	swapChainExtent_.width = clamp(currentExtent.width, surfCapabilities_.minImageExtent.width, surfCapabilities_.maxImageExtent.width);
-	swapChainExtent_.height = clamp(currentExtent.height, surfCapabilities_.minImageExtent.height, surfCapabilities_.maxImageExtent.height);
+	// Unsigned: a surface with no size limit (a Quest's 2D panel) reports a max extent of 0xFFFFFFFF.
+	swapChainExtent_.width = std::clamp(currentExtent.width, surfCapabilities_.minImageExtent.width, surfCapabilities_.maxImageExtent.width);
+	swapChainExtent_.height = std::clamp(currentExtent.height, surfCapabilities_.minImageExtent.height, surfCapabilities_.maxImageExtent.height);
 
 	INFO_LOG(Log::G3D, "surfCapabilities_.current after clamp: %dx%d min: %dx%d max: %dx%d computed: %dx%d cbdraw",
 		currentExtent.width, currentExtent.height,
