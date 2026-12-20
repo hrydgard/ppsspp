@@ -328,7 +328,13 @@ static std::string ReadShaderSrc(const Path &filename) {
 bool PresentationCommon::UpdatePostShader(const DisplayLayoutConfig &config) {
 	DestroyStereoShader();
 
-	if (gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE)) {
+	const bool useStereo = gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE);
+	// Before looking up any of them. Nothing else may have loaded the list yet (starting a game directly, say).
+	if (useStereo || !g_Config.vPostShaderNames.empty()) {
+		ReloadAllPostShaderInfo(draw_);
+	}
+
+	if (useStereo) {
 		const ShaderInfo *stereoShaderInfo = GetPostShaderInfo(g_Config.sStereoToMonoShader);
 		if (stereoShaderInfo) {
 			bool result = CompilePostShader(stereoShaderInfo, &stereoPipeline_);
@@ -342,7 +348,6 @@ bool PresentationCommon::UpdatePostShader(const DisplayLayoutConfig &config) {
 
 	std::vector<const ShaderInfo *> shaderInfo;
 	if (!g_Config.vPostShaderNames.empty()) {
-		ReloadAllPostShaderInfo(draw_);
 		shaderInfo = GetFullPostShadersChain(g_Config.vPostShaderNames);
 	}
 

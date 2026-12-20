@@ -58,7 +58,12 @@ bool IsFlatVRGame();
 bool IsFlatVRScene();
 bool IsGameVRScene();
 bool IsImmersiveVRMode();
+// Whether a projection is for 2D drawing, like a HUD. Also used without VR, by the 3D camera hacks and flat stereo.
+bool IsProjection2D(const float *projMatrix);
+// The same, counting 3D draws for IsBigScreenVRMode. Through mode is ortho.
 bool Is2DVRObject(float* projMatrix, bool ortho);
+// The game's world units per meter (compatvr.ini), for eye separation and camera offsets.
+float GetWorldUnitsPerMeter();
 void UpdateVRParams(float* projMatrix);
 void UpdateVRProjection(float* projMatrix, float* output);
 void UpdateVRView(float* leftEye, float* rightEye);

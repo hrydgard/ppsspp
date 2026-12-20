@@ -233,6 +233,10 @@ uint64_t ShaderManagerVulkan::UpdateUniforms(bool useBufferedRendering, bool pix
 		VRUpdateUniforms(&uniforms_->ub_base, &uniforms_->ub_vr, dirty);
 		// It rewrote the view and the VR block for this draw, so the base buffer is pushed again.
 		dirty |= DIRTY_VIEWMATRIX;
+	} else if (gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE) && (dirty & (DIRTY_VIEWMATRIX | DIRTY_PROJMATRIX))) {
+		// The eye sides follow the projection's X mirroring, and 2D draws get none.
+		StereoUpdateUniforms(&uniforms_->ub_base, &uniforms_->ub_vr);
+		dirty |= DIRTY_VIEWMATRIX;
 	}
 	gstate_c.CleanUniforms();
 	return dirty;

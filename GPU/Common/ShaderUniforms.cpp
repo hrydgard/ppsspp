@@ -277,6 +277,24 @@ void VRUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr, uint64_t dirtyUniforms)
 	}
 }
 
+void StereoUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr) {
+	float temp[12];
+	float leftEye[12];
+	ConvertMatrix4x3To3x4Transposed(leftEye, GetRenderViewMatrix(temp));
+	memcpy(vr->viewRight, leftEye, sizeof(vr->viewRight));
+	if (!IsProjection2D(gstate.projMatrix)) {
+		// Each eye half the IPD from the center, the left eye moving the view by +X and the right by -X,
+		// swapped when the projection mirrors X.
+		const float ipd = 0.065f * g_Config.fStereoSeparation * 0.01f;
+		const bool mirrored = (gstate.projMatrix[0] < 0.0f) ^ g_Config.bSwapStereoEyes;
+		const float separation = ipd * GetWorldUnitsPerMeter() * 0.5f * (mirrored ? -1.0f : 1.0f);
+		// The X translation, in the transposed 3x4.
+		leftEye[3] += separation;
+		vr->viewRight[3] -= separation;
+	}
+	memcpy(base->view, leftEye, sizeof(base->view));
+}
+
 void DirtyDepalForDraw(bool pixelMapped) {
 	// The locked byte only holds for the draw the software transform worked it out for. Through mode always goes
 	// through it, so a value left over from a culled draw can't reach a hardware transformed one.

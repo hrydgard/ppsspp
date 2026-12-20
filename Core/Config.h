@@ -438,6 +438,8 @@ public:
 
 	// Note that this is separate from VR stereo, though it'll share some code paths.
 	bool bStereoRendering;
+	// Percent of the default eye separation, 6.5 cm at the game's world scale.
+	float fStereoSeparation;
 	// There can only be one, unlike regular post shaders.
 	std::string sStereoToMonoShader;
 

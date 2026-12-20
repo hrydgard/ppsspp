@@ -654,8 +654,7 @@ bool IsImmersiveVRMode() {
 	return g_Config.bEnableImmersiveVR && !PSP_CoreParameter().compat.vrCompat().IdentityViewHack;
 }
 
-bool Is2DVRObject(float* projMatrix, bool ortho) {
-
+bool IsProjection2D(const float *projMatrix) {
 	// Quick analyze if the object is in 2D
 	if ((fabs(fabs(projMatrix[12]) - 1.0f) < EPSILON) && (fabs(fabs(projMatrix[13]) - 1.0f) < EPSILON) && (fabs(fabs(projMatrix[14]) - 1.0f) < EPSILON)) {
 		return true;
@@ -664,13 +663,23 @@ bool Is2DVRObject(float* projMatrix, bool ortho) {
 	} else if (fabs(projMatrix[15] - 1) < EPSILON) {
 		return true;
 	}
+	return IsMatrixIdentity(projMatrix);
+}
 
+bool Is2DVRObject(float* projMatrix, bool ortho) {
+	if (IsProjection2D(projMatrix)) {
+		return true;
+	}
 	// Update 3D geometry count
-	bool identity = IsMatrixIdentity(projMatrix);
-	if (!identity && !ortho) {
+	if (!ortho) {
 		vr3DGeometryCount++;
 	}
-	return identity || ortho;
+	return ortho;
+}
+
+float GetWorldUnitsPerMeter() {
+	const float unitsPerMeter = PSP_CoreParameter().compat.vrCompat().UnitsPerMeter;
+	return unitsPerMeter > 0.0f ? unitsPerMeter : 1.0f;
 }
 
 void UpdateVRParams(float* projMatrix) {
@@ -772,10 +781,7 @@ void UpdateVRView(float* leftEye, float* rightEye) {
 void UpdateVRViewMatrices() {
 
 	// Get 6DoF scale
-	float scale = 1.0f;
-	if (PSP_CoreParameter().compat.vrCompat().UnitsPerMeter > 0) {
-		scale = PSP_CoreParameter().compat.vrCompat().UnitsPerMeter;
-	}
+	const float scale = GetWorldUnitsPerMeter();
 
 	// Get input
 	XrPosef invView = XrPosef_Identity();
