@@ -491,12 +491,6 @@ void ElfReader::LoadRelocations2(int rel_seg)
 			}
 			rel_offset = rel_base+segmentVAddr[off_seg];
 
-			// We didn't check alignment here before, but it has to be right to do so.
-			if (!Memory::IsValid4AlignedAddress(rel_offset)) {
-				ERROR_LOG(Log::Loader, "ELF: Bad rel_offset: %08x", rel_offset);
-				continue;
-			}
-
 			if((flag&0x38)==0x00){
 				lo16 = 0;
 			}else if((flag&0x38)==0x08){
@@ -518,7 +512,15 @@ void ElfReader::LoadRelocations2(int rel_seg)
 				ERROR_LOG(Log::Loader, "Rel2: invalid lo16 type! %x", flag);
 			}
 
-			op = Memory::Read_Instruction(rel_offset).encoding;
+			// R_MIPS_32 can be unaligned, in packed data (the browser's Flash plugin has some):
+			// loadcore reads and writes with lwl/lwr/swl/swr. The instruction types can't.
+			const bool aligned = (rel_offset & 3) == 0;
+			if (!Memory::IsValidRange(rel_offset, 4) || (!aligned && type != 0 && type != 2)) {
+				ERROR_LOG(Log::Loader, "ELF: Bad rel_offset: %08x (type %d)", rel_offset, type);
+				continue;
+			}
+
+			op = aligned ? Memory::Read_Instruction(rel_offset).encoding : Memory::ReadUnchecked_U32(rel_offset);
 			const u32 origOp = op;
 			VERBOSE_LOG(Log::Loader, "Rel2: %5d: CMD=0x%04X flag=%x type=%d off_seg=%d offset=%08x addr_seg=%d op=%08x", rcount, cmd, flag, type, off_seg, rel_base, addr_seg, op);
 
