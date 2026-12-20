@@ -1020,7 +1020,26 @@ bool LLEUtilityEnabled() {
 	return g_Config.bLLEUtilityDialogs;
 }
 
+// The VSH's browser (netfront.prx) loads libhttp.prx, libssl.prx and the two parse libraries from
+// flash0:/kd itself, and needs far more of sceHttp than our HLE has. So while the VSH runs, the real
+// ones serve these libraries, over our sceNetInet and sceNetResolver. See IsVshOnlyModuleName.
+static bool IsVshRealLibrary(std::string_view importName) {
+	static const char *const libraries[] = { "sceHttp", "sceSsl", "sceParseHttp", "sceParseUri" };
+	if (!g_runningVSH) {
+		return false;
+	}
+	for (const char *name : libraries) {
+		if (importName == name) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static bool FuncIsLLEOverride(std::string_view module, u32 nid) {
+	if (IsVshRealLibrary(module)) {
+		return true;
+	}
 	if (!LLEUtilityEnabled() || module != "sceUtility") {
 		return false;
 	}
@@ -1561,6 +1580,11 @@ static bool IsVshOnlyModuleName(std::string_view modname) {
 		"scePaf_Module",
 		"sceVshCommonGui_Module",
 		"sceVshCommonUtil_Module",
+		// See IsVshRealLibrary.
+		"SceHttp_Library",
+		"sceSsl_Module",
+		"SceParseHTTPheader_Library",
+		"SceParseURI_Library",
 	};
 	for (const char *name : vshOnlyModules) {
 		if (equalsNoCase(modname, name))
