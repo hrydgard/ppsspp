@@ -552,6 +552,7 @@ tests_good = [
   "threads/tls/kernel/partition",
   "threads/threads/kernel/priority",
   "gpu/ge/kernel/edramsize",
+  "gpu/ge/kernel/edramdraw",
   "threads/tls/delete",
   "threads/tls/get",
   "threads/tls/free",

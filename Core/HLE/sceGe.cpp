@@ -726,6 +726,25 @@ const HLEFunction sceGe_user[] = {
 	// Driver only.
 	{0X547EC5F0, &WrapU_V<sceGeEdramGetHwSize>,          "sceGeEdramGetHwSize",          'x', ""    },
 	{0XD8633888, &WrapI_U<sceGeEdramSetSize>,            "sceGeEdramSetSize",            'i', "x"   },
+	// sceGe_driver's 6.60 NIDs for the rest (ge.prx's export table). hleKernelNids maps older firmwares' to these.
+	{0X5D28A52B, &WrapU_V<sceGeEdramGetSize>,            "sceGeEdramGetSize",            'x', ""    },
+	{0X7D662DF2, &WrapU_V<sceGeEdramGetAddr>,            "sceGeEdramGetAddr",            'x', ""    },
+	{0XAFE6C9EF, &WrapU_UUIU<sceGeListEnQueue>,          "sceGeListEnQueue",             'x', "xxip"},
+	{0X762FA6D0, &WrapU_UUIU<sceGeListEnQueueHead>,      "sceGeListEnQueueHead",         'x', "xxip"},
+	{0X7CFD2733, &WrapI_UU<sceGeListUpdateStallAddr>,    "sceGeListUpdateStallAddr",     'i', "xx"  },
+	{0X4B9554EB, &WrapI_UU<sceGeListSync>,               "sceGeListSync",                'x', "xx"  },
+	{0X1F6B3C34, &WrapU_U<sceGeDrawSync>,                "sceGeDrawSync",                'x', "x"   },
+	{0X71F8DB0E, &WrapI_UU<sceGeBreak>,                  "sceGeBreak",                   'i', "xx"  },
+	{0X816D56EE, &WrapI_V<sceGeContinue>,                "sceGeContinue",                'i', ""    },
+	{0X6A600875, &WrapU_U<sceGeSetCallback>,             "sceGeSetCallback",             'i', "p"   },
+	{0X0B986A8D, &WrapI_U<sceGeUnsetCallback>,           "sceGeUnsetCallback",           'i', "x"   },
+	{0X2DFAAF99, &WrapU_U<sceGeEdramSetAddrTranslation>, "sceGeEdramSetAddrTranslation", 'x', "x"   },
+	{0XE6EE2394, &WrapU_I<sceGeGetCmd>,                  "sceGeGetCmd",                  'x', "i"   },
+	{0X95D0CDC2, &WrapI_IU<sceGeGetMtx>,                 "sceGeGetMtx",                  'i', "ip"  },
+	{0X0FFB3AFD, &WrapU_U<sceGeSaveContext>,             "sceGeSaveContext",             'x', "x"   },
+	{0X9B893EFC, &WrapU_U<sceGeRestoreContext>,          "sceGeRestoreContext",          'x', "x"   },
+	{0XA741076A, &WrapI_U<sceGeListDeQueue>,             "sceGeListDeQueue",             'i', "x"   },
+	{0XA8A9CE31, &WrapI_IU<sceGeGetStack>,               "sceGeGetStack",                'i', "ix"  },
 };
 
 void Register_sceGe_user() {
