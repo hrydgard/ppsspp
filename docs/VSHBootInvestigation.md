@@ -124,9 +124,14 @@ Two separate things:
   as does wlan.prx's `sceWlanGetEtherAddr`. The real idstorage.prx is left failing on purpose (see
   below), so `sceIdStorageLookup` is HLE: it answers key 0x44 from the config and fails every other
   key with the 0x80000108 the real driver returns uninitialized.
-- **Network**: the browser and the online manuals reach their Network Connection screen once
-  `sceNetApctl_lib` is there, then stop at 8002013A on `sceHttp` functions only the NetFront browser
-  uses (06488A1C, 2C3C82CF, 3A67F306, 739C2D79, 77EE5319, 8046E250, A461A167, B0257723).
+- **Network**: the Internet Browser loads pages over HTTP. While the VSH runs, the firmware's
+  libhttp.prx, libssl.prx, libparse_http.prx and libparse_uri.prx serve their libraries instead of
+  our HLE (`IsVshRealLibrary` in `sceKernelModule.cpp`), on top of our sceNetInet and
+  sceNetResolver. The netconf screen lists the HLE's one connection, NetConf1, which is registry
+  profile `/CONFIG/NETWORK/INFRASTRUCTURE/1`; the real utility.prx reads it through `sceReg_driver`.
+  Enable WLAN (`[Network] EnableWlan = True`). To test without typing a URL on the OSK, point
+  `home_uri` in `tree_CONFIG_BROWSER` (`sceReg.cpp`) at a local server: the browser opens it on start.
+  HTTPS is untested, and few servers still speak the PSP's SSL versions.
 
 ## Current status
 
