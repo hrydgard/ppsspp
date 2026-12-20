@@ -217,6 +217,13 @@ else ifeq ($(platform), libnx)
    # IPv6 constants of ext/aemu_postoffice's enet don't compile; its sockets
    # are IPv4 only anyway, as the postoffice client already builds enet
    PLATCFLAGS += -DENET_IPV4_ONLY
+   # The core links statically into RetroArch, whose own libretro-common glsym also
+   # defines rglgen_symbol_map and the resolvers; Makefile.libnx links with
+   # --allow-multiple-definition and RetroArch's objects first, so its copies win and
+   # PPSSPP's __gl* pointers are never filled (null glGetString in CheckGLExtensions).
+   PLATCFLAGS += -Drglgen_symbol_map=ppsspp_rglgen_symbol_map \
+                 -Drglgen_resolve_symbols=ppsspp_rglgen_resolve_symbols \
+                 -Drglgen_resolve_symbols_custom=ppsspp_rglgen_resolve_symbols_custom
    WITH_DYNAREC = 1
    STATIC_LINKING = 1
    HAVE_NEON = 1
