@@ -67,6 +67,7 @@ enum class OpType {
 	ListSync,
 	ReapplyGfxState,
 	Done,
+	SetVRAMSize,
 };
 
 static const char *OpTypeToString(OpType type) {
@@ -77,6 +78,7 @@ static const char *OpTypeToString(OpType type) {
 	case OpType::ListSync: return "ListSync";
 	case OpType::ReapplyGfxState: return "ReapplyGfxState";
 	case OpType::Done: return "Done";
+	case OpType::SetVRAMSize: return "SetVRAMSize";
 	default: return "N/A";
 	}
 }
@@ -424,6 +426,7 @@ private:
 	void Framebuf(int level, u32 ptr, u32 sz, bool needed);
 	void Display(u32 ptr, u32 sz, bool allowFlip);
 	void EdramTrans(u32 ptr, u32 sz);
+	void VRAMSize(u32 ptr, u32 sz);
 
 	u32 execMemcpyDest = 0;
 	u32 execClutAddr = 0;
@@ -794,7 +797,7 @@ static bool ThroughModeBounds(u32 vtype, const u8 *data, u32 size, u32 count, in
 }
 
 void DumpExecute::MarkDrawn(u32 prim) {
-	const u32 start = ((fbPtr_ & 0xFFFFF0) | ((fbWidth_ & 0xFF0000) << 8)) & 0x001FFFFF;
+	const u32 start = ((fbPtr_ & 0xFFFFF0) | ((fbWidth_ & 0xFF0000) << 8)) & (Memory::g_vramSize - 1);
 	const u32 bpp = fbFormat_ == GE_FORMAT_8888 ? 4 : 2;
 	int x1 = 0, y1 = 0;
 	int x2 = std::min(region2_ & 0x3FF, scissor2_ & 0x3FF);
@@ -1059,24 +1062,32 @@ void DumpExecute::MarkNeededTargets() {
 		return;
 	}
 	const u32 BLOCK_SHIFT = 8;
-	const u32 VRAM_SIZE = 0x00200000;
+	// VRAM's size as the replay will have it at each command.
+	u32 vramSize = Memory::VRAM_SIZE;
 	// For each block, the command whose snapshot last brought data there, and whether it was a render target's.
-	std::vector<int> lastSource(VRAM_SIZE >> BLOCK_SHIFT, -1);
+	std::vector<int> lastSource(Memory::VRAM_MAX_SIZE >> BLOCK_SHIFT, -1);
 	std::vector<bool> lastIsTarget(lastSource.size(), false);
 	for (size_t i = 0; i < commands_.size(); i++) {
 		const Command &cmd = commands_[i];
+		if (cmd.type == CommandType::VRAMSIZE && cmd.sz >= 4) {
+			memcpy(&vramSize, pushbuf_.data() + cmd.ptr, sizeof(vramSize));
+			if (vramSize != Memory::VRAM_MAX_SIZE)
+				vramSize = Memory::VRAM_SIZE;
+			continue;
+		}
 		if (cmd.type < CommandType::FRAMEBUF0 || cmd.type > CommandType::FRAMEBUF7 || cmd.sz < 16) {
 			continue;
 		}
 		u32 header[3];
 		memcpy(header, pushbuf_.data() + cmd.ptr, sizeof(header));
-		if (!Memory::IsVRAMAddress(header[0])) {
+		// Memory::IsVRAMAddress() with VRAM's size at that point.
+		if ((header[0] & Memory::VRAMAddressMaskFor(vramSize)) != 0x04000000) {
 			continue;
 		}
 		const bool isTarget = (header[2] & 1) != 0;
 		const bool unchangedVRAM = (header[2] & 2) != 0;
-		const u32 start = header[0] & (VRAM_SIZE - 1);
-		const u32 end = start + std::min(cmd.sz - 16, VRAM_SIZE - start);
+		const u32 start = header[0] & (vramSize - 1);
+		const u32 end = start + std::min(cmd.sz - 16, vramSize - start);
 		for (u32 b = start >> BLOCK_SHIFT; b < (end + (1 << BLOCK_SHIFT) - 1) >> BLOCK_SHIFT; b++) {
 			if (unchangedVRAM) {
 				if (lastSource[b] >= 0 && lastIsTarget[b]) {
@@ -1099,10 +1110,11 @@ void DumpExecute::MarkNeededTargets() {
 void DumpExecute::CopyAroundDrawn(u32 addr, const u8 *data, u32 size, bool linear) {
 	// A texture recorded at its full size can run past the end of VRAM, into the depth swizzle mirror
 	// (Princess Maker 5's 1024x1024 one at 0x04000400). That isn't the game's data.
+	const u32 vramSize = Memory::g_vramSize;
 	if (Memory::IsVRAMAddress(addr))
-		size = std::min(size, 0x00200000 - (addr & 0x001FFFFF));
+		size = std::min(size, vramSize - (addr & (vramSize - 1)));
 	std::vector<std::pair<int64_t, int64_t>> skip;
-	const int64_t start = addr & 0x001FFFFF, end = start + size;
+	const int64_t start = addr & (vramSize - 1), end = start + size;
 	// A snapshot at a depth mirror holds what the game saw through it (PPSSPP stored depth that way), so it goes
 	// back through the mirror. Except a render target's that later snapshots rely on: those read its data at
 	// linear addresses (Me & My Katamari textures a 512x512 one through 0x04288000, past its depth buffer).
@@ -1172,6 +1184,14 @@ void DumpExecute::Display(u32 ptr, u32 sz, bool allowFlip) {
 	}
 }
 
+void DumpExecute::VRAMSize(u32 ptr, u32 sz) {
+	uint32_t value;
+	memcpy(&value, pushbuf_.data() + ptr, 4);
+
+	SyncStall();
+	ExecuteOnMain(Operation{ OpType::SetVRAMSize, 0, value });
+}
+
 void DumpExecute::EdramTrans(u32 ptr, u32 sz) {
 	uint32_t value;
 	memcpy(&value, pushbuf_.data() + ptr, 4);
@@ -1199,6 +1219,10 @@ ReplayResult DumpExecute::Run() {
 	// Start with the default value.
 	if (gpu)
 		gpu->SetAddrTranslation(0x400);
+	// A dump starts with 2MB of VRAM, and says when that changes.
+	if (resumeIndex_ < 0 && Memory::g_vramSize != Memory::VRAM_SIZE) {
+		ExecuteOnMain(Operation{ OpType::SetVRAMSize, 0, Memory::VRAM_SIZE });
+	}
 
 	if (resumeIndex_ >= 0) {
 		SyncStall();
@@ -1263,6 +1287,10 @@ ReplayResult DumpExecute::Run() {
 
 		case CommandType::EDRAMTRANS:
 			EdramTrans(cmd.ptr, cmd.sz);
+			break;
+
+		case CommandType::VRAMSIZE:
+			VRAMSize(cmd.ptr, cmd.sz);
 			break;
 
 		case CommandType::TEXTURE0:
@@ -1373,6 +1401,7 @@ static bool ValidateReplayCommands(const std::vector<Command> &commands, const s
 			break;
 		case CommandType::MEMCPYDEST:
 		case CommandType::EDRAMTRANS:
+		case CommandType::VRAMSIZE:
 			minSize = sizeof(u32);
 			break;
 		case CommandType::FRAMEBUF0:
@@ -1623,6 +1652,20 @@ ReplayResult RunMountedReplay(const std::string &filename) {
 		// try again but no need to split the sys call
 		hleEatCycles(220);
 		gpu->ListSync(execListID, mode);
+		return ReplayResult::Break;
+	}
+	case OpType::SetVRAMSize:
+	{
+		const u32 size = g_opToExec.param;
+		if (size == Memory::g_vramSize) {
+			return ReplayResult::Break;
+		}
+		if (!Memory::SetVRAMSize(size)) {
+			ERROR_LOG(Log::GeDebugger, "Can't set VRAM to %08x for the dump (it needs a PSP-2000 or later)", size);
+			return ReplayResult::Break;
+		}
+		// The views from 0x04200000 on now show other memory.
+		gpu->InvalidateCache(PSP_GetVidMemBase() + Memory::VRAM_SIZE, Memory::VRAM_MAX_SIZE * 4 - Memory::VRAM_SIZE, GPU_INVALIDATE_SAFE);
 		return ReplayResult::Break;
 	}
 	case OpType::Done:

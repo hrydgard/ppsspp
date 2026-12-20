@@ -142,7 +142,7 @@ void FramebufferManagerCommon::SetDisplayFramebuffer(u32 framebuf, u32 stride, G
 	const u32 prevPtr = displayFramebufPtr_;
 	displayFramebufPtr_ = framebuf & 0x3FFFFFFF;
 	if (Memory::IsVRAMAddress(displayFramebufPtr_))
-		displayFramebufPtr_ = framebuf & 0x041FFFFF;
+		displayFramebufPtr_ = framebuf & Memory::VRAMLinearMask();
 	if (displayFramebufPtr_ != prevPtr) {
 		displaySwitchedFromPtr_ = prevPtr;
 		displaySwitched_ = true;
@@ -156,7 +156,7 @@ void FramebufferManagerCommon::SetDisplayFramebuffer(u32 framebuf, u32 stride, G
 VirtualFramebuffer *FramebufferManagerCommon::GetVFBAt(u32 addr) const {
 	addr &= 0x3FFFFFFF;
 	if (Memory::IsVRAMAddress(addr))
-		addr &= 0x041FFFFF;
+		addr &= Memory::VRAMLinearMask();
 	VirtualFramebuffer *match = nullptr;
 	for (auto vfb : vfbs_) {
 		if (vfb->fb_address == addr) {
@@ -172,7 +172,7 @@ VirtualFramebuffer *FramebufferManagerCommon::GetVFBAt(u32 addr) const {
 VirtualFramebuffer *FramebufferManagerCommon::GetExactVFB(u32 addr, int stride, GEBufferFormat format) const {
 	addr &= 0x3FFFFFFF;
 	if (Memory::IsVRAMAddress(addr))
-		addr &= 0x041FFFFF;
+		addr &= Memory::VRAMLinearMask();
 	VirtualFramebuffer *newest = nullptr;
 	for (auto vfb : vfbs_) {
 		if (vfb->fb_address == addr && vfb->fb_stride == stride && vfb->fb_format == format) {
@@ -191,7 +191,7 @@ VirtualFramebuffer *FramebufferManagerCommon::GetExactVFB(u32 addr, int stride, 
 VirtualFramebuffer *FramebufferManagerCommon::ResolveVFB(u32 addr, int stride, GEBufferFormat format) {
 	addr &= 0x3FFFFFFF;
 	if (Memory::IsVRAMAddress(addr))
-		addr &= 0x041FFFFF;
+		addr &= Memory::VRAMLinearMask();
 	// Find the newest one matching addr and stride.
 	VirtualFramebuffer *newest = nullptr;
 	for (auto vfb : vfbs_) {
@@ -223,7 +223,7 @@ VirtualFramebuffer *FramebufferManagerCommon::GetDisplayVFB() {
 VirtualFramebuffer *FramebufferManagerCommon::FindDisplayContainingVFB(u32 addr) const {
 	addr &= 0x3FFFFFFF;
 	if (Memory::IsVRAMAddress(addr))
-		addr &= 0x041FFFFF;
+		addr &= Memory::VRAMLinearMask();
 	VirtualFramebuffer *match = nullptr;
 	for (VirtualFramebuffer *v : vfbs_) {
 		if (v->fb_format != displayFormat_ || v->fb_stride != displayStride_) {
@@ -1369,7 +1369,7 @@ void FramebufferManagerCommon::WriteRectFromMemory(u32 addr, int size, int strid
 	}
 	addr &= 0x3FFFFFFF;
 	if (Memory::IsVRAMAddress(addr))
-		addr &= 0x041FFFFF;
+		addr &= Memory::VRAMLinearMask();
 	const u32 byteStride = (u32)(stride * BufferFormatBytesPerPixel(fmt));
 	if (byteStride == 0) {
 		return;
@@ -1407,7 +1407,7 @@ void FramebufferManagerCommon::UpdateFromMemory(u32 addr, int size) {
 	// Take off the uncached flag from the address. Not to be confused with the start of VRAM.
 	addr &= 0x3FFFFFFF;
 	if (Memory::IsVRAMAddress(addr))
-		addr &= 0x041FFFFF;
+		addr &= Memory::VRAMLinearMask();
 	// TODO: Could go through all FBOs, but probably not important?
 	// TODO: Could also check for inner changes, but video is most important.
 	// TODO: This shouldn't care if it's a display framebuf or not, should work exactly the same.
@@ -2367,9 +2367,9 @@ bool FramebufferManagerCommon::NotifyFramebufferCopy(u32 src, u32 dst, int size,
 	src &= 0x3FFFFFFF;
 
 	if (Memory::IsVRAMAddress(dst))
-		dst &= 0x041FFFFF;
+		dst &= Memory::VRAMLinearMask();
 	if (Memory::IsVRAMAddress(src))
-		src &= 0x041FFFFF;
+		src &= Memory::VRAMLinearMask();
 
 	// TODO: Merge the below into FindTransferFramebuffer.
 	// Or at least this should be like the other ones, gathering possible candidates
@@ -2647,7 +2647,7 @@ std::string BlockTransferRect::ToString() const {
 bool FramebufferManagerCommon::FindTransferFramebuffer(u32 basePtr, int stride_pixels, int x_pixels, int y, int w_pixels, int h, int bpp, bool destination, BlockTransferRect *rect) {
 	basePtr &= 0x3FFFFFFF;
 	if (Memory::IsVRAMAddress(basePtr))
-		basePtr &= 0x041FFFFF;
+		basePtr &= Memory::VRAMLinearMask();
 	rect->vfb = nullptr;
 
 	if (!stride_pixels) {
@@ -2809,7 +2809,7 @@ VirtualFramebuffer *FramebufferManagerCommon::CreateRAMFramebuffer(uint32_t fbAd
 	// create a new one each frame.
 	VirtualFramebuffer *vfb = new VirtualFramebuffer{};
 	vfb->fbo = nullptr;
-	uint32_t mask = Memory::IsVRAMAddress(fbAddress) ? 0x041FFFFF : 0x3FFFFFFF;
+	uint32_t mask = Memory::IsVRAMAddress(fbAddress) ? Memory::VRAMLinearMask() : 0x3FFFFFFF;
 	if (format == GE_FORMAT_DEPTH16) {
 		vfb->fb_address = 0xFFFFFFFF;  // Invalid address
 		vfb->fb_stride = 0;
@@ -3012,7 +3012,7 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
 	}
 
 	// Skip checking if there's no framebuffers in that area. Make a special exception for obvious transfers to depth buffer, see issue #17878
-	bool dstDepthSwizzle = Memory::IsVRAMAddress(dstBasePtr) && ((dstBasePtr & 0x600000) == 0x600000);
+	bool dstDepthSwizzle = Memory::IsVRAMAddress(dstBasePtr) && Memory::VRAMViewIndex(dstBasePtr) == 3;
 
 	if (!dstDepthSwizzle && !MayIntersectFramebufferColor(srcBasePtr) && !MayIntersectFramebufferColor(dstBasePtr)) {
 		return false;
@@ -3050,7 +3050,7 @@ bool FramebufferManagerCommon::NotifyBlockTransferBefore(u32 dstBasePtr, int dst
 	// A copy to RAM the size of a save icon (ICON0.PNG) is for the CPU too: Silent Hill: Origins shrinks
 	// the screen to it at 04170000 and compresses it to PNG, once when its save menu opens. The copy is
 	// on the heap, so only the source address is checked.
-	const bool saveIcon = !Memory::IsVRAMAddress(dstBasePtr) && (srcBasePtr & 0x041FFFFF) == 0x04170000 && bpp == 4 && width == 144 && height == 80;
+	const bool saveIcon = !Memory::IsVRAMAddress(dstBasePtr) && (srcBasePtr & Memory::VRAMLinearMask()) == 0x04170000 && bpp == 4 && width == 144 && height == 80;
 	if (srcBuffer && !dstBuffer && !readbackSmall && !saveIcon) {
 		// In here, we can't read from dstRect.
 		if (PSP_CoreParameter().compat.flags().BlockTransferAllowCreateFB ||
@@ -3637,7 +3637,7 @@ bool FramebufferManagerCommon::ReadFramebufferForDebug(VirtualFramebuffer *vfb, 
 VirtualFramebuffer *FramebufferManagerCommon::FindDebugVFB(u32 fb_address, int fb_stride) const {
 	fb_address &= 0x3FFFFFFF;
 	if (Memory::IsVRAMAddress(fb_address))
-		fb_address &= 0x041FFFFF;
+		fb_address &= Memory::VRAMLinearMask();
 	if (currentRenderVfb_ && currentRenderVfb_->fb_address == fb_address && currentRenderVfb_->fb_stride == fb_stride) {
 		return currentRenderVfb_;
 	}
@@ -3827,7 +3827,7 @@ bool FramebufferManagerCommon::ReadbackStencilToMemory(u32 addr, int size) {
 	}
 	addr &= 0x3FFFFFFF;
 	if (Memory::IsVRAMAddress(addr))
-		addr &= 0x041FFFFF;
+		addr &= Memory::VRAMLinearMask();
 
 	VirtualFramebuffer *vfb = nullptr;
 	for (auto v : vfbs_) {

@@ -367,7 +367,8 @@ what's left is mostly real (frames one of them renders black, missing effects).
 The references above are PPSSPP's own renders, so they catch regressions, not
 wrong output. To see what the hardware draws, replay the dump on a PSP:
 `pspautotests/utils/ppdmp-playback` is a PSP program that runs a `.ppdmp` natively
-(all dump versions PPSSPP writes), and its `run.py` drives it over PSPLink from
+(all dump versions PPSSPP writes, except version 7: a dump with 4MB of VRAM would need the replayer to
+run in kernel mode, to call `sceGeEdramSetSize`), and its `run.py` drives it over PSPLink from
 the host:
 
 ```bash

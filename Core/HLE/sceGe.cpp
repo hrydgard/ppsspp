@@ -39,6 +39,8 @@
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/KernelWaitHelpers.h"
+#include "Core/Util/PPGeDraw.h"
+#include "Common/LogReporting.h"
 #include "GPU/GPUState.h"
 #include "GPU/GPUCommon.h"
 
@@ -407,19 +409,29 @@ static u32 sceGeEdramGetAddr() {
 
 // TODO: Return a different value for the PS3 enhanced-emulator games?
 static u32 sceGeEdramGetSize() {
-	const u32 retVal = 0x00200000;
-	return hleLogVerbose(Log::sceGe, retVal);
+	return hleLogVerbose(Log::sceGe, Memory::g_vramSize);
 }
 
-// The calls a PSP-2000 and later switch to their 4MB of VRAM with. We have the PSP-1000's 2MB, and
-// answer as it does (gpu/ge/kernel/edramsize).
+// The calls a PSP-2000 and later switch to their 4MB of VRAM with. Every model starts with 2MB, and
+// a PSP-1000 has no more (gpu/ge/kernel/edramsize, edrammirror).
 static u32 sceGeEdramGetHwSize() {
-	return hleLogDebug(Log::sceGe, 0x00200000);
+	return hleLogDebug(Log::sceGe, Memory::VRAMHardwareSize());
 }
 
 static int sceGeEdramSetSize(u32 size) {
-	if (size != 0x00200000)
+	// Only sceGe_driver exports it.
+	if (!hleIsKernelMode() && !__KernelCurThreadIsKernelMode())
+		return hleLogError(Log::sceGe, SCE_KERNEL_ERROR_PRIV_REQUIRED, "kernel only");
+	if (size != Memory::VRAM_SIZE && size != Memory::VRAMHardwareSize())
 		return hleLogWarning(Log::sceGe, SCE_KERNEL_ERROR_INVALID_SIZE);
+	if (size == Memory::g_vramSize)
+		return hleLogDebug(Log::sceGe, 0);
+
+	if (!Memory::SetVRAMSize(size))
+		return hleLogError(Log::sceGe, SCE_KERNEL_ERROR_INVALID_SIZE, "couldn't remap VRAM");
+	// The views from 0x04200000 on now show other memory.
+	if (gpu)
+		gpu->InvalidateCache(PSP_GetVidMemBase() + Memory::VRAM_SIZE, Memory::VRAM_MAX_SIZE * 4 - Memory::VRAM_SIZE, GPU_INVALIDATE_SAFE);
 	return hleLogDebug(Log::sceGe, 0);
 }
 
@@ -427,8 +439,18 @@ static int __GeSubIntrBase(int callbackId) {
 	return callbackId * 2;
 }
 
+// The GE reads a list through its physical address, and the kernel partition's RAM is a bus error
+// there (pspautotests cpu/crash/kernel/crash_kseg2). A list in a kernel module's memory crashed a
+// PSP-2000. We run it anyway. PPGe's own list is in kernel RAM too.
+static void __GeCheckListAddress(u32 listAddress) {
+	if (Memory::IsKernelAndNotVolatileAddress(listAddress) && !PPGeIsDisplayListAddress(listAddress)) {
+		ERROR_LOG_N_TIMES(gekernellist, 10, Log::sceGe, "Display list at %08x is in kernel RAM, which the GE can't read on a real PSP", listAddress);
+	}
+}
+
 u32 sceGeListEnQueue(MIPSState *mips, u32 listAddress, u32 stallAddress, int callbackId, u32 optParamAddr) {
 	auto optParam = PSPPointer<PspGeListArgs>::Create(optParamAddr);
+	__GeCheckListAddress(listAddress);
 
 	bool runList;
 	u32 listID = gpu->EnqueueList(listAddress, stallAddress, __GeSubIntrBase(callbackId), optParam, false, &runList);
@@ -450,6 +472,7 @@ u32 sceGeListEnQueueHead(MIPSState *mips, u32 listAddress, u32 stallAddress, int
 		"sceGeListEnQueueHead(addr=%08x, stall=%08x, cbid=%08x, param=%08x) ticks=%lld",
 		listAddress, stallAddress, callbackId, optParamAddr, (long long)CoreTiming::GetTicks(mips));
 	auto optParam = PSPPointer<PspGeListArgs>::Create(optParamAddr);
+	__GeCheckListAddress(listAddress);
 
 	bool runList;
 	u32 listID = gpu->EnqueueList(listAddress, stallAddress, __GeSubIntrBase(callbackId), optParam, true, &runList);
@@ -716,6 +739,25 @@ const HLEFunction sceGe_user[] = {
 	// Driver only.
 	{0X547EC5F0, &WrapU_V<sceGeEdramGetHwSize>,          "sceGeEdramGetHwSize",          'x', ""    },
 	{0XD8633888, &WrapI_U<sceGeEdramSetSize>,            "sceGeEdramSetSize",            'i', "x"   },
+	// sceGe_driver's 6.60 NIDs for the rest (ge.prx's export table). hleKernelNids maps older firmwares' to these.
+	{0X5D28A52B, &WrapU_V<sceGeEdramGetSize>,            "sceGeEdramGetSize",            'x', ""    },
+	{0X7D662DF2, &WrapU_V<sceGeEdramGetAddr>,            "sceGeEdramGetAddr",            'x', ""    },
+	{0XAFE6C9EF, &WrapU_UUIU<sceGeListEnQueue>,          "sceGeListEnQueue",             'x', "xxip"},
+	{0X762FA6D0, &WrapU_UUIU<sceGeListEnQueueHead>,      "sceGeListEnQueueHead",         'x', "xxip"},
+	{0X7CFD2733, &WrapI_UU<sceGeListUpdateStallAddr>,    "sceGeListUpdateStallAddr",     'i', "xx"  },
+	{0X4B9554EB, &WrapI_UU<sceGeListSync>,               "sceGeListSync",                'x', "xx"  },
+	{0X1F6B3C34, &WrapU_U<sceGeDrawSync>,                "sceGeDrawSync",                'x', "x"   },
+	{0X71F8DB0E, &WrapI_UU<sceGeBreak>,                  "sceGeBreak",                   'i', "xx"  },
+	{0X816D56EE, &WrapI_V<sceGeContinue>,                "sceGeContinue",                'i', ""    },
+	{0X6A600875, &WrapU_U<sceGeSetCallback>,             "sceGeSetCallback",             'i', "p"   },
+	{0X0B986A8D, &WrapI_U<sceGeUnsetCallback>,           "sceGeUnsetCallback",           'i', "x"   },
+	{0X2DFAAF99, &WrapU_U<sceGeEdramSetAddrTranslation>, "sceGeEdramSetAddrTranslation", 'x', "x"   },
+	{0XE6EE2394, &WrapU_I<sceGeGetCmd>,                  "sceGeGetCmd",                  'x', "i"   },
+	{0X95D0CDC2, &WrapI_IU<sceGeGetMtx>,                 "sceGeGetMtx",                  'i', "ip"  },
+	{0X0FFB3AFD, &WrapU_U<sceGeSaveContext>,             "sceGeSaveContext",             'x', "x"   },
+	{0X9B893EFC, &WrapU_U<sceGeRestoreContext>,          "sceGeRestoreContext",          'x', "x"   },
+	{0XA741076A, &WrapI_U<sceGeListDeQueue>,             "sceGeListDeQueue",             'i', "x"   },
+	{0XA8A9CE31, &WrapI_IU<sceGeGetStack>,               "sceGeGetStack",                'i', "ix"  },
 };
 
 void Register_sceGe_user() {

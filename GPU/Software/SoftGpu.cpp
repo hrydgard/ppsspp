@@ -744,7 +744,7 @@ void SoftGPU::MarkDirty(uint32_t addr, uint32_t bytes, SoftGPUVRAMDirty value) {
 	if (lastDirtyAddr_ == addr && lastDirtySize_ == bytes && lastDirtyValue_ == value)
 		return;
 
-	uint32_t start = ((addr - PSP_GetVidMemBase()) & 0x001FFFFF) >> 10;
+	uint32_t start = ((addr - PSP_GetVidMemBase()) & (Memory::g_vramSize - 1)) >> 10;
 	uint32_t end = start + ((bytes + 1023) >> 10);
 	if (end > sizeof(vramDirty_)) {
 		end = sizeof(vramDirty_);
@@ -771,8 +771,11 @@ bool SoftGPU::ClearDirty(uint32_t addr, uint32_t bytes, SoftGPUVRAMDirty value) 
 	if (!Memory::IsVRAMAddress(addr) || !Memory::IsVRAMAddress(addr + bytes - 1))
 		return false;
 
-	uint32_t start = ((addr - PSP_GetVidMemBase()) & 0x001FFFFF) >> 10;
+	uint32_t start = ((addr - PSP_GetVidMemBase()) & (Memory::g_vramSize - 1)) >> 10;
 	uint32_t end = start + ((bytes + 1023) >> 10);
+	if (end > sizeof(vramDirty_)) {
+		end = sizeof(vramDirty_);
+	}
 	bool result = false;
 	for (uint32_t i = start; i < end; ++i) {
 		if (vramDirty_[i] & (uint8_t)value) {
@@ -919,11 +922,13 @@ bool SoftGPU::CopyBlockTransfer(u32 srcBasePtr, u32 srcStride, int srcX, int src
 	const DepthLayout layout32 = GetDepthLayout(GetAddrTranslation(), true);
 	// The memory of each run of a row, which the layout keeps together within 32 aligned bytes. Past VRAM's end, a
 	// transfer wraps to its start, which isn't a swizzled mirror.
+	const u32 vramSize = Memory::g_vramSize;
+	const u32 vramEndBit = vramSize * 4;
 	auto run = [&](u32 addr) -> u8 * {
-		if ((addr & 0x04800000) == 0x04800000)
-			addr &= ~0x00800000;
+		if ((addr & (0x04000000 | vramEndBit)) == (0x04000000 | vramEndBit))
+			addr &= ~vramEndBit;
 		if (Memory::IsDepthTexVRAMAddress(addr))
-			return depthbuf.vram + ((addr & 0x00400000) ? layout32 : layout16).Stored(addr & 0x001FFFFF);
+			return depthbuf.vram + ((addr & (vramSize << 1)) ? layout32 : layout16).Stored(addr & (vramSize - 1));
 		return Memory::IsValidAddress(addr) ? Memory::GetPointerWriteUnchecked(addr) : nullptr;
 	};
 	const u32 bytes = width * bpp;
@@ -1224,7 +1229,8 @@ void SoftGPU::Execute_ZbufPtr(u32 op, u32 diff) {
 void SoftGPU::UpdateDepthBuffer() {
 	// The GE ignores the mirror bits of its own pointers (exp89). Draws that go outside reach the mirrors,
 	// which map back to VRAM.
-	depthbuf.base = gstate.getDepthBufAddress() & 0x001FFFF0;
+	depthbuf.vramMask = Memory::g_vramSize - 1;
+	depthbuf.base = gstate.getDepthBufAddress() & depthbuf.vramMask & ~0xF;
 	depthbuf.translation = GetAddrTranslation();
 	depthbuf.layout = GetDepthLayout(depthbuf.translation, gstate.FrameBufFormat() == GE_FORMAT_8888);
 	Memory::g_depthTranslationIndex = DepthTranslationIndex(depthbuf.translation);

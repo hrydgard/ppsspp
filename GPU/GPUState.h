@@ -30,6 +30,11 @@
 
 class PointerWrap;
 
+namespace Memory {
+// Core/MemMap.h: how much VRAM is enabled, 2MB or 4MB.
+extern u32 g_vramSize;
+}
+
 struct GEState {
 	// Getting rid of this ugly union in favor of the accessor functions
 	// might be a good idea....
@@ -212,13 +217,15 @@ struct GEState {
 
 	// We ignore the high bits of the framebuffer in fbwidth - even 0x08000000 renders to vRAM.
 	// The top bits of mirroring are also not respected, so we mask them away.
-	u32 getFrameBufRawAddress() const { return fbptr & 0x1FFFF0; }
+	// The GE ignores the pointers' bits past the enabled VRAM (exp89, with 2MB).
+	u32 getFrameBufRawAddress() const { return fbptr & (Memory::g_vramSize - 1) & ~0xF; }
 	// 0x44000000 is uncached VRAM.
 	u32 getFrameBufAddress() const { return 0x44000000 | getFrameBufRawAddress(); }
 	GEBufferFormat FrameBufFormat() const { return static_cast<GEBufferFormat>(framebufpixformat & 3); }
 	int FrameBufStride() const { return fbwidth&0x7FC; }
-	u32 getDepthBufRawAddress() const { return zbptr & 0x1FFFF0; }
-	u32 getDepthBufAddress() const { return 0x44600000 | getDepthBufRawAddress(); }
+	u32 getDepthBufRawAddress() const { return zbptr & (Memory::g_vramSize - 1) & ~0xF; }
+	// In the 32-bit depth layout's view: 0x44600000 with 2MB of VRAM, 0x44C00000 with 4MB.
+	u32 getDepthBufAddress() const { return 0x44000000 | (Memory::g_vramSize * 3) | getDepthBufRawAddress(); }
 	int DepthBufStride() const { return zbwidth&0x7FC; }
 
 	// Pixel Pipeline

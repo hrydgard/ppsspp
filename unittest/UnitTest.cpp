@@ -85,6 +85,7 @@
 #include "Common/System/NativeApp.h"
 #include "Common/System/System.h"
 #include "Common/Thread/ThreadUtil.h"
+#include "Common/Thread/ThreadManager.h"
 #include "Common/Data/Format/IniFile.h"
 #include "Common/Profiler/Profiler.h"
 #include "Common/TimeUtil.h"
@@ -131,6 +132,7 @@
 #include "Core/HLE/sceUmd.h"
 #include "Core/Loaders.h"
 #include "Core/MemMap.h"
+#include "Core/ConfigValues.h"
 #include "Core/KeyMap.h"
 #include "Core/ControlMapper.h"
 #include "Core/HLE/sceCtrl.h"
@@ -3192,6 +3194,101 @@ static bool TestBlockShadow() {
 	return success;
 }
 
+struct MemoryStateWrapper {
+	void DoState(PointerWrap &p) {
+		Memory::DoState(p);
+	}
+};
+
+// VRAM's views with 2MB and 4MB on a PSP-2000, as pspautotests gpu/ge/kernel/edrammirror records them.
+static bool CheckVRAMSize() {
+	EXPECT_EQ_HEX(Memory::VRAMHardwareSize(), Memory::VRAM_MAX_SIZE);
+	EXPECT_EQ_HEX(Memory::g_vramSize, Memory::VRAM_SIZE);
+	EXPECT_TRUE(Memory::IsVRAMAddress(0x047FFFFC));
+	EXPECT_FALSE(Memory::IsVRAMAddress(0x04800000));
+	EXPECT_EQ_HEX(PSP_GetVidMemEnd(), 0x04800000);
+
+	// 2MB: every view shows the same memory.
+	Memory::WriteUnchecked_U32(0x11111111, 0x04000100);
+	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(0x04200100), 0x11111111);
+	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(0x04400100), 0x11111111);
+	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(0x44600100), 0x11111111);
+	EXPECT_TRUE(Memory::IsDepthMirrorAddress(0x04200000));
+	EXPECT_TRUE(Memory::IsDepthMirrorAddress(0x44600000));
+	EXPECT_FALSE(Memory::IsDepthMirrorAddress(0x04400000));
+
+	// 4MB: 0x04200000 is the upper 2MB, and the four views are 4MB each.
+	EXPECT_TRUE(Memory::SetVRAMSize(Memory::VRAM_MAX_SIZE));
+	EXPECT_EQ_HEX(PSP_GetVidMemEnd(), 0x05000000);
+	EXPECT_TRUE(Memory::IsVRAMAddress(0x04FFFFFC));
+	EXPECT_TRUE(Memory::IsVRAMAddress(0x44C00000));
+	EXPECT_FALSE(Memory::IsVRAMAddress(0x05000000));
+	Memory::WriteUnchecked_U32(0x22222222, 0x04200100);
+	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(0x04000100), 0x11111111);
+	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(0x04800100), 0x11111111);
+	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(0x44C00100), 0x11111111);
+	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(0x04600100), 0x22222222);
+	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(0x44E00100), 0x22222222);
+	EXPECT_TRUE(Memory::IsDepthMirrorAddress(0x04400000));
+	EXPECT_TRUE(Memory::IsDepthMirrorAddress(0x44E00000));
+	EXPECT_FALSE(Memory::IsDepthMirrorAddress(0x04200000));
+	EXPECT_FALSE(Memory::IsDepthMirrorAddress(0x04A00000));
+	EXPECT_EQ_HEX(Memory::VRAMLinearMask(), 0x043FFFFF);
+	EXPECT_EQ_INT(Memory::VRAMViewIndex(0x44E00000), 3);
+
+	// A savestate keeps the size and the upper 2MB.
+	MemoryStateWrapper wrapper;
+	std::vector<u8> state;
+	EXPECT_TRUE(CChunkFileReader::MeasureAndSavePtr(wrapper, &state) == CChunkFileReader::ERROR_NONE);
+
+	// Back to 2MB, which hides the upper 2MB and keeps it.
+	EXPECT_TRUE(Memory::SetVRAMSize(Memory::VRAM_SIZE));
+	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(0x04200100), 0x11111111);
+	EXPECT_TRUE(Memory::SetVRAMSize(Memory::VRAM_MAX_SIZE));
+	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(0x04200100), 0x22222222);
+	EXPECT_TRUE(Memory::SetVRAMSize(Memory::VRAM_SIZE));
+	Memory::WriteUnchecked_U32(0x33333333, 0x04000100);
+
+	std::string error;
+	EXPECT_TRUE(CChunkFileReader::LoadPtr(state.data(), state.size(), wrapper, &error) == CChunkFileReader::ERROR_NONE);
+	EXPECT_EQ_HEX(Memory::g_vramSize, Memory::VRAM_MAX_SIZE);
+	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(0x04000100), 0x11111111);
+	EXPECT_EQ_HEX(Memory::ReadUnchecked_U32(0x04200100), 0x22222222);
+	return true;
+}
+
+static bool TestVRAMSize() {
+	const u32 oldModel = Memory::g_PSPModel;
+	Memory::g_PSPModel = PSP_MODEL_SLIM;
+	Memory::g_MemorySize = Memory::RAM_DOUBLE_SIZE;
+	g_threadManager.Init(1, 1);
+	if (!Memory::Init(Memory::MemMapSetupFlags::Default)) {
+		printf("Memory::Init failed\n");
+		g_threadManager.Teardown();
+		Memory::g_PSPModel = oldModel;
+		return false;
+	}
+	bool success = CheckVRAMSize();
+	Memory::Shutdown();
+
+	// A PSP-1000 has 2MB only.
+	Memory::g_PSPModel = PSP_MODEL_FAT;
+	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE;
+	if (Memory::Init(Memory::MemMapSetupFlags::Default)) {
+		if (Memory::VRAMHardwareSize() != Memory::VRAM_SIZE || Memory::SetVRAMSize(Memory::VRAM_MAX_SIZE)) {
+			printf("A PSP-1000 switched to 4MB\n");
+			success = false;
+		}
+		Memory::Shutdown();
+	} else {
+		success = false;
+	}
+
+	g_threadManager.Teardown();
+	Memory::g_PSPModel = oldModel;
+	return success;
+}
+
 static bool TestPath() {
 	// Also test the Path class while we're at it.
 	Path path("/asdf/jkl/");
@@ -5522,6 +5619,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(CLZ),
 	TEST_ITEM(MemMap),
 	TEST_ITEM(BlockShadow),
+	TEST_ITEM(VRAMSize),
 	TEST_ITEM(ShaderGenerators),
 	TEST_ITEM(Path),
 	TEST_ITEM(OverlayHole),

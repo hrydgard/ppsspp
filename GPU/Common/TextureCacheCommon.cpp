@@ -1283,15 +1283,17 @@ void TextureCacheCommon::NotifyFramebuffer(VirtualFramebuffer *framebuffer, Fram
 		}
 
 		if (z_stride != 0) {
-			// Depth. Just look at the range, but in each mirror (0x04200000 and 0x04600000).
-			// Games don't use 0x04400000 as far as I know - it has no swizzle effect so kinda useless.
+			// Depth. Just look at the range, but in each depth layout's view (0x04200000 and 0x04600000 with 2MB).
+			// Games don't use the plain mirror as far as I know - it has no swizzle effect so kinda useless.
 			cacheKey = (u64)z_addr << 32;
 			cacheKeyEnd = (u64)z_endAddr << 32;
-			for (auto it = cache_.Map().lower_bound(cacheKey | 0x200000), end = cache_.Map().upper_bound(cacheKeyEnd | 0x200000); it != end; ++it) {
+			const u32 view16 = Memory::g_vramSize;
+			const u32 view32 = Memory::VRAMViewBits();
+			for (auto it = cache_.Map().lower_bound(cacheKey | view16), end = cache_.Map().upper_bound(cacheKeyEnd | view16); it != end; ++it) {
 				it->second->status |= TexStatus::FRAMEBUFFER_OVERLAP;
 				gpuStats.perFrame.numTextureInvalidationsByFramebuffer++;
 			}
-			for (auto it = cache_.Map().lower_bound(cacheKey | 0x600000), end = cache_.Map().upper_bound(cacheKeyEnd | 0x600000); it != end; ++it) {
+			for (auto it = cache_.Map().lower_bound(cacheKey | view32), end = cache_.Map().upper_bound(cacheKeyEnd | view32); it != end; ++it) {
 				it->second->status |= TexStatus::FRAMEBUFFER_OVERLAP;
 				gpuStats.perFrame.numTextureInvalidationsByFramebuffer++;
 			}
@@ -1344,7 +1346,7 @@ static bool MatchFramebuffer(const TextureDefinition &entry,
 	}
 
 	if (texInVRAM) {
-		const u32 mirrorMask = 0x041FFFFF;
+		const u32 mirrorMask = Memory::VRAMLinearMask();
 
 		addr &= mirrorMask;
 		texaddr &= mirrorMask;
@@ -1496,7 +1498,7 @@ VirtualFramebuffer *TextureCacheCommon::SetTextureFramebuffer(const AttachCandid
 	if (framebufferManager_->UseBufferedRendering()) {
 		FramebufferMatchInfo fbInfo = candidate.match;
 		// Detect when we need to apply the horizontal texture swizzle.
-		u64 depthUpperBits = (channel == RASTER_DEPTH && framebuffer->fb_format == GE_FORMAT_8888) ? ((gstate.getTextureAddress(0) & 0x600000) >> 20) : 0;
+		u64 depthUpperBits = (channel == RASTER_DEPTH && framebuffer->fb_format == GE_FORMAT_8888) ? (Memory::VRAMViewIndex(gstate.getTextureAddress(0)) * 2) : 0;
 		bool needsDepthXSwizzle = depthUpperBits == 2;
 
 		// We need to force it, since we may have set it on a texture before attaching.
@@ -1612,7 +1614,7 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
 		// If we're loading the CLUT from VRAM, it might be directly from a framebuffer. This is used for some fancy effects.
 
 		// Clear the uncached and mirror bits, etc. to match framebuffers.
-		const u32 clutLoadAddr = clutAddr & 0x041FFFFF;
+		const u32 clutLoadAddr = clutAddr & Memory::VRAMLinearMask();
 		const u32 clutLoadEnd = clutLoadAddr + loadBytes;
 		static const u32 MAX_CLUT_OFFSET = 4096;
 
@@ -2091,15 +2093,15 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 	}
 
 	bool swizzled = gstate.isTextureSwizzled();
-	if ((texaddr & 0x00600000) != 0 && Memory::IsVRAMAddress(texaddr)) {
+	if (Memory::IsVRAMAddress(texaddr) && Memory::VRAMViewIndex(texaddr) != 0) {
 		// This means it's in a mirror, possibly a swizzled mirror.  Let's report.
 		WARN_LOG_REPORT_ONCE(texmirror, Log::TexCache, "Decoding texture from VRAM mirror at %08x swizzle=%d", texaddr, swizzled ? 1 : 0);
-		if ((texaddr & 0x00200000) == 0x00200000) {
-			// Technically 2 and 6 are slightly different, but this is better than nothing probably.
+		if ((Memory::VRAMViewIndex(texaddr) & 1) != 0) {
+			// Technically the two depth layouts are slightly different, but this is better than nothing probably.
 			// We should only see this with depth textures anyway which we don't support uploading (yet).
 			swizzled = !swizzled;
 		}
-		// Note that (texaddr & 0x00600000) == 0x00600000 is very likely to be depth texturing.
+		// Note that the 32-bit layout's view (index 3) is very likely to be depth texturing.
 	}
 
 	int w = gstate.getTextureWidth(level);
@@ -2732,7 +2734,7 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 			return;
 		}
 
-		depthUpperBits = (depth && framebuffer->fb_format == GE_FORMAT_8888) ? ((gstate.getTextureAddress(0) & 0x600000) >> 20) : 0;
+		depthUpperBits = (depth && framebuffer->fb_format == GE_FORMAT_8888) ? (Memory::VRAMViewIndex(gstate.getTextureAddress(0)) * 2) : 0;
 
 		depthIntoHalves = depth && PSP_CoreParameter().compat.flags().DepthCLUTIntoHalves;
 		textureShader = textureShaderCache_.GetDepalettizeShader(clutMode, texFormat, fbFormat, smoothedDepal, depthUpperBits, depthIntoHalves);

@@ -66,8 +66,8 @@ u8 *m_pUncachedKernelScratchPad;
 u8 *m_pPhysicalRAM[3];
 u8 *m_pUncachedRAM[3];
 u8 *m_pKernelRAM[3];	// RAM mirrored up to "kernel space". Fully accessible at all times currently.
-// Technically starts at 0xA0000000, which we don't properly support (but we don't really support kernel code.)
-// This matches how we handle 32-bit masking.
+// At 0xC8000000, where the hardware has nothing (see the views below). Kernel code reaches RAM uncached
+// through 0xA8000000, which goes through MMIO::Read/Write.
 u8 *m_pUncachedKernelRAM[3];
 
 // VRAM is mirrored 4 times.  The second and fourth mirrors are swizzled, so actually it's not correct
@@ -76,8 +76,10 @@ u8 *m_pUncachedKernelRAM[3];
 // since when we write to the depth buffer (like with the depth rasterizer or the software renderer)
 // we write unswizzled data anyway. There are some exceptions, Silent Hill abuses the swizzling in ways that break
 // our software renderer.
-static u8 *m_pPhysicalVRAM[4];
-static u8 *m_pUncachedVRAM[4];
+static u8 *m_pPhysicalVRAM[8];
+static u8 *m_pUncachedVRAM[8];
+// Only a place in the arena, never mapped by itself.
+static u8 *m_pVRAMUpper;
 
 static u8 *m_pBootPage;
 // Only mapped in the Media Engine's space, so these stay null.
@@ -96,7 +98,16 @@ static u8 g_unmappedBootPage[BOOT_PAGE_SIZE];
 // Required for HD Remasters to work properly.
 // This replaces RAM_NORMAL_SIZE at runtime.
 u32 g_MemorySize;
+u32 g_vramSize = VRAM_SIZE;
+u32 g_vramAddressMask = 0xBF800000;
+// What the arena has besides the first 2MB of VRAM, set in Init().
+static u32 g_vramUpperSize;
 int g_depthTranslationIndex = DepthTranslationIndex(0x400);
+
+static void SetVRAMSizeVars(u32 size) {
+	g_vramSize = size;
+	g_vramAddressMask = VRAMAddressMaskFor(size);
+}
 
 bool DepthMirrorsActive() {
 	return PSP_CoreParameter().gpuCore == GPUCORE_SOFTWARE;
@@ -105,8 +116,9 @@ bool DepthMirrorsActive() {
 u32 DepthMirroredSlow(u32 address) {
 	if (!DepthMirrorsActive())
 		return address;
-	const DepthLayout &layout = DEPTH_LAYOUTS[(address >> 22) & 1][g_depthTranslationIndex];
-	return (address & 0x40000000) | 0x04000000 | layout.Stored(address & 0x001FFFFF);
+	// The 32-bit layout's view is the fourth, the 16-bit one's the second.
+	const DepthLayout &layout = DEPTH_LAYOUTS[(address & (g_vramSize << 1)) ? 1 : 0][g_depthTranslationIndex];
+	return (address & 0x40000000) | 0x04000000 | layout.Stored(address & (g_vramSize - 1));
 }
 
 void MemcpyDepthMirrored(u32 to_address, const void *from_data, u32 len) {
@@ -135,20 +147,29 @@ static MemoryView views[] = {
 	{&m_pNullPage,            0x00000000, 0x00010000, MV_NULL_PAGE | MV_MAIN_CPU_ONLY}, // Null page, usually not enabled. Only used for working around some race condition bugs.
 	{&m_pPhysicalScratchPad,  0x00010000, SCRATCHPAD_SIZE, MV_MAIN_CPU_ONLY},
 	{&m_pUncachedScratchPad,  0x40010000, SCRATCHPAD_SIZE, MV_MIRROR_PREVIOUS | MV_MAIN_CPU_ONLY},
-	// Kernel-mode code (e.g. flash0:/reboot.bin) sees the scratchpad through these mirrors -
-	// same two address bits as RAM below (0x80000000 = kernel, 0x40000000 = uncached,
-	// independently combinable), just missing here until this was noticed via a real SIGSEGV
-	// writing 0x80010000 (see docs/VSHBootInvestigation.md).
+	// Kernel-mode code (e.g. flash0:/reboot.bin) sees the scratchpad through 0x80010000 (see
+	// docs/VSHBootInvestigation.md). The 0xC0000000 views here and for RAM below are a bus error on
+	// hardware (pspautotests cpu/crash/kernel/crash_kseg2). We map them anyway: rejecting them would
+	// cost every memory access a check.
 	{&m_pKernelScratchPad,        0x80010000, SCRATCHPAD_SIZE, MV_MIRROR_PREVIOUS | MV_KERNEL | MV_MAIN_CPU_ONLY},
 	{&m_pUncachedKernelScratchPad,0xC0010000, SCRATCHPAD_SIZE, MV_MIRROR_PREVIOUS | MV_KERNEL | MV_MAIN_CPU_ONLY},
+	// The slots after the first are mapped by MapVRAMSlots(), from the first's memory or the upper 2MB's.
 	{&m_pPhysicalVRAM[0],     0x04000000, 0x00200000, MV_MAIN_CPU_ONLY},
-	{&m_pPhysicalVRAM[1],     0x04200000, 0x00200000, MV_MIRROR_PREVIOUS | MV_MAIN_CPU_ONLY},
-	{&m_pPhysicalVRAM[2],     0x04400000, 0x00200000, MV_MIRROR_PREVIOUS | MV_MAIN_CPU_ONLY},
-	{&m_pPhysicalVRAM[3],     0x04600000, 0x00200000, MV_MIRROR_PREVIOUS | MV_MAIN_CPU_ONLY},
+	{&m_pPhysicalVRAM[1],     0x04200000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
+	{&m_pPhysicalVRAM[2],     0x04400000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
+	{&m_pPhysicalVRAM[3],     0x04600000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
+	{&m_pPhysicalVRAM[4],     0x04800000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
+	{&m_pPhysicalVRAM[5],     0x04A00000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
+	{&m_pPhysicalVRAM[6],     0x04C00000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
+	{&m_pPhysicalVRAM[7],     0x04E00000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
 	{&m_pUncachedVRAM[0],     0x44000000, 0x00200000, MV_MIRROR_PREVIOUS | MV_MAIN_CPU_ONLY},
-	{&m_pUncachedVRAM[1],     0x44200000, 0x00200000, MV_MIRROR_PREVIOUS | MV_MAIN_CPU_ONLY},
-	{&m_pUncachedVRAM[2],     0x44400000, 0x00200000, MV_MIRROR_PREVIOUS | MV_MAIN_CPU_ONLY},
-	{&m_pUncachedVRAM[3],     0x44600000, 0x00200000, MV_MIRROR_PREVIOUS | MV_MAIN_CPU_ONLY},
+	{&m_pUncachedVRAM[1],     0x44200000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
+	{&m_pUncachedVRAM[2],     0x44400000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
+	{&m_pUncachedVRAM[3],     0x44600000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
+	{&m_pUncachedVRAM[4],     0x44800000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
+	{&m_pUncachedVRAM[5],     0x44A00000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
+	{&m_pUncachedVRAM[6],     0x44C00000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
+	{&m_pUncachedVRAM[7],     0x44E00000, 0x00200000, MV_VRAM_SLOT | MV_MAIN_CPU_ONLY},
 	// The Media Engine doesn't see VRAM: at its addresses it has memory of its own, separate from VRAM
 	// through 0x44000000 and 0xA4000000 alike (pspautotest me/vram). mcidclan's libraries keep the VME's
 	// buffers and configuration there. Its size isn't known; this covers what VRAM's views do.
@@ -187,6 +208,9 @@ static MemoryView views[] = {
 	{&m_pMEEdram[0],          0x00000000, 0, MV_ME_ONLY | MV_EDRAM},
 	{&m_pMEEdram[1],          0x80000000, 0, MV_MIRROR_PREVIOUS | MV_ME_ONLY | MV_EDRAM},
 	{&m_pMEEdram[2],          0xA0000000, 0, MV_MIRROR_PREVIOUS | MV_ME_ONLY | MV_EDRAM},
+
+	// Sized for the model in Init(). The address is where 4MB mode shows it first.
+	{&m_pVRAMUpper,           0x04200000, 0, MV_VRAM_UPPER | MV_MAIN_CPU_ONLY},
 
 	// Last, so the views before keep their offsets aligned to the host's pages.
 	{&m_pBootPage,            BOOT_PAGE_ADDRESS, BOOT_PAGE_SIZE, MV_BOOT_PAGE},
@@ -242,6 +266,76 @@ static size_t ViewSpan(MemMapSetupFlags flags) {
 }
 #endif
 
+// What VRAM's slot at address shows: the lower 2MB (0) or the upper (1). With 2MB, the four views are a
+// slot each. With 4MB, each view is two slots (pspautotests gpu/ge/kernel/edrammirror).
+//
+// With 2MB, reading past the four views hung a PSP. The slots there are mapped anyway, so the base search
+// keeps their addresses free for 4MB, and IsValidAddress() still refuses them.
+static int VRAMSlotHalf(u32 address) {
+	const int slot = (address >> 21) & 7;
+	if (g_vramSize == VRAM_SIZE)
+		return 0;
+	return slot & 1;
+}
+
+static void UnmapVRAMSlots() {
+	for (size_t i = 0; i < ARRAY_SIZE(views); i++) {
+		const MemoryView &view = views[i];
+		if (!(view.flags & MV_VRAM_SLOT) || !*view.out_ptr)
+			continue;
+		g_arena.ReleaseView(viewPositions[i], *view.out_ptr, view.size);
+		*view.out_ptr = nullptr;
+	}
+}
+
+// Maps the slots for g_vramSize. A slot already showing the right half is left alone, so a switch only
+// briefly unmaps the slots that change.
+static bool MapVRAMSlots() {
+	size_t lower = 0;
+	size_t upper = 0;
+	bool hasUpper = false;
+	for (size_t i = 0; i < ARRAY_SIZE(views); i++) {
+		if (views[i].out_ptr == &m_pPhysicalVRAM[0])
+			lower = viewPositions[i];
+		if ((views[i].flags & MV_VRAM_UPPER) && views[i].size != 0) {
+			upper = viewPositions[i];
+			hasUpper = true;
+		}
+	}
+	_dbg_assert_(g_vramSize == VRAM_SIZE || hasUpper);
+
+	for (size_t i = 0; i < ARRAY_SIZE(views); i++) {
+		const MemoryView &view = views[i];
+		if (!(view.flags & MV_VRAM_SLOT))
+			continue;
+		const int half = VRAMSlotHalf(view.virtual_address);
+#ifdef MASKED_PSP_MEMORY
+		// Masking folds the uncached ones onto the cached.
+		if ((view.virtual_address & ~MEMVIEW32_MASK) != 0)
+			continue;
+#endif
+		const size_t position = half == 0 || !hasUpper ? lower : upper;
+#ifdef MASKED_PSP_MEMORY
+		u8 *target = base + (view.virtual_address & MEMVIEW32_MASK);
+#else
+		u8 *target = base + view.virtual_address;
+#endif
+		if (*view.out_ptr) {
+			if (viewPositions[i] == position)
+				continue;
+			g_arena.ReleaseView(viewPositions[i], *view.out_ptr, view.size);
+			*view.out_ptr = nullptr;
+		}
+		*view.out_ptr = (u8 *)g_arena.CreateView(position, view.size, target);
+		if (!*view.out_ptr) {
+			ERROR_LOG(Log::MemMap, "Failed to map VRAM at %08x", view.virtual_address);
+			return false;
+		}
+		viewPositions[i] = position;
+	}
+	return true;
+}
+
 static bool Memory_TryBase(MemMapSetupFlags flags) {
 	// OK, we know where to find free space. Now grab it!
 	// We just mimic the popular BAT setup.
@@ -263,13 +357,17 @@ static bool Memory_TryBase(MemMapSetupFlags flags) {
 			continue;
 		if (SkipView(flags, view.flags))
 			continue;
-		
+		// Mapped below, once the upper 2MB has its place. They take none of their own.
+		if (view.flags & MV_VRAM_SLOT)
+			continue;
+
 		if (view.flags & MV_MIRROR_PREVIOUS) {
 			position = last_position;
 		}
 #ifndef MASKED_PSP_MEMORY
-		// The ME's own views only get their place in the arena here, for CreateMESpace().
-		if (!(view.flags & MV_ME_ONLY)) {
+		// The ME's own views only get their place in the arena here, for CreateMESpace(), and the upper
+		// 2MB of VRAM for MapVRAMSlots().
+		if (!(view.flags & (MV_ME_ONLY | MV_VRAM_UPPER))) {
 			*view.out_ptr = (u8*)g_arena.CreateView(
 				position, view.size, base + view.virtual_address);
 			if (!*view.out_ptr) {
@@ -278,7 +376,7 @@ static bool Memory_TryBase(MemMapSetupFlags flags) {
 			}
 		}
 #else
-		if (view.flags & MV_ME_ONLY) {
+		if (view.flags & (MV_ME_ONLY | MV_VRAM_UPPER)) {
 			// As above, only a place in the arena.
 		} else if (CanIgnoreView(view)) {
 			// This is handled by address masking in 32-bit, no view needs to be created.
@@ -297,6 +395,11 @@ static bool Memory_TryBase(MemMapSetupFlags flags) {
 		position += g_arena.roundup(view.size);
 	}
 
+	if (!MapVRAMSlots()) {
+		UnmapVRAMSlots();
+		i = ARRAY_SIZE(views) - 1;
+		goto bail;
+	}
 	return true;
 bail:
 	// Argh! ERROR! Free what we grabbed so far so we can try again.
@@ -329,7 +432,7 @@ bool MemoryMap_Setup(MemMapSetupFlags flags) {
 	for (int i = 0; i < ARRAY_SIZE(views); i++) {
 		if (views[i].size == 0)
 			continue;
-		if (SkipView(flags, views[i].flags))
+		if (SkipView(flags, views[i].flags) || (views[i].flags & MV_VRAM_SLOT))
 			continue;
 		if (!CanIgnoreView(views[i]))
 			total_mem += g_arena.roundup(views[i].size);
@@ -442,10 +545,11 @@ void MemoryMap_Shutdown() {
 	const MemMapSetupFlags flags = g_setupFlags;
 	g_setupFlags = MemMapSetupFlags::Default;
 
+	UnmapVRAMSlots();
 	for (int i = 0; i < ARRAY_SIZE(views); i++) {
 		if (views[i].size == 0)
 			continue;
-		if (SkipView(flags, views[i].flags))
+		if (SkipView(flags, views[i].flags) || (views[i].flags & MV_VRAM_SLOT))
 			continue;
 
 		if (views[i].flags & MV_MIRROR_PREVIOUS) {
@@ -511,7 +615,12 @@ bool Init(MemMapSetupFlags flags) {
 		// 1000 is hardware-checked (its ME image, which libmecore keys this on).
 		if (views[i].flags & MV_EDRAM)
 			views[i].size = g_PSPModel == PSP_MODEL_FAT ? 0x00200000 : 0x00400000;
+		if (views[i].flags & MV_VRAM_UPPER)
+			views[i].size = g_PSPModel == PSP_MODEL_FAT ? 0 : VRAM_MAX_SIZE - VRAM_SIZE;
 	}
+	// The firmware starts with 2MB on every model.
+	g_vramUpperSize = g_PSPModel == PSP_MODEL_FAT ? 0 : VRAM_MAX_SIZE - VRAM_SIZE;
+	SetVRAMSizeVars(VRAM_SIZE);
 
 	// The shadow first, so the base search can't put it in a gap of the PSP's 4GB window, where a bad
 	// guest access would hit it instead of faulting.
@@ -642,7 +751,7 @@ static void DoMemoryVoid(PointerWrap &p, uint32_t start, uint32_t size, RamCompa
 }
 
 void DoState(PointerWrap &p, RamCompare *compare) {
-	auto s = p.Section("Memory", 1, 3);
+	auto s = p.Section("Memory", 1, 4);
 	if (!s)
 		return;
 
@@ -689,9 +798,20 @@ void DoState(PointerWrap &p, RamCompare *compare) {
 		}
 	}
 
+	// The model decides whether the arena has the upper 2MB of VRAM, which the RAM size doesn't show.
+	bool reinited = false;
+	if (p.mode == PointerWrap::MODE_READ && (g_PSPModel == PSP_MODEL_FAT ? 0 : VRAM_MAX_SIZE - VRAM_SIZE) != g_vramUpperSize) {
+		if (!Reinit()) {
+			ERROR_LOG(Log::MemMap, "Failed to reinit memory for the model");
+			p.SetError(PointerWrap::ERROR_FAILURE);
+			return;
+		}
+		reinited = true;
+	}
+
 	// A new size means Reinit(): RAM is newly mapped, nothing in it to compare with, and the JIT has
 	// to start over (its dispatcher points at the old mapping.)
-	if (g_MemorySize != memorySizeBefore) {
+	if (g_MemorySize != memorySizeBefore || reinited) {
 		compare = nullptr;
 	}
 	DoMemoryVoid(p, PSP_GetKernelMemoryBase(), g_MemorySize, compare);
@@ -701,6 +821,23 @@ void DoState(PointerWrap &p, RamCompare *compare) {
 	p.DoMarker("VRAM");
 	DoArray(p, m_pPhysicalScratchPad, SCRATCHPAD_SIZE);
 	p.DoMarker("ScratchPad");
+
+	if (s >= 4) {
+		u32 vramSize = g_vramSize;
+		Do(p, vramSize);
+		if (p.mode == PointerWrap::MODE_READ && !SetVRAMSize(vramSize)) {
+			ERROR_LOG(Log::MemMap, "Savestate has a VRAM size this model can't switch to: %08x", vramSize);
+			p.SetError(PointerWrap::ERROR_FAILURE);
+			return;
+		}
+		// In 2MB mode the upper 2MB isn't mapped anywhere to save it from.
+		if (vramSize == VRAM_MAX_SIZE) {
+			DoMemoryVoid(p, PSP_GetVidMemBase() + VRAM_SIZE, VRAM_MAX_SIZE - VRAM_SIZE);
+			p.DoMarker("VRAMUpper");
+		}
+	} else if (p.mode == PointerWrap::MODE_READ) {
+		SetVRAMSize(VRAM_SIZE);
+	}
 }
 
 void Shutdown() {
@@ -713,6 +850,32 @@ void Shutdown() {
 	blockShadow = nullptr;
 	g_mainSpace = AddressSpace();
 	DEBUG_LOG(Log::MemMap, "Memory system shut down.");
+}
+
+u32 VRAMHardwareSize() {
+	return VRAM_SIZE + g_vramUpperSize;
+}
+
+bool SetVRAMSize(u32 size) {
+	if (size != VRAM_SIZE && size != VRAMHardwareSize())
+		return false;
+	if (size == g_vramSize)
+		return true;
+	const u32 oldSize = g_vramSize;
+	SetVRAMSizeVars(size);
+	if (!MapVRAMSlots()) {
+		SetVRAMSizeVars(oldSize);
+		if (!MapVRAMSlots()) {
+			ERROR_LOG(Log::MemMap, "Couldn't restore VRAM's views");
+		}
+		return false;
+	}
+	// The JIT checks addresses against the end of VRAM's views (PSP_GetVidMemEnd()), and code may run from VRAM.
+	if (currentMIPS) {
+		currentMIPS->InvalidateICacheRangeDeferred(0, 0x3FFFFFFF);
+	}
+	INFO_LOG(Log::MemMap, "VRAM size now %08x", size);
+	return true;
 }
 
 bool IsActive() {

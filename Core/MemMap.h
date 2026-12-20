@@ -86,6 +86,12 @@ extern u8 *base;
 // This replaces RAM_NORMAL_SIZE at runtime.
 extern u32 g_MemorySize;
 extern u32 g_PSPModel;
+// How much VRAM is enabled: VRAM_SIZE, or VRAM_MAX_SIZE on a PSP-2000 or later after sceGeEdramSetSize.
+// VRAM's four views (linear, the 16-bit depth layout, a plain mirror, the 32-bit layout) are each this
+// size, from 0x04000000 (pspautotests gpu/ge/kernel/edrammirror).
+extern u32 g_vramSize;
+// Masks an address down to 0x04000000 if it's in those views: they end at 0x04800000 or 0x05000000.
+extern u32 g_vramAddressMask;
 // Size of RAM (from 0x08000000) that the user partition may extend into. 0 means all of g_MemorySize.
 // Smaller only for homebrew on a PSP-2000+ that doesn't ask for the extra RAM (see CPU_Init).
 extern u32 g_UserPartitionSize;
@@ -110,6 +116,8 @@ enum {
 	RAM_DOUBLE_SIZE = RAM_NORMAL_SIZE * 2,
 
 	VRAM_SIZE       = 0x00200000,
+	// A PSP-2000 and later can enable this much.
+	VRAM_MAX_SIZE   = 0x00400000,
 
 	SCRATCHPAD_SIZE = 0x00004000,
 
@@ -174,6 +182,8 @@ enum {
 	MV_ME_ONLY = 0x8000,  // In the arena, but only in the Media Engine's map.
 	MV_EDRAM = 0x10000,  // The Media Engine's eDRAM, sized by model.
 	MV_ME_LOCAL = 0x20000,  // The Media Engine's own memory at VRAM's addresses.
+	MV_VRAM_SLOT = 0x40000,  // A 2MB slot of VRAM's views past the first, mapped by the VRAM size (SetVRAMSize).
+	MV_VRAM_UPPER = 0x80000,  // The upper 2MB of a PSP-2000's VRAM. In the arena only, the slots map it.
 };
 
 struct MemoryView {
@@ -202,6 +212,12 @@ struct RamCompare {
 bool Init(MemMapSetupFlags flags);
 void Shutdown();
 void DoState(PointerWrap &p, RamCompare *compare = nullptr);
+
+// VRAM_MAX_SIZE on a PSP-2000 or later, VRAM_SIZE on a PSP-1000.
+u32 VRAMHardwareSize();
+// Switches between VRAM_SIZE and VRAMHardwareSize(), remapping VRAM's views (sceGeEdramSetSize). Nothing in
+// VRAM changes, and the upper 2MB keeps its contents while 2MB mode hides it.
+bool SetVRAMSize(u32 size);
 
 // False when shutdown has already been called.
 bool IsActive();
@@ -254,8 +270,9 @@ inline float ReadUnchecked_Float(const u32 address) {
 #endif
 }
 
-// With the software renderer, which stores depth as the GE does, VRAM's 0x04200000 and 0x04600000 mirrors show it
-// through the GE's 16-bit and 32-bit color layouts (GPU/Common/DepthSwizzle.h, ppsspp-re geprobe exp88). Only 16-bit
+// With the software renderer, which stores depth as the GE does, VRAM's 0x04200000 and 0x04600000 mirrors (0x04400000
+// and 0x04C00000 with 4MB, see g_vramSize) show it through the GE's 16-bit and 32-bit color layouts
+// (GPU/Common/DepthSwizzle.h, ppsspp-re geprobe exp88). Only 16-bit
 // accesses go through them: games read and write depth with nothing else. The layouts are fixed but for the EDRAM
 // address translation, which the software renderer keeps here as DepthTranslationIndex().
 extern int g_depthTranslationIndex;
@@ -265,8 +282,13 @@ extern int g_depthTranslationIndex;
 bool DepthMirrorsActive();
 u32 DepthMirroredSlow(u32 address);
 
+// The two depth layouts' views: 0x04200000 and 0x04600000 with 2MB of VRAM, 0x04400000 and 0x04C00000 with 4MB.
+inline bool IsDepthMirrorAddress(u32 address) {
+	return (address & (g_vramAddressMask | g_vramSize)) == (0x04000000 | g_vramSize);
+}
+
 inline u32 DepthMirrored16(u32 address) {
-	if ((address & 0xBFA00000) == 0x04200000)
+	if (IsDepthMirrorAddress(address))
 		return DepthMirroredSlow(address);
 	return address;
 }
@@ -418,12 +440,29 @@ const T* GetTypedPointerRange(const u32 address, const u32 size) {
 
 bool IsRAMAddress(const u32 address);
 
+// g_vramAddressMask for a VRAM size: the four views end at 0x04000000 + size * 4. Bits 30 and 31 as in IsVRAMAddress.
+constexpr u32 VRAMAddressMaskFor(u32 size) {
+	return 0xBF000000 | (0x00FFFFFF & ~(size * 4 - 1));
+}
+
 // Note that VRAM is not mirrored up into kernel space. So we use BF800000 instead of 3F800000 to check for VRAM addresses.
 inline bool IsVRAMAddress(const u32 address) {
-	return ((address & 0xBF800000) == 0x04000000);
+	return ((address & g_vramAddressMask) == 0x04000000);
 }
 inline bool IsDepthTexVRAMAddress(const u32 address) {
-	return ((address & 0xBFE00000) == 0x04200000) || ((address & 0xBFE00000) == 0x04600000);
+	return IsDepthMirrorAddress(address);
+}
+// Folds an address in any of VRAM's views (with the uncached bit taken off) to the linear one's.
+inline u32 VRAMLinearMask() {
+	return 0x04000000 | (g_vramSize - 1);
+}
+// The address bits that pick one of VRAM's four views.
+inline u32 VRAMViewBits() {
+	return g_vramSize * 3;
+}
+// Which view a VRAM address is in: 0 linear, 1 the 16-bit depth layout, 2 a plain mirror, 3 the 32-bit layout.
+inline u32 VRAMViewIndex(u32 address) {
+	return (address >> (g_vramSize == VRAM_SIZE ? 21 : 22)) & 3;
 }
 
 // Kernel segment 1 (0xA0000000-0xBFFFFFFF): the hardware registers from 0xBC000000, and below them
@@ -473,7 +512,7 @@ inline bool AddressesEqualAfterMask(const u32 address1, const u32 address2) {
 inline bool IsValidAddress(const u32 address) {
 	if ((address & 0x3E000000) == 0x08000000) {
 		return true;
-	} else if ((address & 0xBF800000) == 0x04000000) {
+	} else if ((address & g_vramAddressMask) == 0x04000000) {
 		return true;  // 0xBxx above: Let's disallow kernel-flagged VRAM. We don't have it mapped and I am not sure if it's accessible.
 	} else if ((address & 0x3FFFC000) == 0x00010000) {
 		return true;
@@ -487,7 +526,7 @@ inline bool IsValidAddress(const u32 address) {
 inline bool IsValid2AlignedAddress(const u32 address) {
 	if ((address & 0x3E000001) == 0x08000000) {
 		return true;
-	} else if ((address & 0xBF800001) == 0x04000000) {
+	} else if ((address & (g_vramAddressMask | 1)) == 0x04000000) {
 		return true;  // 0xBxx above: Let's disallow kernel-flagged VRAM. We don't have it mapped and I am not sure if it's accessible.
 	} else if ((address & 0x3FFFC001) == 0x00010000) {
 		return true;
@@ -501,7 +540,7 @@ inline bool IsValid2AlignedAddress(const u32 address) {
 inline bool IsValid4AlignedAddress(const u32 address) {
 	if ((address & 0x3E000003) == 0x08000000) {
 		return true;
-	} else if ((address & 0xBF800003) == 0x04000000) {
+	} else if ((address & (g_vramAddressMask | 3)) == 0x04000000) {
 		return true;  // 0xBxx above: Let's disallow kernel-flagged VRAM. We don't have it mapped and I am not sure if it's accessible.
 	} else if ((address & 0x3FFFC003) == 0x00010000) {
 		return true;
@@ -516,7 +555,7 @@ template<int A>
 inline bool IsValidNAlignedAddress(const u32 address) {
 	if ((address & (0x3E000000 | (A - 1))) == 0x08000000) {
 		return true;
-	} else if ((address & (0xBF800000 | (A - 1))) == 0x04000000) {
+	} else if ((address & (g_vramAddressMask | (A - 1))) == 0x04000000) {
 		return true;  // 0xBxx above: Let's disallow kernel-flagged VRAM. We don't have it mapped and I am not sure if it's accessible.
 	} else if ((address & (0x3FFFC000 | (A - 1))) == 0x00010000) {
 		return true;
@@ -530,8 +569,8 @@ inline bool IsValidNAlignedAddress(const u32 address) {
 inline u32 MaxSizeAtAddress(const u32 address) {
 	if ((address & 0x3E000000) == 0x08000000) {
 		return 0x08000000 + g_MemorySize - (address & 0x3FFFFFFF);
-	} else if ((address & 0xBF800000) == 0x04000000) {
-		return 0x04800000 - (address & 0x3FFFFFFF);  // VRAM. Same 0xBxx trick as above, modified for this use case.
+	} else if ((address & g_vramAddressMask) == 0x04000000) {
+		return 0x04000000 + g_vramSize * 4 - (address & 0x3FFFFFFF);  // VRAM. Same 0xBxx trick as above, modified for this use case.
 	} else if ((address & 0x3FFFC000) == 0x00010000) {
 		return 0x00014000 - (address & 0x3FFFFFFF);
 	} else if ((address & 0x3FFFFFFF) >= 0x08000000 && (address & 0x3FFFFFFF) < 0x08000000 + g_MemorySize) {
@@ -589,7 +628,7 @@ inline const char *GetCharPointerUnchecked(const u32 address) {
 inline bool IsValidTextureAddress(const u32 address) {
 	if ((address & 0x3E00000F) == 0x08000000) {
 		return true;  // Can texture from RAM (not sure if kernel RAM too, but let's allow it).
-	} else if ((address & 0xBF80000F) == 0x04000000) {
+	} else if ((address & (g_vramAddressMask | 0x0F)) == 0x04000000) {
 		return true;  // 0xBxx above: Let's disallow kernel-flagged VRAM. We don't have it mapped and I am not sure if it's accessible.
 	} else if ((address & 0x0F) == 0 && (address & 0x3FFFFFFF) >= 0x08000000 && ((address & 0x3FFFFFFF) < 0x08000000 + g_MemorySize)) {
 		// Extended RAM. This used to repeat the first branch's full mask, which made it dead code -
@@ -894,7 +933,7 @@ constexpr u32 PSP_GetVolatileMemoryEnd() { return 0x08800000; }
 constexpr u32 PSP_GetUserMemoryBase() { return 0x08800000; }
 constexpr u32 PSP_GetDefaultLoadAddress() { return 0; }
 constexpr u32 PSP_GetVidMemBase() { return 0x04000000; }
-constexpr u32 PSP_GetVidMemEnd() { return 0x04800000; }
+inline u32 PSP_GetVidMemEnd() { return 0x04000000 + Memory::g_vramSize * 4; }
 
 template <typename T>
 inline bool operator==(const PSPPointer<T> &lhs, const PSPPointer<T> &rhs) {

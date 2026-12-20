@@ -64,10 +64,12 @@ struct DepthBuffer {
 	DepthLayout layout;
 	// sceGeEdramSetAddrTranslation's value, which with the color format picks the layout.
 	uint32_t translation = 0x400;
+	// The VRAM size (Memory::g_vramSize) less one.
+	uint32_t vramMask = 0x001FFFFF;
 
 	inline u16 *Get16Ptr(int x, int y, int stride) const {
 		// Wrap within VRAM like the transfers do. A large stride or y (or a negative x) would otherwise run off it.
-		return (u16 *)(vram + layout.Stored((base + (uint32_t)(x + y * stride) * 2) & 0x001FFFFF));
+		return (u16 *)(vram + layout.Stored((base + (uint32_t)(x + y * stride) * 2) & vramMask));
 	}
 	inline u16 Get16(int x, int y, int stride) const {
 		return *Get16Ptr(x, y, stride);
@@ -278,7 +280,8 @@ private:
 	bool ClearDirty(uint32_t addr, uint32_t stride, uint32_t height, GEBufferFormat fmt, SoftGPUVRAMDirty value);
 	bool ClearDirty(uint32_t addr, uint32_t bytes, SoftGPUVRAMDirty value);
 
-	uint8_t vramDirty_[2048];
+	// One per KB of VRAM, up to Memory::VRAM_MAX_SIZE.
+	uint8_t vramDirty_[4096];
 	uint32_t lastDirtyAddr_ = 0;
 	uint32_t lastDirtySize_ = 0;
 	SoftGPUVRAMDirty lastDirtyValue_ = SoftGPUVRAMDirty::CLEAR;

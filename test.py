@@ -552,6 +552,7 @@ tests_good = [
   "threads/tls/kernel/partition",
   "threads/threads/kernel/priority",
   "gpu/ge/kernel/edramsize",
+  "gpu/ge/kernel/edramdraw",
   "threads/tls/delete",
   "threads/tls/get",
   "threads/tls/free",
@@ -751,6 +752,7 @@ tests_next = [
   "font/openmem",
   "gpu/displaylist/state",
   "gpu/ge/edramswizzle",
+  "gpu/ge/kernel/edrammirror",
   "gpu/primitives/indices32",
   "gpu/signals/continue",
   # Old SDK: a stall update from inside a SUSPEND handler is remembered, but not applied to the GE. See docs/sceGe.md.

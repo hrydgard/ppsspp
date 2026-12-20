@@ -281,9 +281,9 @@ static const struct {
 	{ "sceDisplay_driver",  { 0xE97E9718, 0x8930B3A9, 0xF4B7B531, 0,          0          } },
 	{ "sceDve_driver",      { 0x48005974, 0xAA085C2A, 0xA1401BA2, 0,          0          } },
 	{ "sceGe_driver",       { 0xD8633888, 0x2444EC4D, 0xD4D665C9, 0x1F226BA9, 0x1DDA69CE } },  // sceGeEdramSetSize
-	{ "sceGe_driver",       { 0x4B9554EB, 0xFEEC36F7, 0x23E9F5FA, 0,          0          } },
-	{ "sceGe_driver",       { 0x5D28A52B, 0x670F15ED, 0xF489E74B, 0,          0          } },
-	{ "sceGe_driver",       { 0xAFE6C9EF, 0xD8A53104, 0x7E2381D2, 0,          0          } },
+	{ "sceGe_driver",       { 0x4B9554EB, 0xFEEC36F7, 0x23E9F5FA, 0,          0          } },  // sceGeListSync
+	{ "sceGe_driver",       { 0x5D28A52B, 0x670F15ED, 0xF489E74B, 0,          0          } },  // sceGeEdramGetSize
+	{ "sceGe_driver",       { 0xAFE6C9EF, 0xD8A53104, 0x7E2381D2, 0,          0          } },  // sceGeListEnQueue
 	{ "sceHprm_driver",     { 0xB2BEADB8, 0xADE4B1F4, 0x62CDFB12, 0,          0          } },
 	{ "sceMeCore_driver",   { 0x5DFF5C50, 0x99E4DBFA, 0x3A2E60BB, 0x051C1601, 0x8988AD49, 0xD857CF93, 0xC287AD90, 0x47DB48C2 } },  // sceMeBootStart
 	{ "sceImpose_driver",   { 0xB497314D, 0x3FE74F52, 0x8F1AC24D, 0,          0          } },  // sceImpose_driver_B497314D
