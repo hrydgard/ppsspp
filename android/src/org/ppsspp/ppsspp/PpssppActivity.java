@@ -16,7 +16,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
-import android.content.pm.ConfigurationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -433,18 +432,6 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		return current.getAbsolutePath();
 	}
 
-	private boolean detectOpenGLES20() {
-		ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-		ConfigurationInfo info = am.getDeviceConfigurationInfo();
-		return info.reqGlEsVersion >= 0x20000;
-	}
-
-	private boolean detectOpenGLES30() {
-		ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-		ConfigurationInfo info = am.getDeviceConfigurationInfo();
-		return info.reqGlEsVersion >= 0x30000;
-	}
-
 	// What every activity needs for itself, not just the first one (Initialize).
 	private void initActivityServices() {
 		// detectOptimalAudioSettings() needs audioManager.
@@ -552,18 +539,6 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 
 		// OK, config should be initialized, we can query for screen rotation.
 		updateScreenRotation("Initialize");
-
-		// Detect OpenGL support.
-		// We don't currently use this detection for anything but good to have in the log.
-		if (!detectOpenGLES20()) {
-			Log.i(TAG, "OpenGL ES 2.0 NOT detected. Things will likely go badly.");
-		} else {
-			if (detectOpenGLES30()) {
-				Log.i(TAG, "OpenGL ES 3.0 detected.");
-			} else {
-				Log.i(TAG, "OpenGL ES 2.0 detected.");
-			}
-		}
 
 		// These are static and outlive the activity, and the system services they look up hang on to
 		// the context they came from. So don't give them the activity.
