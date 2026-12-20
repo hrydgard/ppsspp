@@ -20,11 +20,12 @@
 
 #include "ppsspp_config.h"
 
+#import <Availability.h>
+
 #include <algorithm>
 #include <cfloat>
 #include <map>
 #include <unordered_map>
-
 #include "Common/GPU/thin3d.h"
 #include "Common/GPU/thin3d_create.h"
 #include "Common/GPU/Metal/MetalRenderManager.h"
