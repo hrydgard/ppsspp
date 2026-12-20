@@ -923,6 +923,63 @@ u32 sceKernelGetBlockHeadAddr(SceUID id) {
 	}
 }
 
+// Which partition, and optionally which block, an address is in (pspautotests sysmem/querymeminfo).
+// libhttp.prx and libssl.prx ask for the partition of their own globals, to make their pools there.
+static int sceKernelQueryMemoryInfo(u32 address, u32 partitionPtr, u32 blockPtr) {
+	if (!hleIsKernelMode() && ((address | partitionPtr | blockPtr) & 0x80000000) != 0) {
+		return hleLogError(Log::sceKernel, SCE_KERNEL_ERROR_ILLEGAL_PERM, "kernel address");
+	}
+	if ((partitionPtr != 0 && !Memory::IsValidRange(partitionPtr, 4)) || (blockPtr != 0 && !Memory::IsValidRange(blockPtr, 4))) {
+		return hleLogError(Log::sceKernel, SCE_KERNEL_ERROR_ILLEGAL_ADDR, "bad pointer");
+	}
+
+	const u32 phys = address & 0x1FFFFFFF;
+	int partition;
+	if (phys >= 0x08000000 && phys < 0x08300000) {
+		partition = KERNEL_PARTITION_ID;
+	} else if (phys >= 0x08300000 && phys < 0x08400000) {
+		partition = 4;
+	} else if (phys >= 0x08400000 && phys < 0x08800000) {
+		partition = VSHELL_PARTITION_ID;
+	} else if (phys >= 0x08800000 && phys < (PSP_GetUserMemoryEnd() & 0x1FFFFFFF)) {
+		partition = USER_PARTITION_ID;
+	} else {
+		return hleLogError(Log::sceKernel, SCE_KERNEL_ERROR_ILLEGAL_ADDR, "not in a partition");
+	}
+
+	if (blockPtr != 0) {
+		// By the raw address, so an uncached alias of a block isn't in it.
+		SceUID found = 0;
+		kernelObjects.IterateAll([&](SceUID uid, KernelObject *obj) {
+			if (obj->GetIDType() != PPSSPP_KERNEL_TMID_PMB) {
+				return true;
+			}
+			PartitionMemoryBlock *block = static_cast<PartitionMemoryBlock *>(obj);
+			if (block->IsValid() && address >= block->address && address - block->address < (u32)block->alloc->GetBlockSizeFromAddress(block->address)) {
+				found = uid;
+				return false;
+			}
+			return true;
+		});
+		if (found == 0) {
+			// Memory the kernel took for itself in the user partitions (module code and data, thread
+			// stacks) is in a block user mode may not ask about. On a PSP the stacks are
+			// user-accessible blocks, but we don't make a block object for them. Kernel blocks are
+			// at 0x88xxxxxx, so a user mode address never finds one.
+			BlockAllocator *alloc = partition == USER_PARTITION_ID ? &userMemory : partition == VSHELL_PARTITION_ID ? &volatileMemory : nullptr;
+			if (!hleIsKernelMode() && alloc && address == phys && alloc->GetBlockStartFromAddress(address) != (u32)-1 && !alloc->IsBlockFree(address)) {
+				return hleLogError(Log::sceKernel, SCE_KERNEL_ERROR_ILLEGAL_PERM, "no user access");
+			}
+			return hleLogError(Log::sceKernel, SCE_KERNEL_ERROR_UNKNOWN_UID, "no block");
+		}
+		Memory::WriteUnchecked_U32(found, blockPtr);
+	}
+	if (partitionPtr != 0) {
+		Memory::WriteUnchecked_U32(partition, partitionPtr);
+	}
+	return hleLogDebug(Log::sceKernel, 0, "partition %d", partition);
+}
+
 static int sceKernelPrintf(MIPSState *mips, const char *formatString) {
 	if (!formatString)
 		return -1;
@@ -2170,7 +2227,7 @@ const HLEFunction SysMemUserForUser[] = {
 	{0X1B4217BC, &WrapI_I<sceKernelSetCompiledSdkVersion603_605>, "sceKernelSetCompiledSdkVersion603_605", 'i', "i"    },
 	{0X358CA1BB, &WrapI_I<sceKernelSetCompiledSdkVersion606>,     "sceKernelSetCompiledSdkVersion606",     'i', "i"    },
 	{0XFC114573, &WrapI_V<sceKernelGetCompiledSdkVersion>,        "sceKernelGetCompiledSdkVersion",        'i', ""     },
-	{0X2A3E5280, nullptr,                                         "sceKernelQueryMemoryInfo",              '?', ""     },
+	{0X2A3E5280, &WrapI_UUU<sceKernelQueryMemoryInfo>,            "sceKernelQueryMemoryInfo",              'i', "xxx"  },
 	{0XACBD88CA, &WrapU_V<sceKernelTotalMemSize>,                 "sceKernelTotalMemSize",                 'x', ""     },
 	{0X945E45DA, &WrapU_V<SysMemUserForUser_945E45DA>,            "SysMemUserForUser_945E45DA",            'x', ""     },
 	{0XA6848DF8, nullptr,                                         "sceKernelSetUsersystemLibWork",         '?', ""     },
