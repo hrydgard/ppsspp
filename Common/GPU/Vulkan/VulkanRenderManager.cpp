@@ -289,6 +289,10 @@ public:
 
 	void Run() override {
 		for (auto &task : tasks_) {
+			if (cancel_.load()) {
+				task.pipeline->pipeline[(size_t)task.rpType]->Post(VK_NULL_HANDLE);
+				continue;
+			}
 			task.pipeline->Create(vulkan_, task.compatibleRenderPass, task.rpType, task.sampleCount, task.scheduleTime, task.countToCompile);
 		}
 		tasksInFlight_.fetch_sub(1);
@@ -302,6 +306,9 @@ public:
 	// Returns the maximum value of tasks in flight seen during the wait.
 	static int WaitForAll();
 	static std::atomic<int> tasksInFlight_;
+	// Set while shutting down: the compiles left in the queue are skipped. On PowerVR they run one at a time,
+	// and waiting for all of them has been slow enough to ANR.
+	static std::atomic<bool> cancel_;
 };
 
 int CreateMultiPipelinesTask::WaitForAll() {
@@ -317,6 +324,7 @@ int CreateMultiPipelinesTask::WaitForAll() {
 }
 
 std::atomic<int> CreateMultiPipelinesTask::tasksInFlight_;
+std::atomic<bool> CreateMultiPipelinesTask::cancel_;
 
 VulkanRenderManager::VulkanRenderManager(VulkanContext *vulkan, bool useThread, HistoryBuffer<FrameTimeData, FRAME_TIME_HISTORY_LENGTH> &frameTimeHistory)
 	: vulkan_(vulkan), queueRunner_(vulkan),
@@ -490,7 +498,7 @@ void VulkanRenderManager::StartThreads() {
 }
 
 // MUST be called from emuthread!
-void VulkanRenderManager::StopThreads() {
+void VulkanRenderManager::StopThreads(bool cancelPendingCompiles) {
 	INFO_LOG(Log::G3D, "VulkanRenderManager::StopThreads");
 	// Make sure we don't have an open non-backbuffer render pass
 	if (curRenderStep_ && curRenderStep_->render.framebuffer != nullptr) {
@@ -538,7 +546,11 @@ void VulkanRenderManager::StopThreads() {
 	}
 
 	INFO_LOG(Log::G3D, "Vulkan compiler thread joined. Now wait for any straggling compile tasks. runCompileThread_ = %d", (int)runCompileThread_);
+	if (cancelPendingCompiles) {
+		CreateMultiPipelinesTask::cancel_ = true;
+	}
 	CreateMultiPipelinesTask::WaitForAll();
+	CreateMultiPipelinesTask::cancel_ = false;
 
 	{
 		std::unique_lock<std::mutex> lock(compileQueueMutex_);

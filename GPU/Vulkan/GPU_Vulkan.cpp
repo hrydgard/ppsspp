@@ -395,7 +395,8 @@ void GPU_Vulkan::DeviceLost() {
 	Draw::DrawContext *draw = draw_;
 	if (draw) {
 		VulkanRenderManager *rm = (VulkanRenderManager *)draw->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
-		rm->StopThreads();
+		// pipelineManager_->DeviceLost below destroys every pipeline, so there's no point finishing the compiles.
+		rm->StopThreads(true);
 	}
 
 	if (shaderCachePath_.Valid()) {
