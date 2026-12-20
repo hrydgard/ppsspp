@@ -66,6 +66,19 @@
 #include "UI/ShareFiles.h"
 #include "UI/MiscViews.h"
 
+static Path PS1PBPPath(const Path &gamePath, IdentifiedFileType fileType) {
+	if (fileType == IdentifiedFileType::PSP_PS1_PBP) {
+		return gamePath;
+	}
+	if (fileType != IdentifiedFileType::PSP_PBP_DIRECTORY) {
+		return Path();
+	}
+	const Path pbpPath = ResolvePBPFile(gamePath);
+	std::unique_ptr<FileLoader> loader(ConstructFileLoader(pbpPath));
+	std::string error;
+	return Identify_File(loader.get(), &error) == IdentifiedFileType::PSP_PS1_PBP ? pbpPath : Path();
+}
+
 void LaunchPS1PBP(ScreenManager *screenManager, Screen *currentScreen, const Path &path, const std::string &gameTitle) {
 	std::unique_ptr<FileLoader> loader(ConstructFileLoader(path));
 	std::vector<PS1PBPDisc> discs;
@@ -650,6 +663,7 @@ void GameScreen::CreateSettingsViews(UI::ViewGroup *rightColumn, bool inPopup) {
 
 	const bool fileTypeSupportCRC = FileTypeSupportsCRC(info_->fileType);
 	const bool portrait = GetDeviceOrientation() == DeviceOrientation::Portrait;
+	const Path ps1PBPPath = !inGame_ ? PS1PBPPath(gamePath_, info_->fileType) : Path();
 
 	ChoiceGroupList *rightColumnItems = rightColumn->Add(new ChoiceGroupList());
 	rightColumnItems->SetSpacing(12.0f);
@@ -658,9 +672,9 @@ void GameScreen::CreateSettingsViews(UI::ViewGroup *rightColumn, bool inPopup) {
 	const Path vshPath = info_->fileType == IdentifiedFileType::PSP_UMD_VIDEO_ISO ? lookups_.umdVideoVSHPath : Path();
 	if (!inGame_ && (FileTypeIsPlayable(info_->fileType, lookups_.firmwareRunsPS1Discs) || !vshPath.empty())) {
 		Choice *play = rightColumnItems->Add(new ChoiceGroup())->Add(new Choice(ga->T("Play"), ImageID("I_PLAY")));
-		play->OnClick.Add([this, vshPath](UI::EventParams &e) {
-			if (info_->fileType == IdentifiedFileType::PSP_PS1_PBP) {
-				LaunchPS1PBP(screenManager(), this, gamePath_, info_->GetTitle());
+		play->OnClick.Add([this, vshPath, ps1PBPPath](UI::EventParams &e) {
+			if (!ps1PBPPath.empty()) {
+				LaunchPS1PBP(screenManager(), this, ps1PBPPath, info_->GetTitle());
 			} else if (vshPath.empty()) {
 				screenManager()->switchScreen(new EmuScreen(gamePath_));
 			} else {
@@ -670,14 +684,14 @@ void GameScreen::CreateSettingsViews(UI::ViewGroup *rightColumn, bool inPopup) {
 		// The file is being read, and maybe about to be replaced.
 		play->SetEnabled(!GamePacker::IsPacking(gamePath_));
 	}
-	if (!inGame_ && info_->fileType == IdentifiedFileType::PSP_PS1_PBP) {
-		std::unique_ptr<FileLoader> loader(ConstructFileLoader(gamePath_));
+	if (!ps1PBPPath.empty()) {
+		std::unique_ptr<FileLoader> loader(ConstructFileLoader(ps1PBPPath));
 		std::vector<PS1PBPDisc> discs;
 		std::string error;
 		if (GetPS1PBPDiscs(loader.get(), &discs, &error) && discs.size() > 1) {
 			Choice *selectDisc = rightColumnItems->Add(new ChoiceGroup())->Add(new Choice(ga->T("Select Disc"), ImageID("I_UMD")));
-			selectDisc->OnClick.Add([this](UI::EventParams &) {
-				LaunchPS1PBP(screenManager(), this, gamePath_, info_->GetTitle());
+			selectDisc->OnClick.Add([this, ps1PBPPath](UI::EventParams &) {
+				LaunchPS1PBP(screenManager(), this, ps1PBPPath, info_->GetTitle());
 			});
 		}
 	}
