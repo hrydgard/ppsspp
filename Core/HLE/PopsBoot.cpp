@@ -34,6 +34,7 @@
 #include "Core/Debugger/MemBlockInfo.h"
 #include "Core/ELF/PBPReader.h"
 #include "Core/ELF/PrxDecrypter.h"
+#include "Core/FileLoaders/PS1EbootFileLoader.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/HLE/FunctionWrappers.h"
 #include "Core/HLE/HLE.h"
@@ -58,6 +59,7 @@
 static bool g_popsBoot = false;
 static bool g_popsConvertedPBP = false;
 static bool g_popsIcon0Usable = true;
+static int g_popsDiscSlot = 0;
 // The game's PBP on the host.
 static Path g_popsPBPPath;
 static std::unique_ptr<HLEHelperThread> g_popsInitThread;
@@ -105,7 +107,8 @@ static u32 g_popsImageLoadState = 0;
 
 static const u32 SCE_POPSMAN_LOAD_MODULE_NID = 0x29B3FB24;
 
-void __PopsBootInit() {
+void __PopsBootInit(int discSlot) {
+	g_popsDiscSlot = discSlot;
 	g_popsBoot = true;
 }
 
@@ -113,6 +116,7 @@ void __PopsBootShutdown() {
 	g_popsBoot = false;
 	g_popsConvertedPBP = false;
 	g_popsIcon0Usable = true;
+	g_popsDiscSlot = 0;
 	g_popsManLayout = 0;
 	g_popsImageLoadState = 0;
 	g_popsPBPPath.clear();
@@ -126,6 +130,10 @@ void __PopsBootShutdown() {
 
 bool PopsBootActive() {
 	return g_popsBoot;
+}
+
+int PopsBootDiscSlot() {
+	return g_popsDiscSlot;
 }
 
 static void DoHelperThread(PointerWrap &p, std::unique_ptr<HLEHelperThread> &thread) {
@@ -144,7 +152,7 @@ static void DoHelperThread(PointerWrap &p, std::unique_ptr<HLEHelperThread> &thr
 }
 
 void __PopsBootDoState(PointerWrap &p) {
-	auto s = p.Section("PopsBoot", 0, 3);
+	auto s = p.Section("PopsBoot", 0, 4);
 	if (!s) {
 		if (p.mode == PointerWrap::MODE_READ) {
 			__PopsBootShutdown();
@@ -169,6 +177,15 @@ void __PopsBootDoState(PointerWrap &p) {
 	} else {
 		// Older states don't have the hook in the emulator's code.
 		g_popsImageLoadState = 0;
+	}
+	if (s >= 4) {
+		Do(p, g_popsDiscSlot);
+	} else {
+		g_popsDiscSlot = 0;
+	}
+	if (g_popsDiscSlot < 0 || g_popsDiscSlot >= 5) {
+		p.SetError(p.ERROR_FAILURE);
+		g_popsDiscSlot = 0;
 	}
 }
 
@@ -613,6 +630,19 @@ static void PatchElfCheck(u32 base, u32 size) {
 }
 
 bool __PopsBootStartInit(FileLoader *pbp, const std::string &gamePath, std::string *error) {
+	std::vector<PS1PBPDisc> discs;
+	std::string discError;
+	if (!GetPS1PBPDiscs(pbp, &discs, &discError)) {
+		*error = discError;
+		return false;
+	}
+	const bool discAvailable = std::any_of(discs.begin(), discs.end(), [](const PS1PBPDisc &disc) {
+		return disc.slot == g_popsDiscSlot;
+	});
+	if (!discAvailable) {
+		*error = StringFromFormat("Disc slot %d is not available in this PS1 PBP", g_popsDiscSlot + 1);
+		return false;
+	}
 	if (!FindPopsManLayout(IsConvertedPBP(pbp))) {
 		auto er = GetI18NCategory(I18NCat::ERRORS);
 		*error = er->T("PS1FirmwareVersion", "So far, PS1 games only run with firmware 6.00 to 6.61 (converted ones also with 3.95 to 5.55), and a different version is installed. Install one of those from an official PSP update file in Settings > System > PSP firmware (XMB).");

@@ -113,6 +113,15 @@ private:
 	s64 size_ = 0;
 };
 
+struct PS1PBPDisc {
+	int slot;
+	u32 offset;
+};
+
+// Reads the available disc slots in a PS1 PBP. Encrypted PSTITLEIMG tables use the same PGD
+// implementation as POPS; the source PBP is only read.
+bool GetPS1PBPDiscs(FileLoader *fileLoader, std::vector<PS1PBPDisc> *discs, std::string *error);
+
 namespace File {
 struct FileInfo;
 }

@@ -79,6 +79,8 @@ struct CoreParameter {
 
 	Path mountIso;  // If non-empty, and fileToStart is an ELF or PBP, will mount this ISO in the background to umd1:.
 	Path mountRoot;  // If non-empty, and fileToStart is an ELF or PBP, mount this as host0:.
+	// Raw PSTITLEIMG slot to launch from a multi-disc PS1 PBP. Zero for a normal boot.
+	int ps1DiscSlot = 0;
 	// Overrides the VSH's "UMD auto-start" setting (bVshUmdAutoboot) for this boot.
 	std::optional<bool> umdAutoboot;
 

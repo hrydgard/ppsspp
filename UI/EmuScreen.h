@@ -48,7 +48,7 @@ class EmuScreen : public UIScreen, protected ControlListener {
 public:
 	// mountIso, if set, is mounted on umd1: when filename is an ELF/PBP (like the VSH).
 	// umdAutoboot overrides the VSH's UMD auto-start setting.
-	EmuScreen(const Path &filename, const Path &mountIso = Path(), std::optional<bool> umdAutoboot = std::nullopt);
+	EmuScreen(const Path &filename, const Path &mountIso = Path(), std::optional<bool> umdAutoboot = std::nullopt, int ps1DiscSlot = 0);
 	~EmuScreen();
 
 	const char *tag() const override { return "Emu"; }
@@ -124,6 +124,7 @@ private:
 	Path gamePath_;
 	Path mountIso_;
 	std::optional<bool> umdAutoboot_;
+	int ps1DiscSlot_ = 0;
 	// The rest of a BootRequest from the emulated system (see PSP_RequestBoot).
 	std::optional<VSHLaunch> launchedFromVSH_;
 	std::vector<u8> vshmainArgs_;

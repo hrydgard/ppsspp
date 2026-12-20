@@ -755,7 +755,7 @@ bool Load_PSP_POPS(FileLoader *fileLoader, std::string *error_string) {
 	}
 	pspFileSystem.SetStartingDirectory("host0:/");
 
-	__PopsBootInit();
+	__PopsBootInit(PSP_CoreParameter().ps1DiscSlot);
 	INFO_LOG(Log::Loader, "POPS: booting %s through %s", gamePath.c_str(), popsmanPath);
 	if (!__KernelLoadExec(currentMIPS, popsmanPath, 0, error_string)) {
 		return false;
