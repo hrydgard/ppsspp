@@ -3,8 +3,8 @@
 
 <svg
    width="480"
-   height="730"
-   viewBox="0 0 126.99998 193.1594"
+   height="775"
+   viewBox="0 0 126.99998 205.05"
    version="1.1"
    id="svg1"
    inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)"
@@ -1685,4 +1685,11 @@
        y="191.08771"
        width="3.4075999"
        height="1.3724999"
-       style="fill:#ffffff;fill-opacity:1;stroke:none" /></g></svg>
+       style="fill:#ffffff;fill-opacity:1;stroke:none" /></g><g id="I_STEREO" transform="matrix(0.85,0,0,0.85,2,196)">
+   <rect id="I_STEREO_templeL" x="0" y="0.8" width="1.4" height="0.8" rx="0.3" ry="0.3" style="fill:#ffffff;fill-opacity:1;stroke:none" />
+   <rect id="I_STEREO_templeR" x="10.6" y="0.8" width="1.4" height="0.8" rx="0.3" ry="0.3" style="fill:#ffffff;fill-opacity:1;stroke:none" />
+   <rect id="I_STEREO_frameL" x="1" y="0" width="4.6" height="4.6" rx="1.1" ry="1.1" style="fill:#ffffff;fill-opacity:1;stroke:none" />
+   <rect id="I_STEREO_frameR" x="6.4" y="0" width="4.6" height="4.6" rx="1.1" ry="1.1" style="fill:#ffffff;fill-opacity:1;stroke:none" />
+   <rect id="I_STEREO_bridge" x="5.2" y="0.8" width="1.6" height="0.8" rx="0.3" ry="0.3" style="fill:#ffffff;fill-opacity:1;stroke:none" />
+   <rect id="I_STEREO_lensL" x="1.7" y="0.7" width="3.2" height="3.2" rx="0.6" ry="0.6" style="fill:#ff2a2a;fill-opacity:1;stroke:none" />
+   <rect id="I_STEREO_lensR" x="7.1" y="0.7" width="3.2" height="3.2" rx="0.6" ry="0.6" style="fill:#22dd44;fill-opacity:1;stroke:none" /></g></svg>

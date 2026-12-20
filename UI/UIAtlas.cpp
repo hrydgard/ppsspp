@@ -215,6 +215,7 @@ static const ImageMeta g_uiImageIDs[] = {
 	{"I_VR", false},
 	{"I_XMB", false},
 	{"I_CLOUD_DOWNLOAD", false},
+	{"I_STEREO", false},
 };
 
 static std::string PNGNameFromID(std::string_view id) {
