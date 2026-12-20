@@ -580,7 +580,8 @@ Draw::Pipeline *PresentationCommon::CreatePipeline(std::vector<Draw::ShaderModul
 	DepthStencilState *depth = draw_->CreateDepthStencilState({ false, false, Comparison::LESS });
 	BlendState *blendstateOff = alphaBlend ?
 		draw_->CreateBlendState({ true, 0xF, BlendFactor::SRC_ALPHA, BlendFactor::ONE_MINUS_SRC_ALPHA, BlendOp::ADD, BlendFactor::ONE, BlendFactor::ONE_MINUS_SRC_ALPHA, BlendOp::ADD }) :
-		draw_->CreateBlendState({ false, 0xF });
+		// The PSP's alpha is its stencil. Where the window is shown with its alpha, keep the clear's 1 instead.
+		draw_->CreateBlendState({ false, draw_->GetBugs().Has(Bugs::WINDOW_ALPHA_SHOWN) ? 0x7 : 0xF });
 	RasterState *rasterNoCull = draw_->CreateRasterState({});
 
 	PipelineDesc pipelineDesc{ Primitive::TRIANGLE_STRIP, shaders, inputLayout, depth, blendstateOff, rasterNoCull, uniformDesc };

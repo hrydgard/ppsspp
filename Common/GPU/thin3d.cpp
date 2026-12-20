@@ -2,11 +2,15 @@
 #include <cstring>
 #include <cstdint>
 
+#include "ppsspp_config.h"
+
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/GPU/thin3d.h"
 #include "Common/GPU/ShaderWriter.h"
 #include "Common/Log.h"
 #include "Common/System/Display.h"
+#include "Common/System/System.h"
+#include "Common/StringUtils.h"
 
 namespace Draw {
 
@@ -546,8 +550,20 @@ const char *Bugs::GetBugName(uint32_t bug) {
 	case ADRENO_SAMPLE_SHADING_BROKEN: return "ADRENO_SAMPLE_SHADING_BROKEN";
 	case PVR_MISSING_PASS_DEPENDENCY: return "PVR_MISSING_PASS_DEPENDENCY";
 	case PVR_SHADER_COMPILE_RACE: return "PVR_SHADER_COMPILE_RACE";
+	case WINDOW_ALPHA_SHOWN: return "WINDOW_ALPHA_SHOWN";
 	default: return "(N/A)";
 	}
+}
+
+bool WindowAlphaShown() {
+#if PPSSPP_PLATFORM(ANDROID) && !defined(OPENXR)
+	// A Meta Quest's 2D panel blends the window with its alpha, though the surface is opaque. VR builds go
+	// through OpenXR, whose layers ignore alpha unless asked.
+	const std::string name = System_GetProperty(SYSPROP_NAME);
+	return startsWith(name, "Oculus:") || startsWith(name, "Meta:");
+#else
+	return false;
+#endif
 }
 
 const char *PresentModeToString(PresentMode presentMode) {
