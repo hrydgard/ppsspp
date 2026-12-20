@@ -539,7 +539,7 @@ bool TextureCacheMetal::GetCurrentTextureDebug(GPUDebugBuffer &buffer, int level
 	int w = std::max(1, (int)texture.width >> level);
 	int h = std::max(1, (int)texture.height >> level);
 	id<MTLBuffer> readback = [rm_->Device() newBufferWithLength:w * h * bpp options:MTLResourceStorageModeShared];
-	rm_->CopyTextureToBuffer(texture, level, MTLOriginMake(0, 0, 0), MTLSizeMake(w, h, 1), readback, 0, w * bpp, w * h * bpp, MTLBlitOptionNone);
+	rm_->CopyTextureToBuffer(texture, 0, level, MTLOriginMake(0, 0, 0), MTLSizeMake(w, h, 1), readback, 0, w * bpp, w * h * bpp, MTLBlitOptionNone);
 	rm_->Flush(true);
 	memcpy(buffer.GetData(), readback.contents, w * h * bpp);
 	*isFramebuffer = false;

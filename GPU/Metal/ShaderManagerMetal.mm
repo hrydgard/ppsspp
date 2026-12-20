@@ -28,10 +28,10 @@
 
 static constexpr size_t CODE_BUFFER_SIZE = 32768;
 
-MetalShader::MetalShader(id<MTLDevice> device, ShaderStage stage, const std::string &src, const std::string &description) : source(src), desc(description) {
+MetalShader::MetalShader(id<MTLDevice> device, ShaderStage stage, const std::string &src, const std::string &description, bool multiview) : source(src), desc(description) {
 	PROFILE_THIS_SCOPE("shadercomp");
 	std::string errorMessage;
-	if (!TranslateVulkanGLSLToMSL(stage, source.c_str(), &info, &errorMessage)) {
+	if (!TranslateVulkanGLSLToMSL(stage, source.c_str(), &info, &errorMessage, multiview)) {
 		ERROR_LOG(Log::G3D, "Failed to translate %s shader (%s): %s\n%s", ShaderStageAsString(stage), desc.c_str(), errorMessage.c_str(), LineNumberString(source).c_str());
 		Reporting::ReportMessage("Metal shader translation failed: %s / code: %s", errorMessage.c_str(), source.c_str());
 		return;
@@ -49,6 +49,7 @@ std::string MetalShader::GetShaderString(DebugShaderStringType type) const {
 
 ShaderManagerMetal::ShaderManagerMetal(Draw::DrawContext *draw)
 	: ShaderManagerCommon(draw), compat_(GLSL_VULKAN), vsCache_(16), fsCache_(16) {
+	static_assert(offsetof(BaseUniformBlock, ub_vr) == sizeof(UB_VS_FS_Base), "ub_vr must follow ub_base");
 	codeBuffer_ = new char[CODE_BUFFER_SIZE];
 }
 
@@ -90,9 +91,14 @@ uint64_t ShaderManagerMetal::UpdateUniforms(bool useBufferedRendering, bool pixe
 	uint64_t dirty = gstate_c.GetDirtyUniforms();
 	if (dirty != 0) {
 		if (dirty & DIRTY_BASE_UNIFORMS)
-			BaseUpdateUniforms(&ub_base_, dirty, useBufferedRendering, pixelMapped);
+			BaseUpdateUniforms(&uniforms_.ub_base, dirty, useBufferedRendering, pixelMapped);
 		if (dirty & DIRTY_LIGHT_UNIFORMS)
 			LightUpdateUniforms(&ub_lights_, dirty);
+	}
+	if (gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE) && (dirty & (DIRTY_VIEWMATRIX | DIRTY_PROJMATRIX))) {
+		// The eye sides follow the projection's X mirroring, and 2D draws get none.
+		StereoUpdateUniforms(&uniforms_.ub_base, &uniforms_.ub_vr);
+		dirty |= DIRTY_VIEWMATRIX;
 	}
 	gstate_c.CleanUniforms();
 	return dirty;

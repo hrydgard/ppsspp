@@ -54,6 +54,8 @@ enum {
 	METAL_VERTEX_BUFFER_INDEX1 = 17,
 	// Push constants (only compute shaders have them) go in a buffer of their own, set with setBytes.
 	METAL_PUSH_CONSTANT_INDEX = 15,
+	// Stereo: SPIRV-Cross's multiview view mask (first view, view count), for vertex and fragment shaders.
+	METAL_VIEW_MASK_BUFFER_INDEX = 18,
 	METAL_MAX_TEXTURES = 8,
 	METAL_MAX_BUFFERS = 8,
 };
@@ -119,6 +121,8 @@ struct MetalRenderTargetFormat {
 	MTLPixelFormat depth = MTLPixelFormatInvalid;
 	MTLPixelFormat stencil = MTLPixelFormatInvalid;
 	int sampleCount = 1;
+	// 2 for a stereo framebuffer (array textures, a layer per eye). Not in the key: only the vertex shader differs.
+	int layers = 1;
 
 	uint32_t Key() const {
 		// The sample count is 1, 2, 4 or 8, stored as its log2 in the top two bits.
@@ -145,9 +149,14 @@ struct MetalTranslatedShader {
 	uint32_t bufferMask = 0;
 	// Fragment shaders: the shader reads the framebuffer (programmable blending).
 	bool readsFramebuffer = false;
+	// Translated for stereo (multiview): a vertex shader is drawn as two instances, one per layer, and both
+	// stages read the view mask at METAL_VIEW_MASK_BUFFER_INDEX.
+	bool multiview = false;
 };
 
-bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslatedShader *out, std::string *errorMessage);
+// Shaders that use gl_ViewIndex are always translated for multiview. With multiview set, so are the rest, which
+// a vertex shader needs to draw to both layers of a stereo framebuffer.
+bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslatedShader *out, std::string *errorMessage, bool multiview = false);
 id<MTLFunction> CreateMetalFunction(id<MTLDevice> device, const MetalTranslatedShader &shader, const char *tag, std::string *errorMessage);
 
 // Compiling MSL takes long (around 100ms the first time), so it's done off the emu thread, on a thread of its own.
@@ -163,6 +172,8 @@ void RunOnCompileThread(std::function<void()> work);
 // A render pipeline state that may still be compiling. Recorded commands refer to these, and the replay waits
 // for them, so the emu thread never waits for a compile (the same as with Vulkan).
 @interface MetalPipelineState : NSObject
+// Its vertex shader was translated for multiview. Set before the state is first recorded.
+@property (nonatomic) BOOL multiview;
 - (void)setPipeline:(id<MTLRenderPipelineState>)pipeline;
 // Blocks until it's compiled. nil if it failed.
 - (id<MTLRenderPipelineState>)wait;
@@ -199,7 +210,7 @@ enum class MetalCmd : uint8_t {
 // done with the frame, which implies that the commands have been replayed.
 struct MetalCommand {
 	MetalCmd cmd;
-	uint8_t index;
+	uint8_t index;  // For draws, the instance count.
 	uint8_t prim;
 	union {
 		struct {
@@ -257,6 +268,8 @@ struct MetalRecordedPass {
 	MTLStoreAction depthStore;
 	bool usesDepth;  // Some draw tested or wrote depth or stencil.
 	bool depthMemoryless;
+	uint8_t layers;  // 2 for a stereo framebuffer.
+	bool multiview;  // Some draw used a multiview pipeline.
 	MetalSwapchain *swapchain;  // Renders to this instead of color.
 	std::string tag;
 };
@@ -279,7 +292,9 @@ struct MetalRecordedCopy {
 	uint32_t bytesPerImage;
 	uint32_t srcLevel;
 	uint32_t dstLevel;
+	uint32_t srcSlice;
 	uint32_t dstSlice;
+	uint32_t layers;  // Texture to texture: copies this many slices, from slice 0.
 	MTLOrigin srcOrigin;
 	MTLOrigin dstOrigin;
 	MTLSize size;
@@ -317,6 +332,7 @@ struct MetalStep {
 	void *targetMsaa;  // A pass's multisampled color (or depth), which the shared code can read samples from.
 	std::vector<void *> reads;  // Textures sampled by the pass, or the copy's source.
 	bool usesDepth;
+	bool multiview;
 };
 
 // The commands between two submits.
@@ -452,9 +468,9 @@ public:
 	// Blits. These end the current render pass (it resumes with the next draw). With upload set, the copy
 	// goes in the upload command buffer, which runs before everything else in the current submit. Use that
 	// only for resources that nothing earlier in the frame has used (like new textures).
-	void CopyTexture(__unsafe_unretained id<MTLTexture> src, int srcLevel, MTLOrigin srcOrigin, MTLSize size, __unsafe_unretained id<MTLTexture> dst, int dstLevel, MTLOrigin dstOrigin);
+	void CopyTexture(__unsafe_unretained id<MTLTexture> src, int srcLevel, MTLOrigin srcOrigin, MTLSize size, __unsafe_unretained id<MTLTexture> dst, int dstLevel, MTLOrigin dstOrigin, int layers = 1);
 	// With srcSwapchain set, copies from its drawable (or offscreen texture) instead of src.
-	void CopyTextureToBuffer(__unsafe_unretained id<MTLTexture> src, int level, MTLOrigin origin, MTLSize size, __unsafe_unretained id<MTLBuffer> dst, uint32_t offset, uint32_t bytesPerRow, uint32_t bytesPerImage, MTLBlitOption options, MetalSwapchain *srcSwapchain = nullptr);
+	void CopyTextureToBuffer(__unsafe_unretained id<MTLTexture> src, int slice, int level, MTLOrigin origin, MTLSize size, __unsafe_unretained id<MTLBuffer> dst, uint32_t offset, uint32_t bytesPerRow, uint32_t bytesPerImage, MTLBlitOption options, MetalSwapchain *srcSwapchain = nullptr);
 	void CopyBufferToTexture(__unsafe_unretained id<MTLBuffer> src, uint32_t offset, uint32_t bytesPerRow, uint32_t bytesPerImage, MTLSize size, __unsafe_unretained id<MTLTexture> dst, int slice, int level, MTLOrigin origin, MTLBlitOption options, bool upload);
 	void GenerateMips(__unsafe_unretained id<MTLTexture> texture, bool upload);
 	// Runs in the upload command buffer, in order with the upload copies. Fill in the returned dispatch.
@@ -464,6 +480,8 @@ public:
 
 	// A 2D array view of the texture, for shaders that declare array samplers. Cached for the frame.
 	id<MTLTexture> ArrayView(id<MTLTexture> texture);
+	// A 2D view of one layer of an array texture. Cached for the frame.
+	id<MTLTexture> LayerView(id<MTLTexture> texture, int layer);
 
 private:
 	void StartRenderPass();
@@ -516,6 +534,7 @@ private:
 	// A view retains its texture, so they can't be cached on the texture itself (that's a retain cycle).
 	// They go to the frame's delete list at the end of each frame.
 	std::unordered_map<void *, id<MTLTexture>> arrayViews_;
+	std::unordered_map<uintptr_t, id<MTLTexture>> layerViews_;  // The texture's address plus the layer.
 	std::vector<MetalSwapchain *> swapchains_;
 	MetalSwapchain *backbuffer_ = nullptr;
 
@@ -523,15 +542,18 @@ private:
 	MetalSwapchain *passSwapchain_ = nullptr;
 	bool inPass_ = false;
 	bool passUsesDepth_ = false;
+	bool passMultiview_ = false;
 	size_t recordedPassIndex_ = 0;
 	MetalRenderTargetFormat curFormat_;
 	int passWidth_ = 0;
 	int passHeight_ = 0;
+	int passLayers_ = 1;
 	uint32_t encoderGeneration_ = 0;
 
 	// Cached encoder state.
 	struct EncoderState {
 		__unsafe_unretained MetalPipelineState *pipeline;
+		bool pipelineMultiview;
 		__unsafe_unretained id<MTLDepthStencilState> depthStencil;
 		bool depthStencilUsed;
 		uint32_t stencilRef;

@@ -399,8 +399,8 @@ void BuildGraphicsSettings(SettingsPage *page) {
 		page->Setting(&g_Config.fCameraSide).LiveUpdate().Enabled(&g_Config.b3DCameraHacks);
 		page->Setting(&g_Config.fCameraPitch).LiveUpdate().Enabled(&g_Config.b3DCameraHacks);
 
-		// Only Vulkan has stereo rendering (multiview).
-		if (GetGPUBackend() == GPUBackend::VULKAN && draw->GetDeviceCaps().multiViewSupported) {
+		// Stereo rendering (multiview) is on Vulkan and Metal.
+		if (draw->GetDeviceCaps().multiViewSupported) {
 			page->Header();
 			page->Link({ I18NCat::GRAPHICS, "Stereo rendering" }, I18NCat::GRAPHICS, &BuildStereoPage).Image(ImageID("I_STEREO"));
 		}

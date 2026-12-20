@@ -90,6 +90,27 @@ submit.
 - Readbacks for the GE debugger and screenshots work. Headless has no backbuffer to read, like headless
   Vulkan, and the debugger falls back to the PSP's framebuffer.
 
+## Stereo rendering
+
+Flat stereo (`GPU_USE_SINGLE_PASS_STEREO`) works like Vulkan's multiview, with layered rendering in its place.
+Framebuffers are 2D array textures with a layer per eye, and SPIRV-Cross's `multiview` option turns each
+vertex shader into one that's drawn as two instances: it works out `gl_ViewIndex` from the instance index and
+writes it to `[[render_target_array_index]]`, which the fragment shader reads back. Both stages read a view
+mask (first view, view count) at buffer index 18, which the replay sets when a multiview pipeline is bound.
+
+- Game vertex shaders are translated for multiview while stereo is on. thin3d's are translated again for
+  multiview when a pipeline first draws to a layered target (Draw2D's draw to both); shaders that use
+  `gl_ViewIndex` always are.
+- Draws record their instance count: the pass's layer count for a multiview pipeline, 1 otherwise. A pipeline
+  is multiview if either shader is, since both read the view mask. Metal refuses a vertex shader that writes
+  the layer in a pass with no `renderTargetArrayLength`, so a single-layer pass where a multiview pipeline
+  draws (the backbuffer with skip buffer effects, Draw2D to a one-layer target) gets a length of 1.
+- Binding one layer of a stereo framebuffer as a texture binds a 2D view of it; all layers, the array.
+- Framebuffer copies copy every layer. Readbacks read the first.
+- Vertex amplification (Metal's own multiview) would need Apple7 and isn't in SPIRV-Cross, so it isn't used.
+
+Checked by comparing each eye's layer against Vulkan's on the benchmark savestates.
+
 ## GPU families
 
 iOS 15, the minimum, still runs on the A8 and A8X (iPad Air 2, iPad mini 4), which are
@@ -109,6 +130,7 @@ iOS 15, the minimum, still runs on the A8 and A8X (iPad Air 2, iPad mini 4), whi
 | Filtering 32-bit float formats (and mipmap generation from them) | Apple9 on iOS | `R32_FLOAT` doesn't claim `FMT_AUTOGEN_MIPS` |
 | 16 KB+ of threadgroup memory | Apple4 (16 KB on Apple2/3) | NNEDI3 4x texture scaling is refused, and textures aren't scaled |
 | Texture-to-buffer copies at 16-byte offsets | Apple3 (64 on Apple2) | The depth-only or stencil-only framebuffer copy aligns its buffer to 64 |
+| Layered rendering (stereo) | Apple5 | No stereo rendering (`multiViewSupported` is false) |
 
 Using a missing feature doesn't fail quietly: Metal's feature check asserts and aborts the app, even
 without the validation layer. That's how 2.0 crashed at startup on an iPad Air 2, on the first text
@@ -143,7 +165,6 @@ MoltenVK: wall time from 11.7% lower (Ridge Racer) to 2.6% higher, CPU time 2 to
   memoryless depth (all Apple GPU only), so they take the same paths as other GPUs elsewhere.
 - **tvOS** shares the iOS code, but hasn't been built or run with Metal.
 - **The dev screen's pipeline list** is Vulkan only.
-- **Stereo rendering** (multiview, framebuffer arrays) is deliberately left out.
 - **Making Metal the default on Mac, and removing MoltenVK,** come later. Existing iOS installs keep the
   backend saved in their ini; only new installs and reset settings get Metal. The render manager includes
   Vulkan headers for `GLSLtoSPV`, which has to change before MoltenVK can go.

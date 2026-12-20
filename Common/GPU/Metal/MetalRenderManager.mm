@@ -106,7 +106,7 @@ const char *MetalPixelFormatToString(MTLPixelFormat fmt) {
 	}
 }
 
-bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslatedShader *out, std::string *errorMessage) {
+bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslatedShader *out, std::string *errorMessage, bool multiview) {
 	VkShaderStageFlagBits vkStage;
 	spv::ExecutionModel model;
 	switch (stage) {
@@ -123,9 +123,16 @@ bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslat
 
 	try {
 		spirv_cross::CompilerMSL msl(std::move(spirv));
+		for (spv::Capability capability : msl.get_declared_capabilities()) {
+			if (capability == spv::CapabilityMultiView) {
+				multiview = true;
+			}
+		}
 		spirv_cross::CompilerMSL::Options options = msl.get_msl_options();
 #if PPSSPP_PLATFORM(IOS)
 		options.platform = spirv_cross::CompilerMSL::Options::iOS;
+		// The multiview vertex shader subtracts [[base_instance]]. iOS 15 needs an A9 or later, which has it.
+		options.ios_support_base_vertex_instance = true;
 #else
 		options.platform = spirv_cross::CompilerMSL::Options::macOS;
 #endif
@@ -135,6 +142,10 @@ bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslat
 		// Point size is only written for point primitives, which we don't draw (they're expanded to quads).
 		options.enable_point_size_builtin = false;
 		options.use_framebuffer_fetch_subpasses = true;
+		// Layered rendering: the vertex shader is drawn as an instance per view, works out gl_ViewIndex from the
+		// instance index and writes it to [[render_target_array_index]], which the fragment shader reads back.
+		options.multiview = multiview && model != spv::ExecutionModelGLCompute;
+		options.view_mask_buffer_index = METAL_VIEW_MASK_BUFFER_INDEX;
 		msl.set_msl_options(options);
 
 		spirv_cross::CompilerGLSL::Options common = msl.get_common_options();
@@ -195,6 +206,7 @@ bool TranslateVulkanGLSLToMSL(ShaderStage stage, const char *glsl, MetalTranslat
 			msl.add_msl_resource_binding(binding);
 		}
 		out->readsFramebuffer = !resources.subpass_inputs.empty();
+		out->multiview = options.multiview;
 
 		out->msl = msl.compile();
 		out->entryPoint = msl.get_cleansed_entry_point_name("main", model);
@@ -507,6 +519,10 @@ void MetalRenderManager::Present(bool vsync) {
 		DeferRelease(iter.second);
 	}
 	arrayViews_.clear();
+	for (auto &iter : layerViews_) {
+		DeferRelease(iter.second);
+	}
+	layerViews_.clear();
 
 	lastStats_ = stats_;
 	stats_ = {};
@@ -552,8 +568,10 @@ void MetalRenderManager::BindBackbufferPass(MetalSwapchain *swapchain, MTLLoadAc
 	curFormat_.depth = swapchain->depth ? MTLPixelFormatDepth32Float_Stencil8 : MTLPixelFormatInvalid;
 	curFormat_.stencil = curFormat_.depth;
 	curFormat_.sampleCount = 1;
+	curFormat_.layers = 1;
 	passWidth_ = swapchain->width;
 	passHeight_ = swapchain->height;
+	passLayers_ = 1;
 }
 
 void MetalRenderManager::BindRenderPass(const MetalRenderPassDesc &desc) {
@@ -579,6 +597,8 @@ void MetalRenderManager::BindRenderPass(const MetalRenderPassDesc &desc) {
 	curFormat_.stencil = (curFormat_.depth == MTLPixelFormatDepth32Float_Stencil8) ? curFormat_.depth : MTLPixelFormatInvalid;
 	id<MTLTexture> msaaTex = desc.msaaColor ? desc.msaaColor : desc.msaaDepth;
 	curFormat_.sampleCount = msaaTex ? (int)msaaTex.sampleCount : 1;
+	passLayers_ = sizeTex ? (int)sizeTex.arrayLength : 1;
+	curFormat_.layers = passLayers_;
 }
 
 void MetalRenderManager::UnbindRenderPass() {
@@ -629,6 +649,7 @@ void MetalRenderManager::StartRenderPass() {
 	rp.depthMemoryless = pass_.depthMemoryless;
 	rp.depthStore = MTLStoreActionStore;
 	rp.usesDepth = false;
+	rp.layers = (uint8_t)passLayers_;
 	if (pass_.tag) {
 		rp.tag = pass_.tag;
 	}
@@ -637,6 +658,7 @@ void MetalRenderManager::StartRenderPass() {
 	Record(MetalCmd::BEGIN_PASS).pass = (uint32_t)recordedPassIndex_;
 	inPass_ = true;
 	passUsesDepth_ = false;
+	passMultiview_ = false;
 
 	stats_.renderPasses++;
 	encoderGeneration_++;
@@ -669,6 +691,7 @@ void MetalRenderManager::EndRenderPass() {
 
 void MetalRenderManager::RecordEndPass() {
 	chunk_->passes[recordedPassIndex_].usesDepth = passUsesDepth_;
+	chunk_->passes[recordedPassIndex_].multiview = passMultiview_;
 	Record(MetalCmd::END_PASS);
 	inPass_ = false;
 }
@@ -694,8 +717,9 @@ MetalRecordedCopy &MetalRenderManager::RecordCopy(bool upload) {
 	return chunk_->copies.back();
 }
 
-void MetalRenderManager::CopyTexture(__unsafe_unretained id<MTLTexture> src, int srcLevel, MTLOrigin srcOrigin, MTLSize size, __unsafe_unretained id<MTLTexture> dst, int dstLevel, MTLOrigin dstOrigin) {
+void MetalRenderManager::CopyTexture(__unsafe_unretained id<MTLTexture> src, int srcLevel, MTLOrigin srcOrigin, MTLSize size, __unsafe_unretained id<MTLTexture> dst, int dstLevel, MTLOrigin dstOrigin, int layers) {
 	MetalRecordedCopy &copy = RecordCopy(false);
+	copy.layers = layers;
 	copy.type = MetalCopyType::TEXTURE_TO_TEXTURE;
 	copy.src = (__bridge void *)src;
 	copy.dst = (__bridge void *)dst;
@@ -706,12 +730,13 @@ void MetalRenderManager::CopyTexture(__unsafe_unretained id<MTLTexture> src, int
 	copy.size = size;
 }
 
-void MetalRenderManager::CopyTextureToBuffer(__unsafe_unretained id<MTLTexture> src, int level, MTLOrigin origin, MTLSize size, __unsafe_unretained id<MTLBuffer> dst, uint32_t offset, uint32_t bytesPerRow, uint32_t bytesPerImage, MTLBlitOption options, MetalSwapchain *srcSwapchain) {
+void MetalRenderManager::CopyTextureToBuffer(__unsafe_unretained id<MTLTexture> src, int slice, int level, MTLOrigin origin, MTLSize size, __unsafe_unretained id<MTLBuffer> dst, uint32_t offset, uint32_t bytesPerRow, uint32_t bytesPerImage, MTLBlitOption options, MetalSwapchain *srcSwapchain) {
 	MetalRecordedCopy &copy = RecordCopy(false);
 	copy.type = MetalCopyType::TEXTURE_TO_BUFFER;
 	copy.srcSwapchain = srcSwapchain;
 	copy.src = (__bridge void *)src;
 	copy.dst = (__bridge void *)dst;
+	copy.srcSlice = slice;
 	copy.srcLevel = level;
 	copy.srcOrigin = origin;
 	copy.size = size;
@@ -757,6 +782,7 @@ void MetalRenderManager::SetPipeline(__unsafe_unretained MetalPipelineState *pip
 	if (state_.pipeline != pipeline) {
 		Record(MetalCmd::PIPELINE).bind.obj = (__bridge void *)pipeline;
 		state_.pipeline = pipeline;
+		state_.pipelineMultiview = pipeline.multiview;
 	}
 }
 
@@ -899,8 +925,11 @@ void MetalRenderManager::Draw(MTLPrimitiveType prim, uint32_t start, uint32_t co
 		return;
 	}
 	passUsesDepth_ |= state_.depthStencilUsed;
+	passMultiview_ |= state_.pipelineMultiview;
 	MetalCommand &c = Record(MetalCmd::DRAW);
 	c.prim = (uint8_t)prim;
+	// A multiview vertex shader draws an instance per layer. Others only reach the first layer.
+	c.index = state_.pipelineMultiview ? (uint8_t)passLayers_ : 1;
 	c.draw.start = start;
 	c.draw.count = count;
 	stats_.draws++;
@@ -911,8 +940,10 @@ void MetalRenderManager::DrawIndexed(MTLPrimitiveType prim, uint32_t count, __un
 		return;
 	}
 	passUsesDepth_ |= state_.depthStencilUsed;
+	passMultiview_ |= state_.pipelineMultiview;
 	MetalCommand &c = Record(MetalCmd::DRAW_INDEXED);
 	c.prim = (uint8_t)prim;
+	c.index = state_.pipelineMultiview ? (uint8_t)passLayers_ : 1;
 	c.drawIndexed.buffer = (__bridge void *)indexBuffer;
 	c.drawIndexed.offset = offset;
 	c.drawIndexed.count = count;
@@ -1081,8 +1112,11 @@ void MetalRenderManager::Replay(MetalCommandChunk *chunk) {
 
 static inline void *BaseTexture(void *obj) {
 	id<MTLTexture> tex = (__bridge id<MTLTexture>)obj;
-	id<MTLTexture> parent = tex.parentTexture;
-	return parent ? (__bridge void *)parent : obj;
+	// An array view of a layer view is a view of a view.
+	while (tex.parentTexture) {
+		tex = tex.parentTexture;
+	}
+	return (__bridge void *)tex;
 }
 
 void MetalRenderManager::BuildSteps(const MetalCommandChunk &chunk) {
@@ -1096,6 +1130,7 @@ void MetalRenderManager::BuildSteps(const MetalCommandChunk &chunk) {
 		step.reads.clear();
 		step.merged = false;
 		step.usesDepth = false;
+		step.multiview = false;
 		return step;
 	};
 	MetalStep *pass = nullptr;
@@ -1115,6 +1150,7 @@ void MetalRenderManager::BuildSteps(const MetalCommandChunk &chunk) {
 			pass->targetDepth = rp.depth;
 			pass->targetMsaa = rp.msaaColor ? rp.msaaColor : rp.msaaDepth;
 			pass->usesDepth = rp.usesDepth;
+			pass->multiview = rp.multiview;
 			break;
 		}
 		case MetalCmd::END_PASS:
@@ -1193,6 +1229,7 @@ void MetalRenderManager::MergeSteps(MetalCommandChunk &chunk) {
 					}
 					si.ranges.insert(si.ranges.end(), sj.ranges.begin(), sj.ranges.end());
 					si.usesDepth |= sj.usesDepth;
+					si.multiview |= sj.multiview;
 					sj.merged = true;
 				} else {
 					touched.push_back(sj.target);
@@ -1223,6 +1260,10 @@ void MetalRenderManager::ReplayPass(const MetalCommandChunk &chunk, MetalStep &s
 		return;
 	}
 	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	if (pass.layers > 1 || step.multiview) {
+		// A multiview vertex shader writes the layer, which Metal only allows in a layered pass, even one of 1.
+		rp.renderTargetArrayLength = pass.layers;
+	}
 	if (color) {
 		id<MTLTexture> msaaColor = (__bridge id<MTLTexture>)pass.msaaColor;
 		rp.colorAttachments[0].loadAction = pass.colorLoad;
@@ -1292,16 +1333,25 @@ void MetalRenderManager::ReplayPass(const MetalCommandChunk &chunk, MetalStep &s
 	const std::vector<MetalCommand> &commands = chunk.commands;
 	// Draws with a pipeline that failed to compile are dropped.
 	bool pipelineOK = false;
+	bool viewMaskSet = false;
 	for (const auto &range : step.ranges) {
 		for (uint32_t i = range.first; i < range.second; i++) {
 			const MetalCommand &c = commands[i];
 			switch (c.cmd) {
 			case MetalCmd::PIPELINE:
 			{
-				id<MTLRenderPipelineState> pso = [(__bridge MetalPipelineState *)c.bind.obj wait];
+				MetalPipelineState *state = (__bridge MetalPipelineState *)c.bind.obj;
+				id<MTLRenderPipelineState> pso = [state wait];
 				pipelineOK = pso != nil;
 				if (pso) {
 					[enc setRenderPipelineState:pso];
+				}
+				if (state.multiview && !viewMaskSet) {
+					// The first view and the view count. The draws have an instance per layer.
+					const uint32_t viewMask[2] = { 0, pass.layers };
+					[enc setVertexBytes:viewMask length:sizeof(viewMask) atIndex:METAL_VIEW_MASK_BUFFER_INDEX];
+					[enc setFragmentBytes:viewMask length:sizeof(viewMask) atIndex:METAL_VIEW_MASK_BUFFER_INDEX];
+					viewMaskSet = true;
 				}
 				break;
 			}
@@ -1319,10 +1369,27 @@ void MetalRenderManager::ReplayPass(const MetalCommandChunk &chunk, MetalStep &s
 			case MetalCmd::FRAGMENT_BUFFER_OFFSET: [enc setFragmentBufferOffset:c.bind.offset atIndex:c.index]; break;
 			case MetalCmd::FRAGMENT_TEXTURE: [enc setFragmentTexture:(__bridge id<MTLTexture>)c.bind.obj atIndex:c.index]; break;
 			case MetalCmd::FRAGMENT_SAMPLER: [enc setFragmentSamplerState:(__bridge id<MTLSamplerState>)c.bind.obj atIndex:c.index]; break;
-			case MetalCmd::DRAW: if (pipelineOK) [enc drawPrimitives:(MTLPrimitiveType)c.prim vertexStart:c.draw.start vertexCount:c.draw.count]; break;
+			case MetalCmd::DRAW:
+				if (!pipelineOK) {
+					break;
+				}
+				if (c.index > 1) {
+					[enc drawPrimitives:(MTLPrimitiveType)c.prim vertexStart:c.draw.start vertexCount:c.draw.count instanceCount:c.index];
+				} else {
+					[enc drawPrimitives:(MTLPrimitiveType)c.prim vertexStart:c.draw.start vertexCount:c.draw.count];
+				}
+				break;
 			case MetalCmd::DRAW_INDEXED:
-				if (pipelineOK) [enc drawIndexedPrimitives:(MTLPrimitiveType)c.prim indexCount:c.drawIndexed.count indexType:MTLIndexTypeUInt16
-					indexBuffer:(__bridge id<MTLBuffer>)c.drawIndexed.buffer indexBufferOffset:c.drawIndexed.offset];
+				if (!pipelineOK) {
+					break;
+				}
+				if (c.index > 1) {
+					[enc drawIndexedPrimitives:(MTLPrimitiveType)c.prim indexCount:c.drawIndexed.count indexType:MTLIndexTypeUInt16
+						indexBuffer:(__bridge id<MTLBuffer>)c.drawIndexed.buffer indexBufferOffset:c.drawIndexed.offset instanceCount:c.index];
+				} else {
+					[enc drawIndexedPrimitives:(MTLPrimitiveType)c.prim indexCount:c.drawIndexed.count indexType:MTLIndexTypeUInt16
+						indexBuffer:(__bridge id<MTLBuffer>)c.drawIndexed.buffer indexBufferOffset:c.drawIndexed.offset];
+				}
 				break;
 			default:
 				break;
@@ -1348,8 +1415,10 @@ void MetalRenderManager::ReplayCopy(const MetalCommandChunk &chunk, const MetalR
 	}
 	switch (copy.type) {
 	case MetalCopyType::TEXTURE_TO_TEXTURE:
-		[blit copyFromTexture:(__bridge id<MTLTexture>)copy.src sourceSlice:0 sourceLevel:copy.srcLevel sourceOrigin:copy.srcOrigin sourceSize:copy.size
-			toTexture:(__bridge id<MTLTexture>)copy.dst destinationSlice:0 destinationLevel:copy.dstLevel destinationOrigin:copy.dstOrigin];
+		for (uint32_t slice = 0; slice < copy.layers; slice++) {
+			[blit copyFromTexture:(__bridge id<MTLTexture>)copy.src sourceSlice:slice sourceLevel:copy.srcLevel sourceOrigin:copy.srcOrigin sourceSize:copy.size
+				toTexture:(__bridge id<MTLTexture>)copy.dst destinationSlice:slice destinationLevel:copy.dstLevel destinationOrigin:copy.dstOrigin];
+		}
 		break;
 	case MetalCopyType::TEXTURE_TO_BUFFER:
 	{
@@ -1357,7 +1426,7 @@ void MetalRenderManager::ReplayCopy(const MetalCommandChunk &chunk, const MetalR
 		if (!src) {
 			break;
 		}
-		[blit copyFromTexture:src sourceSlice:0 sourceLevel:copy.srcLevel sourceOrigin:copy.srcOrigin sourceSize:copy.size
+		[blit copyFromTexture:src sourceSlice:copy.srcSlice sourceLevel:copy.srcLevel sourceOrigin:copy.srcOrigin sourceSize:copy.size
 			toBuffer:(__bridge id<MTLBuffer>)copy.dst destinationOffset:copy.dstOffset destinationBytesPerRow:copy.bytesPerRow destinationBytesPerImage:copy.bytesPerImage options:copy.options];
 		break;
 	}
@@ -1380,6 +1449,19 @@ id<MTLTexture> MetalRenderManager::ArrayView(id<MTLTexture> texture) {
 	if (!view) {
 		const MTLTextureType type = texture.textureType == MTLTextureType2DMultisample ? MTLTextureType2DMultisampleArray : MTLTextureType2DArray;
 		view = [texture newTextureViewWithPixelFormat:texture.pixelFormat textureType:type levels:NSMakeRange(0, texture.mipmapLevelCount) slices:NSMakeRange(0, 1)];
+	}
+	return view;
+}
+
+id<MTLTexture> MetalRenderManager::LayerView(id<MTLTexture> texture, int layer) {
+	if (!texture || (texture.textureType != MTLTextureType2DArray && texture.textureType != MTLTextureType2DMultisampleArray)) {
+		return texture;
+	}
+	// Texture addresses are aligned, so the layer fits in the low bits.
+	__strong id<MTLTexture> &view = layerViews_[(uintptr_t)(__bridge void *)texture + layer];
+	if (!view) {
+		const MTLTextureType type = texture.textureType == MTLTextureType2DMultisampleArray ? MTLTextureType2DMultisample : MTLTextureType2D;
+		view = [texture newTextureViewWithPixelFormat:texture.pixelFormat textureType:type levels:NSMakeRange(0, texture.mipmapLevelCount) slices:NSMakeRange(layer, 1)];
 	}
 	return view;
 }
