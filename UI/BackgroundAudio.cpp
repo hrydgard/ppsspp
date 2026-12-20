@@ -443,7 +443,8 @@ bool BackgroundAudio::Play() {
 	double now = time_now_d();
 	int sz = 44100 / 60;
 	if (lastPlaybackTime_ > 0.0 && lastPlaybackTime_ <= now) {
-		sz = (int)((now - lastPlaybackTime_) * 44100);
+		// Clamp before converting: after a long gap the count doesn't fit in an int, and x86 turns it into INT_MIN.
+		sz = (int)std::min((now - lastPlaybackTime_) * 44100.0, (double)(BUFSIZE / 2));
 	}
 
 	sz = std::min(BUFSIZE / 2, sz);
