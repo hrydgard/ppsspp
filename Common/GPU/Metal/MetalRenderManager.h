@@ -25,6 +25,8 @@
 // actions have to be known up front), and state setters eliminate redundant calls. The replay merges passes
 // to the same framebuffer where nothing in between depends on them, and encodes.
 
+#include "ppsspp_config.h"
+
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 
@@ -361,9 +363,24 @@ public:
 	id<MTLCommandQueue> Queue() const { return queue_; }
 	bool HasUnifiedMemory() const { return unifiedMemory_; }
 	bool IsAppleGPU() const { return appleGPU_; }
-	// True for non-Apple GPUs (Macs, MTLGPUFamilyMac2 has everything the Apple families add here), and for
-	// Apple GPUs of this family or newer. The A8 and A8X (Apple2) still run iOS 15 and tvOS.
-	bool SupportsAppleFamily(MTLGPUFamily family) const { return !appleGPU_ || [device_ supportsFamily:family]; }
+	// Feature checks. On iOS and tvOS, whether the GPU is of the given Apple family or newer (the A8 and A8X,
+	// Apple2, still run iOS 15 and tvOS). On macOS, Apple silicon reports Mac2 as well as its Apple family.
+	// For features every Mac GPU has.
+	bool SupportsAppleFamilyOrMac(MTLGPUFamily family) const {
+#if PPSSPP_PLATFORM(MAC)
+		return true;
+#else
+		return [device_ supportsFamily:family];
+#endif
+	}
+	// For features that need Mac2 on macOS. Mac1 is the older Intel, AMD and NVIDIA GPUs.
+	bool SupportsAppleFamilyOrMac2(MTLGPUFamily family) const {
+#if PPSSPP_PLATFORM(MAC)
+		return [device_ supportsFamily:MTLGPUFamilyMac2];
+#else
+		return [device_ supportsFamily:family];
+#endif
+	}
 	bool SupportsDepthClipMode() const { return depthClipModeSupported_; }
 
 	void SetInflightFrames(int count);

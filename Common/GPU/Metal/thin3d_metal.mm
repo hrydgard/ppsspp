@@ -611,7 +611,7 @@ MetalDrawContext::MetalDrawContext(MetalRenderManager *renderManager) : rm_(rend
 	caps_.deviceName = [name UTF8String];
 
 	// 8192 on Apple1 and Apple2 (A7, A8).
-	caps_.maxTextureSize = rm_->SupportsAppleFamily(MTLGPUFamilyApple3) ? 16384 : 8192;
+	caps_.maxTextureSize = rm_->SupportsAppleFamilyOrMac(MTLGPUFamilyApple3) ? 16384 : 8192;
 	caps_.maxClipDistances = 8;
 	caps_.maxCullDistances = 0;
 	caps_.preferredDepthBufferFormat = DataFormat::D32F_S8;
@@ -635,17 +635,17 @@ MetalDrawContext::MetalDrawContext(MetalRenderManager *renderManager) : rm_(rend
 	caps_.fragmentShaderFullPrecisionFloat = true;
 	caps_.fragmentShaderInt32Supported = true;
 	caps_.fragmentShaderDepthWriteSupported = true;
-	// Stencil export ([[stencil]]) needs Apple5 (A12).
-	caps_.fragmentShaderStencilWriteSupported = rm_->SupportsAppleFamily(MTLGPUFamilyApple5);
+	// Stencil export ([[stencil]]) needs Apple5 (A12) or Mac2.
+	caps_.fragmentShaderStencilWriteSupported = rm_->SupportsAppleFamilyOrMac2(MTLGPUFamilyApple5);
 	caps_.textureDepthSupported = true;
 	caps_.blendMinMaxSupported = true;
 	caps_.multiViewSupported = false;
 	caps_.isTilingGPU = rm_->IsAppleGPU();
 	caps_.sampleRateShadingSupported = false;
 	caps_.setMaxFrameLatencySupported = true;
-	// The A8X (Apple2) fails Metal's feature check (MTLValidateFeatureSupport) on a texture descriptor with a
-	// swizzle, even without the validation layer, so the first text texture aborted the app.
-	caps_.textureSwizzleSupported = rm_->SupportsAppleFamily(MTLGPUFamilyApple3);
+	// Swizzle needs Apple3 or Mac2. The A8X (Apple2) fails Metal's feature check (MTLValidateFeatureSupport) on a
+	// texture descriptor with a swizzle, even without the validation layer, so the first text texture aborted the app.
+	caps_.textureSwizzleSupported = rm_->SupportsAppleFamilyOrMac2(MTLGPUFamilyApple3);
 	caps_.requiresHalfPixelOffset = false;
 	caps_.provokingVertexLast = false;
 	caps_.verySlowShaderCompiler = false;
@@ -663,8 +663,8 @@ MetalDrawContext::MetalDrawContext(MetalRenderManager *renderManager) : rm_(rend
 #endif
 	caps_.multipleSwapchains = true;
 	caps_.multiSampleLevelsMask = 1;
-	// MSAA framebuffers resolve depth and stencil too. Stencil resolve needs Apple5, depth resolve Apple3.
-	const bool depthStencilResolve = rm_->SupportsAppleFamily(MTLGPUFamilyApple5);
+	// MSAA framebuffers resolve depth and stencil too. Stencil resolve needs Apple5 or Mac2.
+	const bool depthStencilResolve = rm_->SupportsAppleFamilyOrMac2(MTLGPUFamilyApple5);
 	for (int level = 1; level <= 3 && depthStencilResolve; level++) {
 		if ([device_ supportsTextureSampleCount:1 << level]) {
 			caps_.multiSampleLevelsMask |= 1 << level;
@@ -764,7 +764,7 @@ uint32_t MetalDrawContext::GetDataFormatSupport(DataFormat fmt) const {
 	case DataFormat::R32_FLOAT:
 		// Mipmap generation filters, and Apple GPUs before Apple9 can't filter 32-bit float.
 		support |= FMT_RENDERTARGET;
-		if (rm_->SupportsAppleFamily(MTLGPUFamilyApple9)) {
+		if (device_.supports32BitFloatFiltering) {
 			support |= FMT_AUTOGEN_MIPS;
 		}
 		break;
@@ -802,13 +802,13 @@ SamplerState *MetalDrawContext::CreateSamplerState(const SamplerStateDesc &desc)
 	sd.magFilter = desc.magFilter == TextureFilter::LINEAR ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
 	sd.minFilter = desc.minFilter == TextureFilter::LINEAR ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
 	sd.mipFilter = desc.mipFilter == TextureFilter::LINEAR ? MTLSamplerMipFilterLinear : MTLSamplerMipFilterNearest;
-	// Border colors need Apple7 on iOS, sampler compare functions Apple3.
-	const bool borderColorSupported = rm_->SupportsAppleFamily(MTLGPUFamilyApple7);
+	// Border colors need Apple7 on iOS, sampler compare functions Apple3. Every Mac has both.
+	const bool borderColorSupported = rm_->SupportsAppleFamilyOrMac(MTLGPUFamilyApple7);
 	sd.sAddressMode = AddressModeToMetal(desc.wrapU, borderColorSupported);
 	sd.tAddressMode = AddressModeToMetal(desc.wrapV, borderColorSupported);
 	sd.rAddressMode = AddressModeToMetal(desc.wrapW, borderColorSupported);
 	sd.maxAnisotropy = std::clamp((int)desc.maxAniso, 1, 16);
-	if (desc.shadowCompareEnabled && rm_->SupportsAppleFamily(MTLGPUFamilyApple3)) {
+	if (desc.shadowCompareEnabled && rm_->SupportsAppleFamilyOrMac(MTLGPUFamilyApple3)) {
 		sd.compareFunction = compareToMetal[(int)desc.shadowCompareFunc];
 	}
 	switch (desc.borderColor) {
