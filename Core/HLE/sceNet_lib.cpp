@@ -21,8 +21,12 @@
 #include "Core/HLE/FunctionWrappers.h"
 #include "Core/HLE/HLE.h"
 #include "Core/Core.h"
+#include "Core/Debugger/MemBlockInfo.h"
+#include "Core/MemMap.h"
 
+#include <cstdlib>
 #include <cstring>
+#include <string>
 
 
 // This is one of the firmware modules (pspnet.prx), the official PSP games can't call these funcs
@@ -122,6 +126,117 @@ s32 sceNetMemcmp(u32 lhsPtr, u32 rhsPtr, u32 count) {
 	return hleLogDebug(Log::sceNet, res);
 }
 
+// The Internal names are ours.
+
+// strcat. Returns NULL, without copying, when the two strings end at the same place.
+static u32 sceNetStrcatInternal(u32 dst, u32 src) {
+	if (!Memory::IsValidNullTerminatedString(dst) || !Memory::IsValidNullTerminatedString(src)) {
+		return hleLogDebug(Log::sceNet, 0, "bad string");
+	}
+	const u32 dstLen = (u32)strlen(Memory::GetCharPointerUnchecked(dst));
+	const u32 srcLen = (u32)strlen(Memory::GetCharPointerUnchecked(src));
+	if (dst + dstLen == src + srcLen) {
+		return hleLogDebug(Log::sceNet, 0, "same string");
+	}
+	if (!Memory::IsValidRange(dst, dstLen + srcLen + 1)) {
+		return hleLogError(Log::sceNet, 0, "no room");
+	}
+	memmove(Memory::GetPointerWriteUnchecked(dst + dstLen), Memory::GetPointerUnchecked(src), srcLen + 1);
+	NotifyMemInfo(MemBlockFlags::WRITE, dst + dstLen, srcLen + 1, "NetStrcat");
+	return hleLogDebug(Log::sceNet, dst);
+}
+
+// pspnet.prx's ctype table: 0x01 upper, 0x02 lower, 0x04 digit, 0x08 space, 0x10 punctuation (and
+// ' '), 0x20 control, 0x40 hex letter. Outside -1..127 the firmware reads past its table; we return 0.
+static int NetCharClass(int c) {
+	if (c < 0 || c > 0x7F) {
+		return 0;
+	}
+	if (c >= 'A' && c <= 'Z') {
+		return c <= 'F' ? 0x41 : 0x01;
+	}
+	if (c >= 'a' && c <= 'z') {
+		return c <= 'f' ? 0x42 : 0x02;
+	}
+	if (c >= '0' && c <= '9') {
+		return 0x04;
+	}
+	if (c >= 0x09 && c <= 0x0D) {
+		return 0x08;
+	}
+	if (c == ' ') {
+		return 0x18;
+	}
+	if (c < 0x20 || c == 0x7F) {
+		return 0x20;
+	}
+	return 0x10;
+}
+
+static int sceNetCharClassInternal(int c) {
+	return hleLogDebug(Log::sceNet, NetCharClass(c));
+}
+
+static int NetToLower(s8 c) {
+	return (NetCharClass(c) & 0x01) ? c + 0x20 : c;
+}
+
+// With a NULL argument: 0 if both are, 1 if only rhs is, -1 if only lhs is.
+static int sceNetStrncasecmpInternal(u32 lhs, u32 rhs, int count) {
+	if (lhs == 0 || rhs == 0) {
+		return hleLogDebug(Log::sceNet, lhs == rhs ? 0 : (lhs != 0 ? 1 : -1));
+	}
+	for (int i = 0; i < count; i++) {
+		if (!Memory::IsValidAddress(lhs + i) || !Memory::IsValidAddress(rhs + i)) {
+			return hleLogError(Log::sceNet, 0, "bad string");
+		}
+		const s8 a = (s8)Memory::ReadUnchecked_U8(lhs + i);
+		const s8 b = (s8)Memory::ReadUnchecked_U8(rhs + i);
+		if (NetToLower(a) != NetToLower(b)) {
+			return hleLogDebug(Log::sceNet, NetToLower(a) - NetToLower(b));
+		}
+		if (a == 0) {
+			break;
+		}
+	}
+	return hleLogDebug(Log::sceNet, 0);
+}
+
+static u32 sceNetStrrchrInternal(u32 str, int c) {
+	if (!Memory::IsValidNullTerminatedString(str)) {
+		return hleLogDebug(Log::sceNet, 0, "bad string");
+	}
+	const char *start = Memory::GetCharPointerUnchecked(str);
+	const s8 ch = (s8)c;
+	for (u32 i = (u32)strlen(start) + 1; i-- > 0; ) {
+		if ((s8)start[i] == ch) {
+			return hleLogDebug(Log::sceNet, str + i);
+		}
+	}
+	return hleLogDebug(Log::sceNet, 0);
+}
+
+// Overflow isn't checked against the firmware.
+static int sceNetAtoiInternal(u32 str) {
+	if (!Memory::IsValidNullTerminatedString(str)) {
+		return hleLogDebug(Log::sceNet, 0, "bad string");
+	}
+	return hleLogDebug(Log::sceNet, (int)strtoll(Memory::GetCharPointerUnchecked(str), nullptr, 10));
+}
+
+static int sceNetSprintf(MIPSState *mips, u32 dst, u32 fmt) {
+	std::string result;
+	if (!HLEFormatPrintf(mips, fmt, 2, &result)) {
+		return hleLogError(Log::sceNet, 0, "bad format");
+	}
+	if (!Memory::IsValidRange(dst, (u32)result.size() + 1)) {
+		return hleLogError(Log::sceNet, 0, "bad destination");
+	}
+	memcpy(Memory::GetPointerWriteUnchecked(dst), result.c_str(), result.size() + 1);
+	NotifyMemInfo(MemBlockFlags::WRITE, dst, (u32)result.size() + 1, "NetSprintf");
+	return hleLogDebug(Log::sceNet, (int)result.size());
+}
+
 
 const HLEFunction sceNet_lib[] = {
 	{0X1858883D, nullptr,                        "sceNetRand",                  'i', ""       },
@@ -133,9 +248,14 @@ const HLEFunction sceNet_lib[] = {
 	{0XA0F16ABD, &WrapI_CC<sceNetStrcmp>,        "sceNetStrcmp",                'i', "ss"     },
 	{0XB5CE388A, &WrapU_VCU<sceNetStrncpy>,      "sceNetStrncpy",               'i', "xsx"    },
 	{0XBCBE14CF, &WrapU_VI<sceNetStrchr>,        "sceNetStrchr",                'i', "si"     },
-	{0XCF705E46, nullptr,                        "sceNetSprintf",               'i', ""       },
+	{0XCF705E46, &WrapI_UU<sceNetSprintf>,       "sceNetSprintf",               'i', "xs"     },
 	{0XD8722983, &WrapU_C<sceNetStrlen>,         "sceNetStrlen",                'i', "s"      },
 	{0XE0A81C7C, &WrapI_UUU<sceNetMemcmp>,       "sceNetMemcmp",                'i', "xxx"    },
+	{0X5705F6F9, &WrapU_UU<sceNetStrcatInternal>, "sceNetStrcatInternal",       'x', "xx"     },
+	{0X750F705D, &WrapI_I<sceNetCharClassInternal>, "sceNetCharClassInternal",  'i', "i"      },
+	{0XB9085A96, &WrapI_UUI<sceNetStrncasecmpInternal>, "sceNetStrncasecmpInternal", 'i', "xxi" },
+	{0XF48963C6, &WrapU_UI<sceNetStrrchrInternal>, "sceNetStrrchrInternal",     'x', "xi"     },
+	{0X1FB2FDDD, &WrapI_U<sceNetAtoiInternal>,   "sceNetAtoiInternal",          'i', "x"      },
 };
 
 
