@@ -555,8 +555,8 @@ static inline u32 NotCached(u32 val) {
 	// via one alias (e.g. user-space cached) still matches an access made through another
 	// (e.g. kernel-space uncached). VRAM has no kernel-flagged mirror (see IsValidAddress),
 	// so that case only needs the uncached bit masked.
-	if ((val & 0x3F800000) == 0x04000000)
-		return val & ~0x40600000;
+	if ((val & Memory::g_vramAddressMask & 0x3FFFFFFF) == 0x04000000)
+		return val & ~(0x40000000 | Memory::VRAMViewBits());
 	return val & ~0xC0000000;
 }
 
@@ -865,13 +865,14 @@ static MemCheck NotKernel(MemCheck mc) {
 }
 
 static MemCheck VRAMMirror(uint8_t mirror, MemCheck mc) {
-	mc.start &= ~0x00600000;
-	mc.start += 0x00200000 * mirror;
+	const u32 size = Memory::g_vramSize;
+	mc.start &= ~Memory::VRAMViewBits();
+	mc.start += size * mirror;
 	if (mc.end != 0) {
-		mc.end &= ~0x00600000;
-		mc.end += 0x00200000 * mirror;
+		mc.end &= ~Memory::VRAMViewBits();
+		mc.end += size * mirror;
 		if (mc.end < mc.start)
-			mc.end += 0x00200000;
+			mc.end += size;
 	}
 	return mc;
 }

@@ -407,19 +407,29 @@ static u32 sceGeEdramGetAddr() {
 
 // TODO: Return a different value for the PS3 enhanced-emulator games?
 static u32 sceGeEdramGetSize() {
-	const u32 retVal = 0x00200000;
-	return hleLogVerbose(Log::sceGe, retVal);
+	return hleLogVerbose(Log::sceGe, Memory::g_vramSize);
 }
 
-// The calls a PSP-2000 and later switch to their 4MB of VRAM with. We have the PSP-1000's 2MB, and
-// answer as it does (gpu/ge/kernel/edramsize).
+// The calls a PSP-2000 and later switch to their 4MB of VRAM with. Every model starts with 2MB, and
+// a PSP-1000 has no more (gpu/ge/kernel/edramsize, edrammirror).
 static u32 sceGeEdramGetHwSize() {
-	return hleLogDebug(Log::sceGe, 0x00200000);
+	return hleLogDebug(Log::sceGe, Memory::VRAMHardwareSize());
 }
 
 static int sceGeEdramSetSize(u32 size) {
-	if (size != 0x00200000)
+	// Only sceGe_driver exports it.
+	if (!hleIsKernelMode() && !__KernelCurThreadIsKernelMode())
+		return hleLogError(Log::sceGe, SCE_KERNEL_ERROR_PRIV_REQUIRED, "kernel only");
+	if (size != Memory::VRAM_SIZE && size != Memory::VRAMHardwareSize())
 		return hleLogWarning(Log::sceGe, SCE_KERNEL_ERROR_INVALID_SIZE);
+	if (size == Memory::g_vramSize)
+		return hleLogDebug(Log::sceGe, 0);
+
+	if (!Memory::SetVRAMSize(size))
+		return hleLogError(Log::sceGe, SCE_KERNEL_ERROR_INVALID_SIZE, "couldn't remap VRAM");
+	// The views from 0x04200000 on now show other memory.
+	if (gpu)
+		gpu->InvalidateCache(PSP_GetVidMemBase() + Memory::VRAM_SIZE, Memory::VRAM_MAX_SIZE * 4 - Memory::VRAM_SIZE, GPU_INVALIDATE_SAFE);
 	return hleLogDebug(Log::sceGe, 0);
 }
 

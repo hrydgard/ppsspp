@@ -28,7 +28,7 @@ namespace Memory {
 
 u8 *GetPointerWriteOrException(const u32 address) {
 	if ((address & 0x3E000000) == 0x08000000 || // RAM
-		(address & 0xBF800000) == 0x04000000 || // VRAM
+		(address & g_vramAddressMask) == 0x04000000 || // VRAM
 		(address & 0x3FFFC000) == 0x00010000 || // Scratchpad
 		((address & 0x3FFFFFFF) >= 0x08000000 && (address & 0x3FFFFFFF) < 0x08000000 + g_MemorySize)) { // More RAM (remasters, etc.)
 		return GetPointerWriteUnchecked(address);
@@ -41,7 +41,7 @@ u8 *GetPointerWriteOrException(const u32 address) {
 
 const u8 *GetPointerOrException(const u32 address) {
 	if ((address & 0x3E000000) == 0x08000000 || // RAM
-		(address & 0xBF800000) == 0x04000000 || // VRAM
+		(address & g_vramAddressMask) == 0x04000000 || // VRAM
 		(address & 0x3FFFC000) == 0x00010000 || // Scratchpad
 		((address & 0x3FFFFFFF) >= 0x08000000 && (address & 0x3FFFFFFF) < 0x08000000 + g_MemorySize)) { // More RAM (remasters, etc.)
 		return GetPointerUnchecked(address);
@@ -87,7 +87,7 @@ const u8 *GetPointerRangeOrException(const u32 address, const u32 size) {
 template <typename T>
 inline void ReadMemoryOrException(T &var, const u32 address) {
 	if ((address & 0x3E000000) == 0x08000000 || // RAM
-		(address & 0xBF800000) == 0x04000000 || // VRAM
+		(address & g_vramAddressMask) == 0x04000000 || // VRAM
 		(address & 0x3FFFC000) == 0x00010000 || // Scratchpad
 		((address & 0x3FFFFFFF) >= 0x08000000 && (address & 0x3FFFFFFF) < 0x08000000 + g_MemorySize)) { // More RAM (remasters, etc.)
 		var = *((const T*)GetPointerUnchecked(address));
@@ -100,7 +100,7 @@ inline void ReadMemoryOrException(T &var, const u32 address) {
 template <typename T>
 inline void WriteMemoryOrException(u32 address, const T data) {
 	if ((address & 0x3E000000) == 0x08000000 || // RAM
-		(address & 0xBF800000) == 0x04000000 || // VRAM
+		(address & g_vramAddressMask) == 0x04000000 || // VRAM
 		(address & 0x3FFFC000) == 0x00010000 || // Scratchpad
 		((address & 0x3FFFFFFF) >= 0x08000000 && (address & 0x3FFFFFFF) < 0x08000000 + g_MemorySize)) { // More RAM (remasters, etc.)
 		*(T*)GetPointerUnchecked(address) = data;

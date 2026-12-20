@@ -459,7 +459,7 @@ public:
 		// Clear the cache/kernel bits.
 		start &= 0x3FFFFFFF;
 		if (Memory::IsVRAMAddress(start))
-			start &= 0x041FFFFF;
+			start &= Memory::VRAMLinearMask();
 		// Most games only have two framebuffers at the start.
 		if (start >= framebufColorRangeEnd_ || start < PSP_GetVidMemBase()) {
 			return false;

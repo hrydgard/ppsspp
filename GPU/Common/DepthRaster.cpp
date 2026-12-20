@@ -638,7 +638,9 @@ void DepthRasterScreenVerts(uint16_t *depth, int depthStride, const int *tx, con
 
 // The depth buffers are all in VRAM, so busy ranges are kept as offsets into it, which also covers
 // the mirrors.
-static constexpr u32 VRAM_OFFSET_MASK = 0x001FFFFF;
+static u32 VRAMOffsetMask() {
+	return Memory::g_vramSize - 1;
+}
 
 DepthRasterWorker::DepthRasterWorker(int maxVerts, int maxIndices) : maxVerts_(maxVerts), maxIndices_(maxIndices) {
 	// x, y and z, each with room for a group of four triangles past the end.
@@ -723,8 +725,8 @@ void DepthRasterWorker::Submit() {
 	constexpr size_t MAX_BATCHES = 128;
 	std::unique_lock<std::mutex> lock(mutex_);
 	for (const DepthDraw &draw : current_->draws) {
-		const u32 low = (draw.depthAddr & VRAM_OFFSET_MASK) + draw.scissor.y1 * draw.depthStride * 2;
-		const u32 high = (draw.depthAddr & VRAM_OFFSET_MASK) + (draw.scissor.y2 + 1) * draw.depthStride * 2;
+		const u32 low = (draw.depthAddr & VRAMOffsetMask()) + draw.scissor.y1 * draw.depthStride * 2;
+		const u32 high = (draw.depthAddr & VRAMOffsetMask()) + (draw.scissor.y2 + 1) * draw.depthStride * 2;
 		if (!busy_) {
 			busyRanges_.clear();
 			busyLow_ = low;
@@ -781,7 +783,7 @@ void DepthRasterWorker::WaitIfWriting(u32 addr, u32 size) {
 	if (!busy_ || !Memory::IsVRAMAddress(addr)) {
 		return;
 	}
-	const u32 low = addr & VRAM_OFFSET_MASK;
+	const u32 low = addr & VRAMOffsetMask();
 	if (low >= busyHigh_ || low + size <= busyLow_) {
 		return;
 	}

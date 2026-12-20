@@ -1560,7 +1560,7 @@ void GPUCommonHW::NoteSelfTextureDraw(const VirtualFramebuffer *vfb, DrawnBounds
 	if (!hasCopy && gstate.isTextureMapEnabled() && !gstate.isModeClear()) {
 		u32 texAddr = gstate.getTextureAddress(0) & 0x3FFFFFFF;
 		if (Memory::IsVRAMAddress(texAddr)) {
-			texAddr &= 0x041FFFFF;
+			texAddr &= Memory::VRAMLinearMask();
 		}
 		selfTexture = texAddr >= vfb->fb_address && texAddr < vfb->fb_address + vfb->FbStrideInBytes() * vfb->bufferHeight;
 	}

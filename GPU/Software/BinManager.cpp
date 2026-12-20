@@ -226,11 +226,11 @@ void BinManager::DeswizzleMirrorTextures(RasterizerState &state) {
 			Flush("depth view");
 			flushed = true;
 		}
-		const DepthLayout layout = GetDepthLayout(depthbuf.translation, (addr & 0x00400000) != 0);
+		const DepthLayout layout = GetDepthLayout(depthbuf.translation, Memory::VRAMViewIndex(addr) == 3);
 		const uint32_t bytes = state.texbufw[i] * textureBitsPerPixel[state.samplerID.texfmt] / 8 * state.samplerID.cached.sizes[i].h;
 		std::vector<u8> &view = depthViews_[i];
 		view.resize(bytes);
-		const uint32_t start = addr & 0x001FFFFF;
+		const uint32_t start = addr & depthbuf.vramMask;
 		for (uint32_t pos = 0; pos < bytes; ) {
 			// Stored in runs of 32 aligned bytes.
 			const uint32_t offset = start + pos;
@@ -336,7 +336,7 @@ void BinManager::UpdateState() {
 // primitives and draws see it as it was when first read (FF Type-0's 16x16 4444 blur, three passes over
 // one buffer without a flush).
 const RasterizerState &BinManager::SelfTextureSnapshot(const BinItem &item, const RasterizerState &state) {
-	constexpr uint32_t mirrorMask = 0x041FFFFF;
+	const uint32_t mirrorMask = Memory::VRAMLinearMask();
 	const uint32_t bits = textureBitsPerPixel[state.samplerID.texfmt];
 	const uint32_t fbBpp = state.pixelID.FBFormat() == GE_FORMAT_8888 ? 4 : 2;
 	const uint32_t fbStrideBytes = state.pixelID.cached.framebufStride * fbBpp;
@@ -444,7 +444,7 @@ void BinManager::MarkPendingWrites(const Rasterizer::RasterizerState &state) {
 	DrawingCoords scissorTL(gstate.getScissorX1(), gstate.getScissorY1());
 	DrawingCoords scissorBR(std::min(gstate.getScissorX2(), gstate.getRegionX2()), std::min(gstate.getScissorY2(), gstate.getRegionY2()));
 
-	constexpr uint32_t mirrorMask = 0x041FFFFF;
+	const uint32_t mirrorMask = Memory::VRAMLinearMask();
 	const uint32_t bpp = state.pixelID.FBFormat() == GE_FORMAT_8888 ? 4 : 2;
 	pendingWrites_[0].Expand(gstate.getFrameBufAddress() & mirrorMask, bpp, gstate.FrameBufStride(), scissorTL, scissorBR);
 	if (state.pixelID.depthWrite) {
@@ -939,7 +939,7 @@ bool BinManager::HasPendingWrite(uint32_t start, uint32_t stride, uint32_t w, ui
 	if (!Memory::IsVRAMAddress(start))
 		return false;
 	// Ignore mirrors for overlap detection.
-	start &= 0x041FFFFF;
+	start &= Memory::VRAMLinearMask();
 
 	for (const auto &range : pendingWrites_) {
 		if (PendingWriteIn(range, start, stride, w, h))
@@ -949,7 +949,7 @@ bool BinManager::HasPendingWrite(uint32_t start, uint32_t stride, uint32_t w, ui
 }
 
 bool BinManager::PendingWriteIn(const BinDirtyRange &range, uint32_t start, uint32_t stride, uint32_t w, uint32_t h) {
-	start &= 0x041FFFFF;
+	start &= Memory::VRAMLinearMask();
 	if (range.base == 0 || range.strideBytes == 0)
 		return false;
 	uint32_t size = stride * (h - 1) + w;
@@ -976,7 +976,7 @@ bool BinManager::PendingWriteIn(const BinDirtyRange &range, uint32_t start, uint
 bool BinManager::HasPendingRead(uint32_t start, uint32_t stride, uint32_t w, uint32_t h) {
 	if (Memory::IsVRAMAddress(start)) {
 		// Ignore VRAM mirrors.
-		start &= 0x041FFFFF;
+		start &= Memory::VRAMLinearMask();
 	} else {
 		// Ignore only regular RAM mirrors.
 		start &= 0x3FFFFFFF;
@@ -1173,7 +1173,7 @@ void BinManager::ClearTileMarks() {
 // Calls f(tile) for the tiles of the render target that a texel region's memory falls in.
 template <typename F>
 void BinManager::ForTargetTiles(const RasterizerState &state, const TexelRegion &region, F f) {
-	constexpr uint32_t mirrorMask = 0x041FFFFF;
+	const uint32_t mirrorMask = Memory::VRAMLinearMask();
 	const uint32_t bpp = state.pixelID.FBFormat() == GE_FORMAT_8888 ? 4 : 2;
 	const uint32_t fbStrideBytes = state.pixelID.cached.framebufStride * bpp;
 	if (fbStrideBytes == 0)
