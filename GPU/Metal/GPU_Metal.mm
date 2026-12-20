@@ -175,6 +175,12 @@ u32 GPU_Metal::CheckGPUFeatures() const {
 	if ((fmt4444 & Draw::FMT_TEXTURE) && (fmt565 & Draw::FMT_TEXTURE) && (fmt1555 & Draw::FMT_TEXTURE)) {
 		features |= GPU_USE_16BIT_FORMATS;
 	}
+	if (g_Config.bStereoRendering && draw_->GetDeviceCaps().multiViewSupported) {
+		features |= GPU_USE_SINGLE_PASS_STEREO;
+		features |= GPU_USE_SIMPLE_STEREO_PERSPECTIVE;
+		// Framebuffers have a layer per eye, and shaders that texture from them sample the eye's layer.
+		features |= GPU_USE_FRAMEBUFFER_ARRAYS;
+	}
 	return CheckGPUFeaturesLate(features);
 }
 

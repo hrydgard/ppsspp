@@ -224,11 +224,39 @@ public:
 	MetalShaderModule(ShaderStage stage, std::string_view tag) : stage_(stage), tag_(tag) {}
 	ShaderStage GetStage() const override { return stage_; }
 
+	// A vertex shader drawing to a stereo framebuffer needs to be translated for multiview, which is done when
+	// first needed. Shaders that use gl_ViewIndex are multiview from the start.
+	id<MTLFunction> MultiviewFunction(id<MTLDevice> device);
+
 	id<MTLFunction> function;
 	MetalTranslatedShader info;
 	ShaderStage stage_;
 	std::string tag_;
+	std::string source;  // Vertex shaders only.
+
+private:
+	id<MTLFunction> multiviewFunction_;
+	bool multiviewFailed_ = false;
 };
+
+id<MTLFunction> MetalShaderModule::MultiviewFunction(id<MTLDevice> device) {
+	if (info.multiview) {
+		return function;
+	}
+	if (multiviewFunction_ || multiviewFailed_) {
+		return multiviewFunction_;
+	}
+	MetalTranslatedShader multiviewInfo;
+	std::string errorMessage;
+	if (TranslateVulkanGLSLToMSL(stage_, source.c_str(), &multiviewInfo, &errorMessage, true)) {
+		multiviewFunction_ = CreateMetalFunction(device, multiviewInfo, tag_.c_str(), &errorMessage);
+	}
+	if (!multiviewFunction_) {
+		ERROR_LOG(Log::G3D, "Failed to create the multiview version of %s: %s", tag_.c_str(), errorMessage.c_str());
+		multiviewFailed_ = true;
+	}
+	return multiviewFunction_;
+}
 
 class MetalPipeline : public Pipeline {
 public:
@@ -255,14 +283,17 @@ public:
 	uint8_t *ubo = nullptr;
 	size_t uboSize = 0;
 	std::string tag;
-	std::unordered_map<uint32_t, MetalPipelineState *> psos;
+	std::unordered_map<uint64_t, MetalPipelineState *> psos;
 
 private:
 	MetalRenderManager *rm_;
 };
 
 MetalPipelineState *MetalPipeline::GetPSO(id<MTLDevice> device, const MetalRenderTargetFormat &format) {
-	uint32_t key = format.Key();
+	// A stereo target takes the multiview vertex shader. So does a fragment shader that reads gl_ViewIndex, as
+	// both read the view mask, which is only set for multiview pipelines.
+	const bool multiview = format.layers > 1 || vs->info.multiview || (fs && fs->info.multiview);
+	const uint64_t key = format.Key() | ((uint64_t)multiview << 32);
 	auto iter = psos.find(key);
 	if (iter != psos.end()) {
 		return iter->second;
@@ -270,7 +301,16 @@ MetalPipelineState *MetalPipeline::GetPSO(id<MTLDevice> device, const MetalRende
 
 	MTLRenderPipelineDescriptor *desc = [MTLRenderPipelineDescriptor new];
 	desc.label = [NSString stringWithUTF8String:tag.c_str()];
-	desc.vertexFunction = vs->function;
+	desc.vertexFunction = multiview ? vs->MultiviewFunction(device) : vs->function;
+	if (multiview) {
+		// Layered rendering needs the primitive class on macOS.
+		switch (prim) {
+		case MTLPrimitiveTypePoint: desc.inputPrimitiveTopology = MTLPrimitiveTopologyClassPoint; break;
+		case MTLPrimitiveTypeLine:
+		case MTLPrimitiveTypeLineStrip: desc.inputPrimitiveTopology = MTLPrimitiveTopologyClassLine; break;
+		default: desc.inputPrimitiveTopology = MTLPrimitiveTopologyClassTriangle; break;
+		}
+	}
 	desc.fragmentFunction = fs ? fs->function : nil;
 	if (input) {
 		desc.vertexDescriptor = input->descriptor;
@@ -300,7 +340,7 @@ MetalPipelineState *MetalPipeline::GetPSO(id<MTLDevice> device, const MetalRende
 	}
 
 	NSError *error = nil;
-	id<MTLRenderPipelineState> pso = [device newRenderPipelineStateWithDescriptor:desc error:&error];
+	id<MTLRenderPipelineState> pso = desc.vertexFunction ? [device newRenderPipelineStateWithDescriptor:desc error:&error] : nil;
 	if (!pso) {
 		ERROR_LOG(Log::G3D, "Failed to create pipeline '%s' (color %s, depth %s): %s", tag.c_str(),
 			MetalPixelFormatToString(format.color), MetalPixelFormatToString(format.depth),
@@ -309,6 +349,7 @@ MetalPipelineState *MetalPipeline::GetPSO(id<MTLDevice> device, const MetalRende
 	MetalPipelineState *state = nil;
 	if (pso) {
 		state = [MetalPipelineState new];
+		state.multiview = multiview;
 		[state setPipeline:pso];
 	}
 	psos[key] = state;
@@ -365,7 +406,7 @@ public:
 	MetalFramebuffer(MetalRenderManager *rm, const FramebufferDesc &desc) : rm_(rm), tag_(desc.tag ? desc.tag : "") {
 		width_ = desc.width;
 		height_ = desc.height;
-		layers_ = 1;
+		layers_ = desc.numLayers;
 		multiSampleLevel_ = desc.multiSampleLevel;
 		hasDepthStencil_ = desc.z_stencil;
 	}
@@ -639,7 +680,9 @@ MetalDrawContext::MetalDrawContext(MetalRenderManager *renderManager) : rm_(rend
 	caps_.fragmentShaderStencilWriteSupported = rm_->SupportsAppleFamily(MTLGPUFamilyApple5);
 	caps_.textureDepthSupported = true;
 	caps_.blendMinMaxSupported = true;
-	caps_.multiViewSupported = false;
+	// Stereo rendering draws each eye to a layer of an array texture, which needs layered rendering. Apple GPUs
+	// have it from Apple5 (A12).
+	caps_.multiViewSupported = rm_->SupportsAppleFamily(MTLGPUFamilyApple5);
 	caps_.isTilingGPU = rm_->IsAppleGPU();
 	caps_.sampleRateShadingSupported = false;
 	caps_.setMaxFrameLatencySupported = true;
@@ -851,6 +894,9 @@ ShaderModule *MetalDrawContext::CreateShaderModule(ShaderStage stage, ShaderLang
 		module->Release();
 		return nullptr;
 	}
+	if (stage == ShaderStage::Vertex) {
+		module->source = std::move(source);
+	}
 	module->function = CreateMetalFunction(device_, module->info, tag, &errorMessage);
 	if (!module->function) {
 		ERROR_LOG(Log::G3D, "%s\n%s", errorMessage.c_str(), LineNumberString(module->info.msl).c_str());
@@ -1028,11 +1074,17 @@ void MetalDrawContext::UpdateTextureRegions(Texture *texture, int level, const T
 }
 
 Framebuffer *MetalDrawContext::CreateFramebuffer(const FramebufferDesc &desc) {
-	_dbg_assert_(desc.numLayers == 1);
+	// Two layers for stereo, a 2D array texture with an eye in each.
+	_dbg_assert_(desc.numLayers == 1 || (desc.numLayers == 2 && caps_.multiViewSupported));
+	const bool layered = desc.numLayers > 1;
 	MetalFramebuffer *fb = new MetalFramebuffer(rm_, desc);
 	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:desc.width height:desc.height mipmapped:NO];
 	td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
 	td.storageMode = MTLStorageModePrivate;
+	if (layered) {
+		td.textureType = MTLTextureType2DArray;
+		td.arrayLength = desc.numLayers;
+	}
 	fb->color = [device_ newTextureWithDescriptor:td];
 	if (!fb->color) {
 		fb->Release();
@@ -1042,6 +1094,10 @@ Framebuffer *MetalDrawContext::CreateFramebuffer(const FramebufferDesc &desc) {
 		MTLTextureDescriptor *dd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float_Stencil8 width:desc.width height:desc.height mipmapped:NO];
 		dd.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead | MTLTextureUsagePixelFormatView;
 		dd.storageMode = MTLStorageModePrivate;
+		if (layered) {
+			dd.textureType = MTLTextureType2DArray;
+			dd.arrayLength = desc.numLayers;
+		}
 		fb->depth = [device_ newTextureWithDescriptor:dd];
 		if (!fb->depth) {
 			fb->Release();
@@ -1050,7 +1106,7 @@ Framebuffer *MetalDrawContext::CreateFramebuffer(const FramebufferDesc &desc) {
 	}
 	if (desc.multiSampleLevel > 0) {
 		// Read by the shared code's sample copies (BindFramebufferSamplesAsTexture), so not memoryless.
-		td.textureType = MTLTextureType2DMultisample;
+		td.textureType = layered ? MTLTextureType2DMultisampleArray : MTLTextureType2DMultisample;
 		td.sampleCount = 1 << desc.multiSampleLevel;
 		fb->msaaColor = [device_ newTextureWithDescriptor:td];
 		if (!fb->msaaColor) {
@@ -1059,7 +1115,8 @@ Framebuffer *MetalDrawContext::CreateFramebuffer(const FramebufferDesc &desc) {
 		}
 		if (desc.z_stencil) {
 			MTLTextureDescriptor *dd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float_Stencil8 width:desc.width height:desc.height mipmapped:NO];
-			dd.textureType = MTLTextureType2DMultisample;
+			dd.textureType = td.textureType;
+			dd.arrayLength = desc.numLayers;
 			dd.sampleCount = td.sampleCount;
 			dd.usage = MTLTextureUsageRenderTarget;
 			dd.storageMode = MTLStorageModePrivate;
@@ -1111,33 +1168,36 @@ void MetalDrawContext::CopyFramebufferImage(Framebuffer *srcfb, int level, int x
 	const MTLOrigin srcOrigin = MTLOriginMake(x, y, 0);
 	const MTLOrigin dstOrigin = MTLOriginMake(dstX, dstY, 0);
 	const MTLSize size = MTLSizeMake(width, height, 1);
+	const int layers = std::min(src->Layers(), dst->Layers());
 	// Between multisampled framebuffers, the samples are copied too. Otherwise only the resolved images, like the
 	// Vulkan backend.
 	const bool copySamples = src->MultiSampleLevel() > 0 && src->MultiSampleLevel() == dst->MultiSampleLevel();
 	if (aspects & Aspect::COLOR_BIT) {
-		rm_->CopyTexture(src->color, level, srcOrigin, size, dst->color, dstLevel, dstOrigin);
+		rm_->CopyTexture(src->color, level, srcOrigin, size, dst->color, dstLevel, dstOrigin, layers);
 		if (copySamples) {
-			rm_->CopyTexture(src->msaaColor, 0, srcOrigin, size, dst->msaaColor, 0, dstOrigin);
+			rm_->CopyTexture(src->msaaColor, 0, srcOrigin, size, dst->msaaColor, 0, dstOrigin, layers);
 		}
 	}
 	if (copySamples && (aspects & (Aspect::DEPTH_BIT | Aspect::STENCIL_BIT)) && src->msaaDepth && dst->msaaDepth) {
 		// Metal can't copy a single plane of a multisampled texture (not even through a buffer), so both go.
-		rm_->CopyTexture(src->msaaDepth, 0, srcOrigin, size, dst->msaaDepth, 0, dstOrigin);
+		rm_->CopyTexture(src->msaaDepth, 0, srcOrigin, size, dst->msaaDepth, 0, dstOrigin, layers);
 	}
 	const bool copyDepth = (aspects & Aspect::DEPTH_BIT) != 0;
 	const bool copyStencil = (aspects & Aspect::STENCIL_BIT) != 0;
 	if ((copyDepth || copyStencil) && src->depth && dst->depth) {
 		if (copyDepth && copyStencil) {
-			rm_->CopyTexture(src->depth, level, srcOrigin, size, dst->depth, dstLevel, dstOrigin);
+			rm_->CopyTexture(src->depth, level, srcOrigin, size, dst->depth, dstLevel, dstOrigin, layers);
 		} else {
 			// Texture-to-texture copies take both planes of a combined format, so a single one goes through a buffer.
 			const bool depth = copyDepth;
 			const MTLBlitOption option = depth ? MTLBlitOptionDepthFromDepthStencil : MTLBlitOptionStencilFromDepthStencil;
 			const int bytesPerRow = width * (depth ? 4 : 1);
-			// Apple2 needs 64-byte alignment for texture-to-buffer copies (16 on later families).
-			MetalPushAlloc alloc = rm_->Push().Allocate(bytesPerRow * height, 64);
-			rm_->CopyTextureToBuffer(src->depth, level, srcOrigin, size, alloc.buffer, alloc.offset, bytesPerRow, bytesPerRow * height, option);
-			rm_->CopyBufferToTexture(alloc.buffer, alloc.offset, bytesPerRow, bytesPerRow * height, size, dst->depth, 0, dstLevel, dstOrigin, option, false);
+			for (int layer = 0; layer < layers; layer++) {
+				// Apple2 needs 64-byte alignment for texture-to-buffer copies (16 on later families).
+				MetalPushAlloc alloc = rm_->Push().Allocate(bytesPerRow * height, 64);
+				rm_->CopyTextureToBuffer(src->depth, layer, level, srcOrigin, size, alloc.buffer, alloc.offset, bytesPerRow, bytesPerRow * height, option);
+				rm_->CopyBufferToTexture(alloc.buffer, alloc.offset, bytesPerRow, bytesPerRow * height, size, dst->depth, layer, dstLevel, dstOrigin, option, false);
+			}
 		}
 	}
 }
@@ -1200,7 +1260,7 @@ bool MetalDrawContext::CopyFramebufferToMemory(Framebuffer *srcfb, Aspect aspect
 		readbackBuffer_.label = @"readback";
 	}
 
-	rm_->CopyTextureToBuffer(srcTex, 0, MTLOriginMake(x, y, 0), MTLSizeMake(w, h, 1), readbackBuffer_, 0, srcStride, (uint32_t)size, options, swapchain);
+	rm_->CopyTextureToBuffer(srcTex, 0, 0, MTLOriginMake(x, y, 0), MTLSizeMake(w, h, 1), readbackBuffer_, 0, srcStride, (uint32_t)size, options, swapchain);
 	rm_->Flush(true);
 
 	const uint8_t *src = (const uint8_t *)readbackBuffer_.contents;
@@ -1281,6 +1341,9 @@ void MetalDrawContext::BindFramebufferAsTexture(Framebuffer *fbo, int binding, A
 	case Aspect::STENCIL_BIT: tex = fb->StencilView(); break;
 	default: break;
 	}
+	if (layer != ALL_LAYERS && fb->Layers() > 1) {
+		tex = rm_->LayerView(tex, layer);
+	}
 	boundTextures_[binding] = tex ? tex : nullTexture_;
 	boundThin3DTextures_[binding] = nullptr;
 }
@@ -1289,7 +1352,11 @@ void MetalDrawContext::BindFramebufferSamplesAsTexture(Framebuffer *fbo, int bin
 	_dbg_assert_(binding < (int)MAX_TEXTURE_SLOTS);
 	_dbg_assert_(fbo && !fbo->IsSwapchain());
 	MetalFramebuffer *fb = (MetalFramebuffer *)fbo;
-	boundTextures_[binding] = fb->msaaColor ? fb->msaaColor : fb->color;
+	id<MTLTexture> tex = fb->msaaColor ? fb->msaaColor : fb->color;
+	if (layer != ALL_LAYERS && fb->Layers() > 1) {
+		tex = rm_->LayerView(tex, layer);
+	}
+	boundTextures_[binding] = tex;
 	boundThin3DTextures_[binding] = nullptr;
 }
 
@@ -1467,6 +1534,9 @@ bool MetalDrawContext::ApplyState() {
 			id<MTLTexture> tex = boundTextures_[i];
 			if (info.arrayTextureMask & (1 << index)) {
 				tex = rm_->ArrayView(tex);
+			} else {
+				// A stereo framebuffer bound with all its layers, to a shader that only takes one.
+				tex = rm_->LayerView(tex, 0);
 			}
 			rm_->SetFragmentTexture(tex, index);
 			rm_->SetFragmentSampler(boundSamplers_[i], index);
