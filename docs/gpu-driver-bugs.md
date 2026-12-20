@@ -25,7 +25,7 @@ they can't be dropped this way.)
 | `ANY_MAP_BUFFER_RANGE_SLOW` | GL | all but NVIDIA | ? | Performance; "TODO: make this more lenient" |
 | `PVR_GENMIPMAP_HEIGHT_GREATER` | GL | all IMGTEC | ? | Old commit 8974cd675e, has a TODO about newer devices |
 | `PVR_MISSING_PASS_DEPENDENCY` | GL | all IMGTEC | BXM-8-256 (build 1.15) | Dragon Ball Z: Tenkaichi Tag Team's blur covered the characters (dumps 13517, 15005 and 18561) when its palette lookup became a pass of its own. A `glFlush` doesn't help; a `glWaitSync` before or after that pass does, for about 0.1 ms a frame. Vulkan on the same phone is fine |
-| `BROKEN_NAN_IN_CONDITIONAL` | GL | all Vivante, Broadcom | ? | Also NVIDIA below GL 3.0 (bounded) |
+| `BROKEN_NAN_IN_CONDITIONAL` | GL | all Vivante, Broadcom | ? | Also NVIDIA below GL 3.0 and ARM on OpenGL ES 2.0 (bounded): GLSL ES 1.00 doesn't require NaNs, and a Mali-T830 in an ES 2.0 context drew God of War's culled triangles as fans across the screen (#23502) |
 | `RASPBERRY_SHADER_COMP_HANG` | GL | Broadcom on ARMv7 | Raspberry Pi | Probably fine to leave |
 | `BROKEN_FLAT_IN_SHADER` | GL | Apple (iOS) | ? | Comment says M1 doesn't have it |
 | `DUAL_SOURCE_BLENDING_BROKEN` | Vulkan | all Intel | still on Iris Xe | "TODO: re-enable after some driver version". The Iris Xe gets 20 of the 23 dumps that use dual-source blending right without it, but Star Wars: Lethal Alliance draws a laser beam bright cyan that's faint on NVIDIA and invisible in the software renderer |
