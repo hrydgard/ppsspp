@@ -670,6 +670,17 @@ void GameScreen::CreateSettingsViews(UI::ViewGroup *rightColumn, bool inPopup) {
 		// The file is being read, and maybe about to be replaced.
 		play->SetEnabled(!GamePacker::IsPacking(gamePath_));
 	}
+	if (!inGame_ && info_->fileType == IdentifiedFileType::PSP_PS1_PBP) {
+		std::unique_ptr<FileLoader> loader(ConstructFileLoader(gamePath_));
+		std::vector<PS1PBPDisc> discs;
+		std::string error;
+		if (GetPS1PBPDiscs(loader.get(), &discs, &error) && discs.size() > 1) {
+			Choice *selectDisc = rightColumnItems->Add(new ChoiceGroup())->Add(new Choice(ga->T("Select Disc"), ImageID("I_UMD")));
+			selectDisc->OnClick.Add([this](UI::EventParams &) {
+				LaunchPS1PBP(screenManager(), this, gamePath_, info_->GetTitle());
+			});
+		}
+	}
 
 	// Only added if something ends up in it.
 	ChoiceGroup *choices = new ChoiceGroup();
