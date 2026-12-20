@@ -39,6 +39,8 @@
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/KernelWaitHelpers.h"
+#include "Core/Util/PPGeDraw.h"
+#include "Common/LogReporting.h"
 #include "GPU/GPUState.h"
 #include "GPU/GPUCommon.h"
 
@@ -437,8 +439,18 @@ static int __GeSubIntrBase(int callbackId) {
 	return callbackId * 2;
 }
 
+// The GE reads a list through its physical address, and the kernel partition's RAM is a bus error
+// there (pspautotests cpu/crash/kernel/crash_kseg2). A list in a kernel module's memory crashed a
+// PSP-2000. We run it anyway. PPGe's own list is in kernel RAM too.
+static void __GeCheckListAddress(u32 listAddress) {
+	if (Memory::IsKernelAndNotVolatileAddress(listAddress) && !PPGeIsDisplayListAddress(listAddress)) {
+		ERROR_LOG_N_TIMES(gekernellist, 10, Log::sceGe, "Display list at %08x is in kernel RAM, which the GE can't read on a real PSP", listAddress);
+	}
+}
+
 u32 sceGeListEnQueue(MIPSState *mips, u32 listAddress, u32 stallAddress, int callbackId, u32 optParamAddr) {
 	auto optParam = PSPPointer<PspGeListArgs>::Create(optParamAddr);
+	__GeCheckListAddress(listAddress);
 
 	bool runList;
 	u32 listID = gpu->EnqueueList(listAddress, stallAddress, __GeSubIntrBase(callbackId), optParam, false, &runList);
@@ -460,6 +472,7 @@ u32 sceGeListEnQueueHead(MIPSState *mips, u32 listAddress, u32 stallAddress, int
 		"sceGeListEnQueueHead(addr=%08x, stall=%08x, cbid=%08x, param=%08x) ticks=%lld",
 		listAddress, stallAddress, callbackId, optParamAddr, (long long)CoreTiming::GetTicks(mips));
 	auto optParam = PSPPointer<PspGeListArgs>::Create(optParamAddr);
+	__GeCheckListAddress(listAddress);
 
 	bool runList;
 	u32 listID = gpu->EnqueueList(listAddress, stallAddress, __GeSubIntrBase(callbackId), optParam, true, &runList);

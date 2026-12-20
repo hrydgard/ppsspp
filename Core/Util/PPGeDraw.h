@@ -49,6 +49,9 @@ void __PPGeDoState(PointerWrap &p);
 // Just frees up the allocated kernel memory.
 void __PPGeShutdown();
 
+// Whether address is in PPGe's display list, which is in kernel RAM.
+bool PPGeIsDisplayListAddress(u32 address);
+
 // Save and restore the Ge context. PPGeEnd() kicks off the generated display list.
 void PPGeBegin();
 void PPGeEnd();

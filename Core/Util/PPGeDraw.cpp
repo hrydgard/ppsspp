@@ -154,6 +154,10 @@ static void PPGeDecimateTextImages(int age = 97);
 
 void PPGeSetTexture(u32 dataAddr, int width, int height);
 
+bool PPGeIsDisplayListAddress(u32 address) {
+	return dlPtr != 0 && (address & 0x3FFFFFFF) >= dlPtr && (address & 0x3FFFFFFF) < dlPtr + dlSize;
+}
+
 // only 0xFFFFFF of data is used
 static void WriteCmd(u8 cmd, u32 data) {
 	Memory::WriteUnchecked_U32((cmd << 24) | (data & 0xFFFFFF), dlWritePtr);

@@ -66,8 +66,8 @@ u8 *m_pUncachedKernelScratchPad;
 u8 *m_pPhysicalRAM[3];
 u8 *m_pUncachedRAM[3];
 u8 *m_pKernelRAM[3];	// RAM mirrored up to "kernel space". Fully accessible at all times currently.
-// Technically starts at 0xA0000000, which we don't properly support (but we don't really support kernel code.)
-// This matches how we handle 32-bit masking.
+// At 0xC8000000, where the hardware has nothing (see the views below). Kernel code reaches RAM uncached
+// through 0xA8000000, which goes through MMIO::Read/Write.
 u8 *m_pUncachedKernelRAM[3];
 
 // VRAM is mirrored 4 times.  The second and fourth mirrors are swizzled, so actually it's not correct
@@ -148,10 +148,10 @@ static MemoryView views[] = {
 	{&m_pNullPage,            0x00000000, 0x00010000, MV_NULL_PAGE | MV_MAIN_CPU_ONLY}, // Null page, usually not enabled. Only used for working around some race condition bugs.
 	{&m_pPhysicalScratchPad,  0x00010000, SCRATCHPAD_SIZE, MV_MAIN_CPU_ONLY},
 	{&m_pUncachedScratchPad,  0x40010000, SCRATCHPAD_SIZE, MV_MIRROR_PREVIOUS | MV_MAIN_CPU_ONLY},
-	// Kernel-mode code (e.g. flash0:/reboot.bin) sees the scratchpad through these mirrors -
-	// same two address bits as RAM below (0x80000000 = kernel, 0x40000000 = uncached,
-	// independently combinable), just missing here until this was noticed via a real SIGSEGV
-	// writing 0x80010000 (see docs/VSHBootInvestigation.md).
+	// Kernel-mode code (e.g. flash0:/reboot.bin) sees the scratchpad through 0x80010000 (see
+	// docs/VSHBootInvestigation.md). The 0xC0000000 views here and for RAM below are a bus error on
+	// hardware (pspautotests cpu/crash/kernel/crash_kseg2). We map them anyway: rejecting them would
+	// cost every memory access a check.
 	{&m_pKernelScratchPad,        0x80010000, SCRATCHPAD_SIZE, MV_MIRROR_PREVIOUS | MV_KERNEL | MV_MAIN_CPU_ONLY},
 	{&m_pUncachedKernelScratchPad,0xC0010000, SCRATCHPAD_SIZE, MV_MIRROR_PREVIOUS | MV_KERNEL | MV_MAIN_CPU_ONLY},
 	// The slots after the first are mapped by MapVRAMSlots(), from the first's memory or the upper 2MB's.
