@@ -257,7 +257,7 @@ struct CommandLineOptions {
 	std::optional<bool> vertexJit;
 	std::optional<bool> shaderCache;
 	std::optional<bool> emulateMediaEngine;
-	// Headless: comma-separated clip-distance, cull-distance, depth-clamp, framebuffer-fetch, dual-source-blend, fragment-depth-write.
+	// Headless: comma-separated clip-distance, cull-distance, depth-clamp, framebuffer-fetch, dual-source-blend, fragment-depth-write, range-culling.
 	std::optional<std::string> disableGPUFeatures;
 	// Headless: comma-separated Draw::Bugs names (RASTER_DEPTH_COPY_INEXACT...) to leave unworked-around.
 	std::optional<std::string> ignoreGPUBugs;
