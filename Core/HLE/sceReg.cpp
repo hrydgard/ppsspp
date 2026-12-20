@@ -889,14 +889,58 @@ static const KeyValue tree_CONFIG_NETWORK_INFRASTRUCTURE_0[] = {
 	{ "wifisvc_config", ValueType::INT, "", (int)0x0 },  // decimal: 0
 };
 
+// Not from the dump: the one connection our HLE has (sceUtilityGetNetParam, sceNetApctl), for the
+// firmware's own netconf, which reads it from here.
+// /CONFIG/NETWORK/INFRASTRUCTURE/1/SUB1
+static const KeyValue tree_CONFIG_NETWORK_INFRASTRUCTURE_1_SUB1[] = {
+	{ "wifisvc_auth_name", ValueType::STR, "", 1 },
+	{ "wifisvc_auth_key", ValueType::STR, "", 1 },
+	{ "wifisvc_option", ValueType::INT, "", (int)0x0 },  // decimal: 0
+	{ "last_leased_dhcp_addr", ValueType::STR, "", 1 },
+	{ "bt_id", ValueType::INT, "", (int)0x0 },  // decimal: 0
+	{ "at_command", ValueType::STR, "", 1 },
+	{ "phone_number", ValueType::STR, "", 1 },
+};
+
+// /CONFIG/NETWORK/INFRASTRUCTURE/1
+static const KeyValue tree_CONFIG_NETWORK_INFRASTRUCTURE_1[] = {
+	{ "SUB1", ValueType::DIR, "", ARRAY_SIZE(tree_CONFIG_NETWORK_INFRASTRUCTURE_1_SUB1), tree_CONFIG_NETWORK_INFRASTRUCTURE_1_SUB1 },
+	{ "version", ValueType::INT, "", (int)0x5 },  // decimal: 5
+	{ "device", ValueType::INT, "", (int)0x1 },  // decimal: 1
+	{ "cnf_name", ValueType::STR, "NetConf1", 9 },
+	{ "ssid", ValueType::STR, "Wifi", 5 },
+	{ "auth_proto", ValueType::INT, "", (int)0x0 },  // decimal: 0
+	{ "wep_key", ValueType::BIN, "", 5 },  // (all zero)
+	{ "how_to_set_ip", ValueType::INT, "", (int)0x0 },  // decimal: 0
+	{ "ip_address", ValueType::STR, "", 1 },
+	{ "netmask", ValueType::STR, "", 1 },
+	{ "default_route", ValueType::STR, "", 1 },
+	{ "dns_flag", ValueType::INT, "", (int)0x0 },  // decimal: 0
+	{ "primary_dns", ValueType::STR, "", 1 },
+	{ "secondary_dns", ValueType::STR, "", 1 },
+	{ "auth_name", ValueType::STR, "", 1 },
+	{ "auth_key", ValueType::STR, "", 1 },
+	{ "http_proxy_flag", ValueType::INT, "", (int)0x0 },  // decimal: 0
+	{ "http_proxy_server", ValueType::STR, "", 1 },
+	{ "http_proxy_port", ValueType::INT, "", (int)0x1f90 },  // decimal: 8080
+	{ "auth_8021x_type", ValueType::INT, "", (int)0x0 },  // decimal: 0
+	{ "auth_8021x_auth_name", ValueType::STR, "", 1 },
+	{ "auth_8021x_auth_key", ValueType::STR, "", 1 },
+	{ "wpa_key_type", ValueType::INT, "", (int)0x0 },  // decimal: 0
+	{ "wpa_key", ValueType::BIN, "", 64 },  // (all zero)
+	{ "browser_flag", ValueType::INT, "", (int)0x0 },  // decimal: 0
+	{ "wifisvc_config", ValueType::INT, "", (int)0x0 },  // decimal: 0
+};
+
 // Dump of /CONFIG/NETWORK/INFRASTRUCTURE
 static const KeyValue tree_CONFIG_NETWORK_INFRASTRUCTURE[] = {
-	{ "latest_id", ValueType::INT, "", (int)0x0 },  // decimal: 0
+	{ "latest_id", ValueType::INT, "", (int)0x1 },  // Profile 1 below (the dump had 0)
 	{ "eap_md5", ValueType::INT, "", (int)0x0 },  // decimal: 0
 	{ "auto_setting", ValueType::INT, "", (int)0x2 },  // decimal: 2
 	{ "wifisvc_setting", ValueType::INT, "", (int)0x0 },  // decimal: 0
 	{ "btdun_warnings_check", ValueType::INT, "", (int)0x0 },  // decimal: 0
 	{ "0", ValueType::DIR, "", ARRAY_SIZE(tree_CONFIG_NETWORK_INFRASTRUCTURE_0), tree_CONFIG_NETWORK_INFRASTRUCTURE_0 },
+	{ "1", ValueType::DIR, "", ARRAY_SIZE(tree_CONFIG_NETWORK_INFRASTRUCTURE_1), tree_CONFIG_NETWORK_INFRASTRUCTURE_1 },
 };
 
 // Dump of /CONFIG/NETWORK/GO_MESSENGER
