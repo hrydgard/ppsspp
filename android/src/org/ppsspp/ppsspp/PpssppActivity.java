@@ -1573,23 +1573,28 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			// Not supported on this device, we logged in init.
 			return;
 		}
+		// Each request and abandon is a binder call to the audio service, which has been slow enough to ANR, so only
+		// make them when the state changes.
 		if (NativeApp.queryConfig("audioMixWithOthers").equals("0")) {
 			// Shouldn't mix with others - take over.
-			Log.i(TAG, "Taking audio focus");
-			audioManager.requestAudioFocus(focusChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+			if (!focusChangeListener.requested) {
+				Log.i(TAG, "Taking audio focus");
+				audioManager.requestAudioFocus(focusChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+				focusChangeListener.requested = true;
+			}
 		} else {
 			// Mix with others - abandon focus so we don't kick others out.
-			Log.i(TAG, "Abandoning audio focus");
-			audioManager.abandonAudioFocus(focusChangeListener);
+			loseAudioFocus(audioManager, focusChangeListener);
 		}
 	}
 
 	// keep this static so we can call this even if we don't
 	// instantiate NativeAudioPlayer
 	public static void loseAudioFocus(AudioManager audioManager, AudioFocusChangeListener focusChangeListener) {
-		if (audioManager != null) {
+		if (audioManager != null && focusChangeListener != null && focusChangeListener.requested) {
 			Log.i(TAG, "Abandoning audio focus");
 			audioManager.abandonAudioFocus(focusChangeListener);
+			focusChangeListener.requested = false;
 		}
 	}
 
