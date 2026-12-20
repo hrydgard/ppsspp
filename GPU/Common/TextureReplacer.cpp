@@ -17,6 +17,7 @@
 
 #include "ppsspp_config.h"
 
+#include <atomic>
 #include <cstring>
 #include <memory>
 #include <png.h>
@@ -32,6 +33,7 @@
 #include "Common/File/VFS/ZipFileReader.h"
 #include "Common/File/FileUtil.h"
 #include "Common/File/VFS/VFS.h"
+#include "Common/LogReporting.h"
 #include "Core/Util/PathUtil.h"
 #include "Common/StringUtils.h"
 #include "Common/System/OSD.h"
@@ -806,12 +808,29 @@ ReplacedTexture *TextureReplacer::FindReplacement(ReplacementCacheKey replacemen
 	return texture;
 }
 
+// Bytes held by save tasks that haven't finished. Saving is slow (PNG compression, and Android storage), so a game
+// that keeps making new textures can queue them faster than they're written, until memory runs out.
+static std::atomic<size_t> g_saveQueuedBytes;
+static const size_t MAX_SAVE_QUEUED_BYTES = 128 * 1024 * 1024;
+
+// Returns false if the queue is full. The texture then isn't marked saved, so it's saved the next time it's decoded.
+// An empty queue takes any size.
+static bool SaveQueueHasRoom(size_t bytes) {
+	size_t queued = g_saveQueuedBytes.load();
+	if (queued != 0 && queued + bytes > MAX_SAVE_QUEUED_BYTES) {
+		WARN_LOG_N_TIMES(savequeuefull, 5, Log::TexReplacement, "Too many textures waiting to be saved, skipping one for now");
+		return false;
+	}
+	return true;
+}
+
 // We save textures on threadpool tasks since it's a fire-and-forget task, and both I/O and png compression
 // can be pretty slow.
 class SaveTextureTask : public Task {
 public:
 	// malloc'd
 	u8 *rgbaData = nullptr;
+	size_t size = 0;
 
 	int w = 0;
 	int h = 0;
@@ -826,9 +845,12 @@ public:
 	int numColors = 0;
 	u32 palette[256]{};
 
-	SaveTextureTask(u8 *_rgbaData) : rgbaData(_rgbaData) {}
+	SaveTextureTask(u8 *_rgbaData, size_t _size) : rgbaData(_rgbaData), size(_size) {
+		g_saveQueuedBytes += size;
+	}
 	~SaveTextureTask() {
 		free(rgbaData);
+		g_saveQueuedBytes -= size;
 	}
 
 	// This must be set to I/O blocking because of Android storage (so we attach the thread to JNI), while being CPU heavy too.
@@ -953,6 +975,9 @@ void TextureReplacer::NotifyTextureDecoded(ReplacedTexture *texture, const Repla
 
 	constexpr int bpp = 4;
 	size_t saveBufSize = (size_t)w * h * bpp;
+	if (!SaveQueueHasRoom(saveBufSize)) {
+		return;
+	}
 	u8 *saveBuf = (u8 *)malloc(saveBufSize);
 	if (!saveBuf) {
 		ERROR_LOG(Log::TexReplacement, "Failed to allocated %d bytes of memory for saving a texture", (int)saveBufSize);
@@ -965,7 +990,7 @@ void TextureReplacer::NotifyTextureDecoded(ReplacedTexture *texture, const Repla
 		memcpy(saveBuf + (size_t)y * w * bpp, (const u8 *)data + (size_t)y * srcPitch, w * bpp);
 	}
 
-	SaveTextureTask *task = new SaveTextureTask(std::move(saveBuf));
+	SaveTextureTask *task = new SaveTextureTask(saveBuf, saveBufSize);
 
 	task->filename = basePath_ / hashfile;
 	task->saveFilename = newTextureDir_ / hashfile;
@@ -1054,6 +1079,9 @@ void TextureReplacer::NotifyIndexedTextureDecoded(const ReplacedTextureDecodeInf
 		h = lookupH;
 	}
 
+	if (!SaveQueueHasRoom((size_t)w * h)) {
+		return;
+	}
 	u8 *saveBuf = (u8 *)malloc((size_t)w * h);
 	if (!saveBuf) {
 		ERROR_LOG(Log::TexReplacement, "Failed to allocated %d bytes of memory for saving a texture", w * h);
@@ -1063,7 +1091,7 @@ void TextureReplacer::NotifyIndexedTextureDecoded(const ReplacedTextureDecodeInf
 		memcpy(saveBuf + (size_t)y * w, indices + (size_t)y * srcPitch, w);
 	}
 
-	SaveTextureTask *task = new SaveTextureTask(saveBuf);
+	SaveTextureTask *task = new SaveTextureTask(saveBuf, (size_t)w * h);
 	task->filename = basePath_ / hashfile;
 	task->saveFilename = newTextureDir_ / hashfile;
 	task->w = w;
