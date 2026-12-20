@@ -35,7 +35,10 @@ static const char * const HEADER_MAGIC = "PPSSPPGE";
 // Version 4: Expanded header with game ID
 // Version 5: Uses zstd
 // Version 6: Corrects dirty VRAM flag
-static const int VERSION = 6;
+// Version 7: Adds VRAMSIZE. Only a dump that has one says 7, so older readers refuse it.
+static const int VERSION = 7;
+// What a dump without VRAMSIZE says it is.
+static const int VERSION_2MB_VRAM = 6;
 static const int MIN_VERSION = 2;
 
 enum class CommandType : u8 {
@@ -51,6 +54,8 @@ enum class CommandType : u8 {
 	DISPLAY = 9,
 	CLUTADDR = 10,
 	EDRAMTRANS = 11,
+	// VRAM's size from here on, 2MB or 4MB (sceGeEdramSetSize). A dump starts with 2MB.
+	VRAMSIZE = 12,
 
 	TEXTURE0 = 0x10,
 	TEXTURE1 = 0x11,

@@ -32,8 +32,8 @@ namespace GPURecord {
 
 constexpr uint32_t DIRTY_VRAM_SHIFT = 8;
 constexpr uint32_t DIRTY_VRAM_ROUND = (1 << DIRTY_VRAM_SHIFT) - 1;
-constexpr uint32_t DIRTY_VRAM_SIZE = (2 * 1024 * 1024) >> DIRTY_VRAM_SHIFT;
-constexpr uint32_t DIRTY_VRAM_MASK = (2 * 1024 * 1024 - 1) >> DIRTY_VRAM_SHIFT;
+// Blocks for 4MB of VRAM. With 2MB only the first half is used.
+constexpr uint32_t DIRTY_VRAM_SIZE = (4 * 1024 * 1024) >> DIRTY_VRAM_SHIFT;
 enum class DirtyVRAMFlag : uint8_t {
 	CLEAN = 0,
 	UNKNOWN = 1,
@@ -75,7 +75,9 @@ private:
 	Path WriteRecording();
 
 	bool HasDrawCommands() const;
+	// Also checks VRAM's size.
 	void CheckEdramTrans();
+	void CheckVRAMSize();
 	void FinishRecording();
 
 	Command EmitCommandWithRAM(CommandType t, const void *p, u32 sz, u32 align);
@@ -102,6 +104,8 @@ private:
 	int flipLastAction = -1;
 	int flipFinishAt = -1;
 	uint32_t lastEdramTrans = 0x400;
+	// VRAM's size the dump has said, where it started with 2MB.
+	uint32_t lastVRAMSize = 0x00200000;
 	std::function<void(const Path &)> writeCallback;
 	// RecordNextFrame is called from other threads. Guards writeCallback, nextFrame and the writes to active.
 	std::mutex callbackLock_;

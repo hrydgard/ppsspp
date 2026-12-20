@@ -106,8 +106,7 @@ int g_depthTranslationIndex = DepthTranslationIndex(0x400);
 
 static void SetVRAMSizeVars(u32 size) {
 	g_vramSize = size;
-	// The four views end at 0x04000000 + size * 4. Bits 30 and 31 as in IsVRAMAddress.
-	g_vramAddressMask = 0xBF000000 | (0x00FFFFFF & ~(size * 4 - 1));
+	g_vramAddressMask = VRAMAddressMaskFor(size);
 }
 
 bool DepthMirrorsActive() {

@@ -91,7 +91,22 @@ static Path GenRecordingFilename() {
 	return dumpDir / StringFromFormat("%s_%04d.ppdmp", prefix.c_str(), 9999);
 }
 
+// VRAM's current size in dirty blocks, and the mask that folds its views' addresses into it.
+static u32 DirtyVRAMBlocks() {
+	return Memory::g_vramSize >> DIRTY_VRAM_SHIFT;
+}
+
+static u32 DirtyVRAMMask() {
+	return DirtyVRAMBlocks() - 1;
+}
+
+// An address in any of VRAM's views as an offset into VRAM.
+static u32 VRAMOffset(u32 addr) {
+	return addr & (Memory::g_vramSize - 1);
+}
+
 void Recorder::DirtyAllVRAM(DirtyVRAMFlag flag) {
+	// All of the array, so the upper 2MB is right if VRAM grows to 4MB.
 	if (flag == DirtyVRAMFlag::UNKNOWN) {
 		for (uint32_t i = 0; i < DIRTY_VRAM_SIZE; ++i) {
 			if (dirtyVRAM[i] == DirtyVRAMFlag::CLEAN)
@@ -108,7 +123,8 @@ void Recorder::DirtyVRAM(u32 start, u32 sz, DirtyVRAMFlag flag) {
 		return;
 	// Every block the range touches, also when it starts partway into one. Only CLEAN (the dump has the data)
 	// leaves out partly covered blocks at the ends, since the rest of those isn't in the dump.
-	u32 first = (start >> DIRTY_VRAM_SHIFT) & DIRTY_VRAM_MASK;
+	const u32 blocks = DirtyVRAMBlocks();
+	u32 first = (start >> DIRTY_VRAM_SHIFT) & DirtyVRAMMask();
 	u32 count = ((start & DIRTY_VRAM_ROUND) + sz + DIRTY_VRAM_ROUND) >> DIRTY_VRAM_SHIFT;
 	if (flag == DirtyVRAMFlag::CLEAN) {
 		if ((start & DIRTY_VRAM_ROUND) != 0) {
@@ -118,12 +134,12 @@ void Recorder::DirtyVRAM(u32 start, u32 sz, DirtyVRAMFlag flag) {
 		if (count > 0 && ((start + sz) & DIRTY_VRAM_ROUND) != 0)
 			count--;
 		// Past the end of VRAM, only what's inside is in the dump.
-		if (first + count > DIRTY_VRAM_SIZE)
-			count = first < DIRTY_VRAM_SIZE ? DIRTY_VRAM_SIZE - first : 0;
+		if (first + count > blocks)
+			count = first < blocks ? blocks - first : 0;
 		if (count == 0)
 			return;
 	}
-	if (first + count > DIRTY_VRAM_SIZE) {
+	if (first + count > blocks) {
 		DirtyAllVRAM(flag);
 		return;
 	}
@@ -176,7 +192,8 @@ bool Recorder::BeginRecording() {
 	u32 ptr = AppendToPushbuf(pushbuf, nullptr, sz);
 	gstate.Save((u32_le *)(pushbuf.data() + ptr));
 	commands.push_back({ CommandType::INIT, sz, ptr });
-	lastVRAM.resize(2 * 1024 * 1024);
+	lastVRAM.resize(Memory::VRAM_MAX_SIZE);
+	lastVRAMSize = Memory::VRAM_SIZE;
 
 	// Also save the initial CLUT.
 	GPUDebugBuffer clut;
@@ -186,6 +203,7 @@ bool Recorder::BeginRecording() {
 		ptr = AppendToPushbuf(pushbuf, clut.GetData(), sz);
 		commands.push_back({ CommandType::CLUT, sz, ptr });
 	}
+	CheckVRAMSize();
 
 	DirtyAllVRAM(DirtyVRAMFlag::DIRTY);
 	return true;
@@ -217,7 +235,10 @@ Path Recorder::WriteRecording() {
 	}
 	Header header{};
 	memcpy(header.magic, HEADER_MAGIC, sizeof(header.magic));
-	header.version = VERSION;
+	const bool hasVRAMSize = std::any_of(commands.begin(), commands.end(), [](const Command &cmd) {
+		return cmd.type == CommandType::VRAMSIZE;
+	});
+	header.version = hasVRAMSize ? VERSION : VERSION_2MB_VRAM;
 	// A replay looks compat.ini up by this ID, so a PS1 game's dump gets the PS1 emulator's settings. The file
 	// name keeps the game's own.
 	const std::string gameID = PSP_CoreParameter().fileType == IdentifiedFileType::PSP_PS1_PBP ? POPS_COMPAT_ID : g_paramSFO.GetDiscID();
@@ -352,49 +373,52 @@ Command Recorder::EmitCommandWithRAM(CommandType t, const void *p, u32 sz, u32 a
 }
 
 void Recorder::UpdateLastVRAM(u32 addr, u32 bytes) {
-	u32 base = addr & 0x001FFFFF;
-	if (base + bytes > 0x00200000) {
-		memcpy(&lastVRAM[base], Memory::GetPointerUnchecked(0x04000000 | base), 0x00200000 - base);
-		bytes = base + bytes - 0x00200000;
+	const u32 size = Memory::g_vramSize;
+	u32 base = VRAMOffset(addr);
+	if (base + bytes > size) {
+		memcpy(&lastVRAM[base], Memory::GetPointerUnchecked(0x04000000 | base), size - base);
+		bytes = base + bytes - size;
 		base = 0;
 	}
 	memcpy(&lastVRAM[base], Memory::GetPointerUnchecked(0x04000000 | base), bytes);
 }
 
 void Recorder::ClearLastVRAM(u32 addr, u8 c, u32 bytes) {
-	u32 base = addr & 0x001FFFFF;
-	if (base + bytes > 0x00200000) {
-		memset(&lastVRAM[base], c, 0x00200000 - base);
-		bytes = base + bytes - 0x00200000;
+	const u32 size = Memory::g_vramSize;
+	u32 base = VRAMOffset(addr);
+	if (base + bytes > size) {
+		memset(&lastVRAM[base], c, size - base);
+		bytes = base + bytes - size;
 		base = 0;
 	}
 	memset(&lastVRAM[base], c, bytes);
 }
 
 int Recorder::CompareLastVRAM(u32 addr, u32 bytes) const {
-	u32 base = addr & 0x001FFFFF;
-	if (base + bytes > 0x00200000) {
-		int result = memcmp(&lastVRAM[base], Memory::GetPointerUnchecked(0x04000000 | base), 0x00200000 - base);
+	const u32 size = Memory::g_vramSize;
+	u32 base = VRAMOffset(addr);
+	if (base + bytes > size) {
+		int result = memcmp(&lastVRAM[base], Memory::GetPointerUnchecked(0x04000000 | base), size - base);
 		if (result != 0)
 			return result;
 
-		bytes = base + bytes - 0x00200000;
+		bytes = base + bytes - size;
 		base = 0;
 	}
 	return memcmp(&lastVRAM[base], Memory::GetPointerUnchecked(0x04000000 | base), bytes);
 }
 
 u32 Recorder::GetTargetFlags(u32 addr, u32 sizeInRAM) {
-	addr &= 0x041FFFFF;
+	addr = 0x04000000 | VRAMOffset(addr);
 	const bool isTarget = lastRenderTargets.find(addr) != lastRenderTargets.end();
 
 	bool isUnknownVRAM = false;
 	bool isDirtyVRAM = false;
 	bool isDrawnVRAM = false;
-	uint32_t start = (addr >> DIRTY_VRAM_SHIFT) & DIRTY_VRAM_MASK;
+	uint32_t start = (addr >> DIRTY_VRAM_SHIFT) & DirtyVRAMMask();
 	// Every block the range touches, also when it starts partway into one.
 	uint32_t blocks = sizeInRAM == 0 ? 0 : ((addr & DIRTY_VRAM_ROUND) + sizeInRAM + DIRTY_VRAM_ROUND) >> DIRTY_VRAM_SHIFT;
-	if (start + blocks >= DIRTY_VRAM_SIZE)
+	if (start + blocks >= DirtyVRAMBlocks())
 		return 0;
 	bool startEven = (addr & DIRTY_VRAM_ROUND) == 0;
 	bool endEven = ((addr + sizeInRAM) & DIRTY_VRAM_ROUND) == 0;
@@ -452,13 +476,13 @@ void Recorder::ReadbackUndrawnVRAM(u32 addr, u32 bytes) {
 		}
 		return;
 	}
-	if (!readbackAddrs.insert(addr & 0x041FFFFF).second) {
+	if (!readbackAddrs.insert(0x04000000 | VRAMOffset(addr)).second) {
 		return;
 	}
 
-	uint32_t start = (addr >> DIRTY_VRAM_SHIFT) & DIRTY_VRAM_MASK;
+	uint32_t start = (addr >> DIRTY_VRAM_SHIFT) & DirtyVRAMMask();
 	uint32_t blocks = (bytes + DIRTY_VRAM_ROUND) >> DIRTY_VRAM_SHIFT;
-	for (uint32_t i = 0; i < blocks && start + i < DIRTY_VRAM_SIZE; ++i) {
+	for (uint32_t i = 0; i < blocks && start + i < DirtyVRAMBlocks(); ++i) {
 		if (dirtyVRAM[start + i] == DirtyVRAMFlag::DRAWN) {
 			return;
 		}
@@ -654,12 +678,12 @@ static void CurrentTarget(u32 *addr, u32 *bytes) {
 	const int h = std::min(gstate.getScissorY2(), gstate.getRegionY2()) + 1;
 	const int w = std::min(gstate.getScissorX2(), gstate.getRegionX2()) + 1;
 	const int bpp = gstate.FrameBufFormat() == GE_FORMAT_8888 ? 4 : 2;
-	*addr = gstate.getFrameBufRawAddress() & 0x001FFFFF;
+	*addr = gstate.getFrameBufRawAddress() & (Memory::g_vramSize - 1);
 	*bytes = bpp * (gstate.FrameBufStride() * (h - 1) + w);
 }
 
 void Recorder::NoteTargetWrite(u32 addr, u32 bytes) {
-	addr &= 0x001FFFFF;
+	addr = VRAMOffset(addr);
 	writeCount_++;
 	for (TargetWrite &t : targetWrites_) {
 		if (t.start == addr) {
@@ -674,7 +698,7 @@ void Recorder::NoteTargetWrite(u32 addr, u32 bytes) {
 // Whether the last write to the display buffer came before most of the frame's drawing. Silent Hill: Origins
 // shows each frame one late, by copying it into its 565 display buffer with the first draw of the next frame.
 bool Recorder::DisplayDrawnEarly(u32 addr, u32 bytes) const {
-	addr &= 0x001FFFFF;
+	addr = VRAMOffset(addr);
 	int last = -1;
 	for (const TargetWrite &t : targetWrites_) {
 		if (t.start < addr + bytes && addr < t.end) {
@@ -769,7 +793,21 @@ void Recorder::FinishRecording() {
 	}
 }
 
+void Recorder::CheckVRAMSize() {
+	const uint32_t value = Memory::g_vramSize;
+	if (value == lastVRAMSize)
+		return;
+	lastVRAMSize = value;
+
+	FlushRegisters();
+	Command cmd{ CommandType::VRAMSIZE, sizeof(value), AppendToPushbuf(pushbuf, &value, sizeof(value)) };
+	commands.push_back(cmd);
+	// What the views from 0x04200000 on show has changed.
+	DirtyAllVRAM(DirtyVRAMFlag::UNKNOWN);
+}
+
 void Recorder::CheckEdramTrans() {
+	CheckVRAMSize();
 	if (!gpu)
 		return;
 

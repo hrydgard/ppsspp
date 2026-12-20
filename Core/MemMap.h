@@ -440,6 +440,11 @@ const T* GetTypedPointerRange(const u32 address, const u32 size) {
 
 bool IsRAMAddress(const u32 address);
 
+// g_vramAddressMask for a VRAM size: the four views end at 0x04000000 + size * 4. Bits 30 and 31 as in IsVRAMAddress.
+constexpr u32 VRAMAddressMaskFor(u32 size) {
+	return 0xBF000000 | (0x00FFFFFF & ~(size * 4 - 1));
+}
+
 // Note that VRAM is not mirrored up into kernel space. So we use BF800000 instead of 3F800000 to check for VRAM addresses.
 inline bool IsVRAMAddress(const u32 address) {
 	return ((address & g_vramAddressMask) == 0x04000000);
