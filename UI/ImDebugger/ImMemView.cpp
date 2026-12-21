@@ -346,6 +346,9 @@ void ImMemView::ProcessKeyboardShortcuts(bool focused) {
 }
 
 void ImMemView::EditMemory(int newNibble) {
+	if (!PSP_IsInited() || !Memory::IsValidAddress(curAddress_)) {
+		return;
+	}
 	uint8_t og = Memory::ReadUnchecked_U8(curAddress_);
 	u8 out;
 	if (selectedNibble_) {
@@ -361,12 +364,15 @@ void ImMemView::EditMemory(int newNibble) {
 void ImMemView::CopyToByteClipboard() {
 	byteClipboard_.clear();
 	uint32_t size = selectRangeEnd_ - selectRangeStart_;
+	if (!PSP_IsInited() || !Memory::IsValidRange(curAddress_, size)) {
+		return;
+	}
 	byteClipboard_.resize(size);
 	Memory::MemcpyUnchecked(byteClipboard_.data(), curAddress_, size);
 }
 
 void ImMemView::PasteFromByteClipboard() {
-	if (editableMemory_) {
+	if (editableMemory_ && PSP_IsInited() && Memory::IsValidRange(curAddress_, (u32)byteClipboard_.size())) {
 		Memory::MemcpyUnchecked(curAddress_, byteClipboard_.data(), (u32)byteClipboard_.size());
 		currentMIPS->InvalidateICacheRangeDeferred(curAddress_, (u32)byteClipboard_.size());
 	}
@@ -384,7 +390,7 @@ void ImMemView::onChar(int c) {
 		return;
 	}
 
-	if (!Memory::IsValidAddress(curAddress_)) {
+	if (!PSP_IsInited() || !Memory::IsValidAddress(curAddress_)) {
 		ScrollCursor(1, GotoMode::RESET);
 		return;
 	}
