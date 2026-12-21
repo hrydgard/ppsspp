@@ -319,7 +319,7 @@ MetalRenderManager::MetalRenderManager(id<MTLDevice> device, CAMetalLayer *layer
 	queue_.label = @"PPSSPP";
 	unifiedMemory_ = device_.hasUnifiedMemory;
 	appleGPU_ = [device_ supportsFamily:MTLGPUFamilyApple1];
-	depthClipModeSupported_ = SupportsAppleFamily(MTLGPUFamilyApple3);
+	depthClipModeSupported_ = SupportsAppleFamilyOrMac(MTLGPUFamilyApple3);
 
 	for (int i = 0; i < METAL_MAX_INFLIGHT_FRAMES; i++) {
 		frames_[i].push.Init(device_, 4 * 1024 * 1024, StringFromFormat("push%d", i).c_str());

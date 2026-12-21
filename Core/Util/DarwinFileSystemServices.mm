@@ -443,7 +443,9 @@ void DarwinPresentPanel(NSSavePanel *panel, void (^handler)(NSModalResponse resp
 		dispatch_async(dispatch_get_main_queue(), ^{
 			if (![NSApp isActive]) {
 				if (@available(macOS 14.0, *)) {
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000
 					[NSApp activate];
+#endif
 				} else {
 					[NSApp activateIgnoringOtherApps:YES];
 				}
