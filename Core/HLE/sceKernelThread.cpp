@@ -1152,7 +1152,10 @@ bool __KernelSwitchToThread(SceUID threadID, const char *reason)
 	PSPThread *t = kernelObjects.Get<PSPThread>(threadID, error);
 	if (!t)
 	{
-		ERROR_LOG_REPORT(Log::sceKernel, "__KernelSwitchToThread: %x doesn't exist", threadID);
+		// 0 means there was no current thread when the interrupt was taken.
+		if (threadID != 0) {
+			ERROR_LOG_REPORT(Log::sceKernel, "__KernelSwitchToThread: %x doesn't exist", threadID);
+		}
 		hleReSchedule("switch to deleted thread");
 	}
 	else if (t->isReady() || t->isRunning())
@@ -3822,6 +3825,14 @@ bool __KernelCurHasReadyCallbacks() {
 // Returns true if any callbacks were processed on the current thread.
 bool __KernelCheckThreadCallbacks(PSPThread *thread, bool force) {
 	if (!thread || (!thread->isProcessingCallbacks && !force)) {
+		return false;
+	}
+
+	// A thread in a wait that doesn't take callbacks (a GE sync, a ctrl read, an HLE delay) keeps them
+	// pending until it processes callbacks again (pspautotests threads/callbacks/noncbwait). Running
+	// them here would also lose the wait, which has no functions to pause it.
+	if (thread->isWaiting() && thread->nt.waitType != WAITTYPE_NONE && !waitTypeFuncs[thread->nt.waitType].beginFunc) {
+		ERROR_LOG_REPORT_ONCE(cbInNonCbWait, Log::sceKernel, "Not running callbacks on a thread in wait type %d (%s), %s", thread->nt.waitType, WaitTypeToString(thread->nt.waitType), force ? "forced" : "processing callbacks");
 		return false;
 	}
 

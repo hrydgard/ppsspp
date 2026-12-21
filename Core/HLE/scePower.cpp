@@ -432,8 +432,8 @@ static int sceKernelVolatileMemUnlock(int type) {
 		ERROR_LOG_REPORT(Log::HLE, "sceKernelVolatileMemUnlock(%i) - invalid mode", type);
 		return error;
 	} else if (error == SCE_KERNEL_ERROR_SEMA_OVF) {
-		ERROR_LOG_REPORT(Log::HLE, "sceKernelVolatileMemUnlock(%i) FAILED - not locked", type);
-		return error;
+		// Matches hardware (tests/power/volatile/unlock). Some games, like Crazy Taxi: Fare Wars, do this.
+		return hleLogWarning(Log::HLE, error, "not locked");
 	}
 
 	return hleLogDebug(Log::HLE, 0);

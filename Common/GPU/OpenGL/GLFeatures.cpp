@@ -769,8 +769,12 @@ std::string ApplyGLSLPrelude(const std::string &source, uint32_t stage) {
 	} else if (gl_extensions.IsGLES && gl_extensions.GLES3) {
 		version = StringFromFormat("#version %d es\n", gl_extensions.GLSLVersion());
 	}
-	if (stage == GL_FRAGMENT_SHADER) {
+	// The fragment prelude only sets a default float precision. Leave it out if the shader sets its own:
+	// it would go above any #extension in the shader, which strict GLES compilers reject.
+	if (stage == GL_FRAGMENT_SHADER && source.find("precision ") == std::string::npos) {
 		temp = version + glsl_fragment_prelude + source;
+	} else if (stage == GL_FRAGMENT_SHADER) {
+		temp = version + source;
 	} else if (stage == GL_VERTEX_SHADER) {
 		temp = version + source;
 	}
