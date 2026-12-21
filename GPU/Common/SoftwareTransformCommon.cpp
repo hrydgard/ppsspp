@@ -692,9 +692,8 @@ static void ApplySpriteBorderFixTriangles(TransformedVertex *transformed, const 
 		}
 	}
 
-	if (cornerA == cornerB) {
-		_dbg_assert_(false);
-		// This should never happen, but just in case.
+	if (cornerA == -1 || cornerB == -1 || cornerA == cornerB) {
+		// A degenerate triangle (repeated vertex) leaves a corner unfound. Not a sprite.
 		return;
 	}
 	_dbg_assert_(cornerA != -1 && cornerB != -1 && sharedA != sharedB && sharedA != cornerA && sharedA != cornerB && sharedB != cornerA && sharedB != cornerB);
