@@ -253,6 +253,22 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "disabled"
    },
    {
+      "ppsspp_cheats_refresh",
+      "Cheats Refresh Interval",
+      NULL,
+      "How often cheats are applied, in milliseconds. Lower values make cheat-driven controller vibration (code 0xA0/0xA1) smoother.",
+      NULL,
+      "system",
+      {
+         { "16",  "16 ms" },
+         { "33",  "33 ms" },
+         { "77",  "77 ms" },
+         { "150", "150 ms" },
+         { NULL, NULL },
+      },
+      "77"
+   },
+   {
       "ppsspp_language",
       "Game Language",
       NULL,
