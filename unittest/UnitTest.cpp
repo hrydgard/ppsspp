@@ -455,6 +455,21 @@ bool TestParsers() {
 	EXPECT_TRUE(mac[3] == 255);
 	EXPECT_TRUE(mac[4] == 254);
 	EXPECT_TRUE(mac[5] == 253);
+
+	// Group bit set (odd first byte): pspnet_adhoc rejects it as a destination.
+	EXPECT_FALSE(IsUsableMAC(macstr));
+	EXPECT_FALSE(IsUsableMAC("ff:ff:ff:ff:ff:ff"));
+	EXPECT_FALSE(IsUsableMAC("00:00:00:00:00:00"));
+	EXPECT_FALSE(IsUsableMAC("00:1d:0d:12:34"));
+	EXPECT_TRUE(IsUsableMAC("00:1d:0d:12:34:56"));
+	EXPECT_TRUE(IsUsableMAC("fe:1d:0d:12:34:56"));
+	for (int i = 0; i < 1000; i++) {
+		std::string rand = CreateRandMAC();
+		EXPECT_TRUE(IsUsableMAC(rand));
+		ParseMacAddress(rand, mac);
+		EXPECT_EQ_INT(mac[0] & 3, 0);
+	}
+	EXPECT_TRUE(CreateRandMAC() != CreateRandMAC());
 	return true;
 }
 

@@ -2034,6 +2034,12 @@ u32 sceNetAdhocInit(MIPSState *mips) {
 			g_OSD.Show(OSDType::MESSAGE_WARNING, n->T("Built-in adhoc server does not currently support UDP"), 20.0f, "udp built-in server warning");
 		}
 
+		// Extra instances use a MAC made from their instance number instead (see getLocalMac).
+		if (PPSSPP_ID <= 1 && !IsUsableMAC(g_Config.sMACAddress)) {
+			WARN_LOG(Log::sceNet, "MAC address %s can't be used for ad hoc (group bit set, zero or malformed)", g_Config.sMACAddress.c_str());
+			g_OSD.Show(OSDType::MESSAGE_WARNING, n->T("InvalidMacAddress", "Other players can't connect to this MAC address. Generate a new one in Networking settings."), 20.0f, "invalid mac warning");
+		}
+
 		if (g_Config.bEnableWlan) {
 			std::string_view modeStr = serverHasRelay ? n->T("Relay server mode") : n->T("P2P mode");
 			g_OSD.Show(OSDType::MESSAGE_INFO, ApplySafeSubstitutions("%1: %2", n->T("Ad Hoc multiplayer"), modeStr), 0.0f, "adhoc started");
