@@ -635,7 +635,7 @@ struct StoredVulkanPipelineKey {
 	}
 };
 
-// If you're looking for how to invalidate the cache, it's done in ShaderManagerVulkan, look for CACHE_VERSION and increment it.
+// If you're looking for how to invalidate the cache, bump SHADER_CACHE_VERSION in ShaderCommon.h.
 // (Header of the same file this is stored in).
 void PipelineManagerVulkan::SavePipelineCache(FILE *file, bool saveRawPipelineCache, ShaderManagerVulkan *shaderManager, Draw::DrawContext *drawContext) {
 	VulkanRenderManager *rm = (VulkanRenderManager *)drawContext->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);

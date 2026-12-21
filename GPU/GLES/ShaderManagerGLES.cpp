@@ -760,7 +760,6 @@ enum class CacheDetectFlags {
 };
 
 #define CACHE_HEADER_MAGIC 0x83277592
-#define CACHE_VERSION 52
 
 struct CacheHeader {
 	uint32_t magic;
@@ -777,7 +776,7 @@ bool ShaderManagerGLES::LoadCacheFlags(File::IOFile &f, DrawEngineGLES *drawEngi
 	if (!f.ReadArray(&header, 1)) {
 		return false;
 	}
-	if (header.magic != CACHE_HEADER_MAGIC || header.version != CACHE_VERSION) {
+	if (header.magic != CACHE_HEADER_MAGIC || header.version != SHADER_CACHE_VERSION) {
 		return false;
 	}
 
@@ -953,7 +952,7 @@ void ShaderManagerGLES::SaveCache(const Path &filename, DrawEngineGLES *drawEngi
 	}
 	CacheHeader header;
 	header.magic = CACHE_HEADER_MAGIC;
-	header.version = CACHE_VERSION;
+	header.version = SHADER_CACHE_VERSION;
 	header.detectFlags = 0;
 	header.useFlags = gstate_c.GetUseFlags();
 	header.numVertexShaders = GetNumVertexShaders();

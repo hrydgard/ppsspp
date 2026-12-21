@@ -114,8 +114,7 @@ for it:
    and even when the array is otherwise tidily sorted. The same rule governs the order of
    `Register_*()` calls in `Core/HLE/HLETables.cpp` - new modules go at the very end.
 4. **Changing a shader cache key means bumping the cache version, in the OpenGL, Vulkan and Metal
-   caches** (`CACHE_VERSION` in `GPU/GLES/ShaderManagerGLES.cpp` and
-   `GPU/Vulkan/ShaderManagerVulkan.cpp`, `METAL_CACHE_VERSION` in `GPU/Metal/GPU_Metal.mm`). Their
+   caches** (one shared `SHADER_CACHE_VERSION` in `GPU/Common/ShaderCommon.h`). Their
    on-disk caches store raw key bits with nothing to tell an old layout from a new one. OpenGL
    stores `VShaderID`/`FShaderID`, and Vulkan and Metal store those plus their pipeline keys (the
    raster state key and the decoded vertex format ID). So adding, removing, moving or reinterpreting any

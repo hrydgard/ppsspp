@@ -69,7 +69,7 @@ its data), and on MoltenVK all it saves is the SPIR-V to MSL step, so on Apple p
 ### How game-specific are the shaders?
 
 Less than expected. Across the 37 `.vkshadercache` files of one Mac's memory stick (at the current
-`CACHE_VERSION`), for the seven biggest:
+`SHADER_CACHE_VERSION`), for the seven biggest:
 
 | Game | VS | Also in another game | FS | Also in another game |
 |---|---|---|---|---|
