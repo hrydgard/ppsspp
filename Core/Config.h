@@ -937,6 +937,8 @@ private:
 };
 
 std::string CreateRandMAC();
+// False for an address peers can't send to: malformed, all zero, or with the group bit set.
+bool IsUsableMAC(const std::string &str);
 std::string DefaultProAdhocServer();
 
 // The frame rate limit for an alternative speed. Unlimited (0) and disabled (negative) stay as they are.

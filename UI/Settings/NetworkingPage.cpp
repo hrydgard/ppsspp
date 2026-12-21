@@ -45,6 +45,8 @@ public:
 		// Propagate rounding flags. TODO: Figure out a more general way.
 		if (macInput_) {
 			macInput_->SetRoundCorners((RoundCorners)((u32)roundCorners_ & (u32)RoundCorners::Left));
+			// Randomize changes the address from a popup, so check here rather than on change.
+			macInput_->SetIconRight(IsUsableMAC(g_Config.sMACAddress) ? ImageID::invalid() : ImageID("I_WARNING"));
 		}
 		if (randomize_) {
 			randomize_->SetRoundCorners((RoundCorners)((u32)roundCorners_ & (u32)RoundCorners::Right));
@@ -68,7 +70,7 @@ MacAddressChooser::MacAddressChooser(RequesterToken token, Path gamePath, std::s
 	macInput_ = Add(new PopupTextInputChoice(token, value, title, g_Config.sMACAddress, 17, screenManager, new LinearLayoutParams(1.0f)));
 	macInput_->OnChange.Add([=](UI::EventParams &e) {
 		// Validate the chosen address, and restore to initialValue if bad.
-		if (g_Config.sMACAddress.size() != 17) {
+		if (!IsUsableMAC(*value)) {
 			// TODO: Alert the user
 			*value = initialValue;
 		}
