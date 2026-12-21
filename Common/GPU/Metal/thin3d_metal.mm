@@ -682,8 +682,8 @@ MetalDrawContext::MetalDrawContext(MetalRenderManager *renderManager) : rm_(rend
 	caps_.textureDepthSupported = true;
 	caps_.blendMinMaxSupported = true;
 	// Stereo rendering draws each eye to a layer of an array texture, which needs layered rendering. Apple GPUs
-	// have it from Apple5 (A12).
-	caps_.multiViewSupported = rm_->SupportsAppleFamily(MTLGPUFamilyApple5);
+	// have it from Apple5 (A12), and every Mac GPU has it.
+	caps_.multiViewSupported = rm_->SupportsAppleFamilyOrMac(MTLGPUFamilyApple5);
 	caps_.isTilingGPU = rm_->IsAppleGPU();
 	caps_.sampleRateShadingSupported = false;
 	caps_.setMaxFrameLatencySupported = true;
