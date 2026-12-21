@@ -3828,6 +3828,14 @@ bool __KernelCheckThreadCallbacks(PSPThread *thread, bool force) {
 		return false;
 	}
 
+	// A thread in a wait that doesn't take callbacks (a GE sync, a ctrl read, an HLE delay) keeps them
+	// pending until it processes callbacks again (pspautotests threads/callbacks/noncbwait). Running
+	// them here would also lose the wait, which has no functions to pause it.
+	if (thread->isWaiting() && thread->nt.waitType != WAITTYPE_NONE && !waitTypeFuncs[thread->nt.waitType].beginFunc) {
+		ERROR_LOG_REPORT_ONCE(cbInNonCbWait, Log::sceKernel, "Not running callbacks on a thread in wait type %d (%s), %s", thread->nt.waitType, WaitTypeToString(thread->nt.waitType), force ? "forced" : "processing callbacks");
+		return false;
+	}
+
 	if (!thread->callbacks.empty()) {
 		u32 error;
 		for (auto it = thread->callbacks.begin(), end = thread->callbacks.end(); it != end; ++it) {

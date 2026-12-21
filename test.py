@@ -454,6 +454,7 @@ tests_good = [
   "threads/callbacks/refer",
   "threads/callbacks/releasewait",
   "threads/callbacks/waittypes",
+  "threads/callbacks/noncbwait",
   "threads/events/events",
   "threads/events/cancel/cancel",
   "threads/events/clear/clear",
