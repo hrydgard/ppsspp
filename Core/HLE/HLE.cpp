@@ -37,6 +37,8 @@
 #include "Core/MemMapHelpers.h"
 #include "Core/Reporting.h"
 #include "Core/System.h"
+#include "Core/ELF/ParamSFO.h"
+#include "Core/Util/PSARUnpack.h"
 #include "Core/MIPS/MIPS.h"
 #include "Core/MIPS/MIPSCodeUtils.h"
 #include "Core/HLE/HLETables.h"
@@ -433,8 +435,30 @@ static bool DiscHasModule(std::string_view filename) {
 	Walker walker{ filename };
 	return walker.Search("disc0:/", 0);
 }
+// A game asks for a minimum firmware (PSP_SYSTEM_VER), and on a PSP running an older one it doesn't
+// boot. Here it does, but the older firmware's modules can lack exports it imports: Monster Hunter
+// Portable 3rd HD wants 6.36, and 5.55's mpeg.prx has no sceMpegAvcConvertToYuv420, so the intro
+// is all green. Returns false only if an installed firmware says it's older than that.
+static bool InstalledFirmwareNewEnough() {
+	const int required = g_paramSFO.GetSystemVersion();
+	if (required == 0) {
+		return true;
+	}
+	InstalledFirmwareInfo installed;
+	ReadInstalledFirmwareInfo(g_Config.nandRootDirectory, &installed, false);
+	const int installedVersion = ParamSFOData::VersionToInt(installed.version);
+	if (installedVersion == 0 || installedVersion >= required) {
+		return true;
+	}
+	INFO_LOG(Log::HLE, "The game wants firmware %s, but %s is installed - its modules aren't used.",
+		g_paramSFO.GetValueString("PSP_SYSTEM_VER").c_str(), installed.version.c_str());
+	return false;
+}
+
 void HLECheckModuleAvailability() {
 	g_unavailableDisableFlags = (DisableHLEFlags)0;
+
+	const bool firmwareNewEnough = InstalledFirmwareNewEnough();
 
 	// libfont.prx/sceFont is shipped on game discs but reads its fonts from flash0:/font and has
 	// nothing to fall back on, so the fonts are required. Checked for every game, since the per-game
@@ -458,7 +482,7 @@ void HLECheckModuleAvailability() {
 	// every boot would be noise; NotifyLoadStatusMp4 says it instead, when something actually asks.
 	if (AlwaysDisableHLEFlags() & DisableHLEFlags::sceMp4) {
 		const Path kd = g_Config.nandRootDirectory / "flash0" / "kd";
-		if (!pspFileSystem.GetFileInfo("flash0:/kd/libmp4.prx").exists ||
+		if (!firmwareNewEnough || !pspFileSystem.GetFileInfo("flash0:/kd/libmp4.prx").exists ||
 			!pspFileSystem.GetFileInfo("flash0:/kd/mp4msv.prx").exists) {
 			g_unavailableDisableFlags |= DisableHLEFlags::sceMp4;
 			INFO_LOG(Log::HLE, "%s doesn't have libmp4.prx and mp4msv.prx - using the HLE sceMp4.",
@@ -470,9 +494,10 @@ void HLECheckModuleAvailability() {
 	// something to interrupt the player over. Worth a line in the log, since it explains why a
 	// video looks different from how it looks with the real module.
 	if (AlwaysDisableHLEFlags() & DisableHLEFlags::sceMpeg) {
-		if (!pspFileSystem.GetFileInfo("flash0:/kd/mpeg.prx").exists && !DiscHasModule("mpeg.prx")) {
+		// A copy on the disc is the one the game was made for, whatever the firmware.
+		if ((!firmwareNewEnough || !pspFileSystem.GetFileInfo("flash0:/kd/mpeg.prx").exists) && !DiscHasModule("mpeg.prx")) {
 			g_unavailableDisableFlags |= DisableHLEFlags::sceMpeg;
-			INFO_LOG(Log::HLE, "Neither flash0:/kd nor the disc has mpeg.prx - using the HLE sceMpeg.");
+			WARN_LOG(Log::HLE, "No usable mpeg.prx in flash0:/kd or on the disc - using the HLE sceMpeg.");
 		}
 	}
 }
