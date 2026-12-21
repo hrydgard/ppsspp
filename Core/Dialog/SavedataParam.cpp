@@ -1597,10 +1597,9 @@ int SavedataParam::SetPspParam(SceUtilitySavedataParam *param) {
 		// count at 0 to match the list Clear() freed (a savestate walks that many entries).
 		int count = 0;
 		while (saveNameListData[count][0] != 0) {
-			// saveName entries become part of host filesystem paths; reject
-			// path separators and bare dot components (path traversal).
+			// saveName entries become part of paths under ms0:/PSP/SAVEDATA; reject ".." (see PSPSaveDialog::Init).
 			const std::string_view entry = StringViewFromFixedSizeField(saveNameListData[count]);
-			if (HasPathTraversal(entry)) {
+			if (HasParentDirComponent(entry)) {
 				ERROR_LOG(Log::sceUtility, "SavedataParam: invalid saveName in list: %s", std::string(entry).c_str());
 				return SCE_ERROR_UTILITY_INVALID_PARAM_SIZE;
 			}

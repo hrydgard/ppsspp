@@ -142,14 +142,18 @@ int PSPSaveDialog::Init(int paramAddr) {
 	Memory::Memcpy(&request, requestAddr, size);
 	Memory::Memcpy(&originalRequest, requestAddr, size);
 
-	// gameName/saveName/fileName become parts of host filesystem paths.
-	// Reject path separators and bare dot components so a crafted request
-	// can't escape the save directory (path traversal).
-	if (HasPathTraversal(StringViewFromFixedSizeField(request.gameName)) ||
-		HasPathTraversal(StringViewFromFixedSizeField(request.saveName)) ||
-		HasPathTraversal(StringViewFromFixedSizeField(request.fileName))) {
-		ERROR_LOG_REPORT(Log::sceUtility, "sceUtilitySavedataInitStart: path separator in name fields");
+	// gameName/saveName/fileName become parts of paths under ms0:/PSP/SAVEDATA. Reject ".."
+	// components so a request can't leave the save directory. Separators alone stay in the save
+	// directory, so they're allowed, but reported: it's not known yet which game requests use them.
+	const std::string_view gameName = StringViewFromFixedSizeField(request.gameName);
+	const std::string_view saveName = StringViewFromFixedSizeField(request.saveName);
+	const std::string_view fileName = StringViewFromFixedSizeField(request.fileName);
+	if (HasParentDirComponent(gameName) || HasParentDirComponent(saveName) || HasParentDirComponent(fileName)) {
+		ERROR_LOG_REPORT(Log::sceUtility, "sceUtilitySavedataInitStart: '..' in name fields: %.*s %.*s %.*s", STR_VIEW(gameName), STR_VIEW(saveName), STR_VIEW(fileName));
 		return SCE_ERROR_UTILITY_INVALID_PARAM_SIZE;
+	}
+	if (gameName.find_first_of("/\\") != std::string_view::npos || saveName.find_first_of("/\\") != std::string_view::npos || fileName.find_first_of("/\\") != std::string_view::npos) {
+		WARN_LOG_REPORT_ONCE(savedataSeparator, Log::sceUtility, "sceUtilitySavedataInitStart: path separator in name fields (mode %d): %.*s %.*s %.*s", (int)request.mode, STR_VIEW(gameName), STR_VIEW(saveName), STR_VIEW(fileName));
 	}
 
 	param.SetIgnoreTextures(IsNotVisibleAction((SceUtilitySavedataType)(u32)request.mode));
