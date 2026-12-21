@@ -188,6 +188,19 @@ void Register_sceNetIfhandle_lib();
 
 int NetAdhoc_Term();
 
+// For crash reports, to tell crashes in multiplayer from the rest.
+struct NetAdhocReportState {
+	bool inited;
+	bool ctlInited;
+	bool matchingInited;
+	bool gameMode;
+	int ctlState;
+	bool relay;
+	int pdpSockets;
+	int ptpSockets;
+};
+NetAdhocReportState NetAdhoc_GetReportState();
+
 // May need to use these from sceNet.cpp
 extern bool netAdhocInited; // TODO: keep here
 extern bool netAdhocctlInited; // TODO: move to sceNetAdhocctl
