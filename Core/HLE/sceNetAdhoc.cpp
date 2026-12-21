@@ -62,6 +62,7 @@
 #include "Core/HLE/sceKernelModule.h"
 #include "Core/HLE/sceKernelInterrupt.h"
 #include "Core/HLE/sceNetAdhoc.h"
+#include "Core/HLE/sceNetAdhocMatching.h"
 #include "Core/HLE/AdhocTransport.h"
 #include "Core/HLE/sceNet.h"
 #include "Core/HLE/proAdhocServer.h"
@@ -3711,6 +3712,28 @@ int sceNetAdhocctlCreateEnterGameModeMin(MIPSState *mips, const char *group_name
 		return hleLogError(Log::sceNet, SCE_NET_ADHOCCTL_ERROR_INVALID_ARG, "bad minimum");
 	}
 	return hleLogDebug(Log::sceNet, NetAdhocctl_CreateEnterGameMode(group_name, game_type, num_members, membersAddr, timeout, flag));
+}
+
+NetAdhocReportState NetAdhoc_GetReportState() {
+	NetAdhocReportState state{};
+	state.inited = netAdhocInited;
+	state.ctlInited = netAdhocctlInited;
+	state.matchingInited = netAdhocMatchingInited;
+	state.gameMode = netAdhocGameModeEntered;
+	state.ctlState = adhocctlState;
+	state.relay = serverHasRelay && !relayDisabled;
+	for (int i = 0; i < MAX_SOCKET; i++) {
+		const AdhocSocket *sock = adhocSockets[i];
+		if (!sock) {
+			continue;
+		}
+		if (sock->type == SOCK_PDP) {
+			state.pdpSockets++;
+		} else if (sock->type == SOCK_PTP) {
+			state.ptpSockets++;
+		}
+	}
+	return state;
 }
 
 // Leaves adhocctl, the group and matching running: a PSP stays in its group through sceNetAdhocTerm
