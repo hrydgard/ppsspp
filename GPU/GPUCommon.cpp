@@ -1675,7 +1675,8 @@ void GPUCommon::FlushImm() {
 		gstate_c.Dirty(DIRTY_VERTEXSHADER_STATE | DIRTY_FRAGMENTSHADER_STATE | DIRTY_RASTER_STATE | DIRTY_VIEWPORTSCISSOR_STATE | DIRTY_UVSCALEOFFSET);
 	}
 
-	drawEngineCommon_->DispatchSubmitImm(immPrim_, immBuffer_, immCount_, cullMode, immFirstSent_);
+	// immCount_ keeps counting past the buffer on overrun, so clamp it.
+	drawEngineCommon_->DispatchSubmitImm(immPrim_, immBuffer_, std::min(immCount_, (int)MAX_IMMBUFFER_SIZE), cullMode, immFirstSent_);
 	immCount_ = 0;
 	immFirstSent_ = true;
 

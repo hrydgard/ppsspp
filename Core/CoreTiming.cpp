@@ -413,6 +413,18 @@ void RemoveEvent(int event_type)
 }
 
 void ProcessEvents() {
+	// Event callbacks can reschedule, which advances and comes back here. With the clock far ahead of
+	// the events, that went one level deeper per overdue event and overflowed the stack. Past a few
+	// levels, leave the rest to the loops further out.
+	static int depth = 0;
+	if (depth >= 8) {
+		return;
+	}
+	struct DepthGuard {
+		DepthGuard() { depth++; }
+		~DepthGuard() { depth--; }
+	} guard;
+
 	while (first) {
 		if (first->time <= (s64)GetTicks(currentMIPS)) {
 			// INFO_LOG(Log::CPU, "%s (%lld, %lld) ", first->name ? first->name : "?", (u64)GetTicks(currentMIPS), (u64)first->time);
