@@ -124,6 +124,7 @@ bool LoongArch64JitBackend::CompileBlock(int block_num, u32 startPC, const IRIns
 		// Safety check, in case we get a bunch of really large jit ops without a lot of branching.
 		if (GetSpaceLeft() < 0x800) {
 			compilingBlockNum_ = -1;
+			EndWrite();
 			return false;
 		}
 	}
