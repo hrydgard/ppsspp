@@ -472,7 +472,17 @@ bool PresentationCommon::BuildPostShader(const DisplayLayoutConfig &config, cons
 		if (!postShaderFramebuffers_.empty())
 			draw_->GetFramebufferDimensions(postShaderFramebuffers_.back(), &nextWidth, &nextHeight);
 
-		if (next && next->isUpscalingFilter) {
+		int sourceWidth, sourceHeight;
+		const bool nextIsSource = next && GetPostShaderSourceSize(*next, &sourceWidth, &sourceHeight);
+		const bool isSource = GetPostShaderSourceSize(*shaderInfo, &sourceWidth, &sourceHeight);
+		atSourceResolution_ = isSource || (atSourceResolution_ && !shaderInfo->outputResolution);
+		if (isSource) {
+			// Not swapped for portrait. The image is only rotated when it's drawn to the screen.
+			nextWidth = sourceWidth;
+			nextHeight = sourceHeight;
+		} else if (next && next->isUpscalingFilter && atSourceResolution_) {
+			// Already at the size of the source pass.
+		} else if (next && next->isUpscalingFilter && !nextIsSource) {
 			// Force 1x for this shader, so the next can upscale.
 			const bool isPortrait = config.InternalRotationIsPortrait();
 			nextWidth = isPortrait ? 272 : 480;
@@ -707,6 +717,7 @@ void PresentationCommon::DestroyPostShader() {
 	DoReleaseVector(previousFramebuffers_);
 	postShaderInfo_.clear();
 	postShaderSampler1Pass_.clear();
+	atSourceResolution_ = false;
 	postShaderFBOUsage_.clear();
 }
 
@@ -1339,7 +1350,9 @@ void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &co
 		shaderInfo = GetFullPostShadersChain(g_Config.vPostShaderNames);
 	}
 
-	bool firstIsUpscalingFilter = shaderInfo.empty() ? false : shaderInfo.front()->isUpscalingFilter;
+	// The original pixels are only sharp in a high resolution image, if the game stretched them to an uneven size.
+	int sourceWidth, sourceHeight;
+	bool firstIsUpscalingFilter = shaderInfo.empty() ? false : shaderInfo.front()->isUpscalingFilter && !GetPostShaderSourceSize(*shaderInfo.front(), &sourceWidth, &sourceHeight);
 	int firstSSAAFilterLevel = shaderInfo.empty() ? 0 : shaderInfo.front()->SSAAFilterLevel;
 
 	// In auto mode (zoom == 0), round up to an integer zoom factor for the render size.

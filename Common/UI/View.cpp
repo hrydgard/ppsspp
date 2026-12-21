@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <mutex>
 
 #include "Common/Input/InputState.h"
@@ -2114,6 +2115,8 @@ bool SliderFloat::Touch(const TouchInput &input) {
 
 void SliderFloat::Clamp() {
 	_dbg_assert_(!my_isnanorinf(*value_));
+	if (wholeNumbers_)
+		*value_ = roundf(*value_);
 	if (*value_ < minValue_)
 		*value_ = minValue_;
 	else if (*value_ > maxValue_)
@@ -2137,12 +2140,12 @@ void SliderFloat::Draw(UIContext &dc) {
 	dc.FillRect(Drawable(0xFF808080), Bounds(knobX, bounds_.centerY() - 2, (bounds_.x + bounds_.w - paddingRight_ - knobX), 4));
 	dc.Draw()->DrawImage(dc.GetTheme().sliderKnob, knobX, bounds_.centerY(), 1.0f, sliderColor, ALIGN_CENTER);
 	char temp[64];
-	snprintf(temp, sizeof(temp), "%0.2f", *value_);
+	snprintf(temp, sizeof(temp), wholeNumbers_ ? "%0.0f" : "%0.2f", *value_);
 	dc.DrawText(dc.GetTheme().uiFont, temp, bounds_.x2() - 22, bounds_.centerY(), sliderColor, ALIGN_CENTER);
 }
 
 std::string SliderFloat::DescribeText() const {
-	return StringFromFormat("%0.2f / %0.2f", *value_, maxValue_);
+	return StringFromFormat(wholeNumbers_ ? "%0.0f / %0.0f" : "%0.2f / %0.2f", *value_, maxValue_);
 }
 
 void SliderFloat::Update() {

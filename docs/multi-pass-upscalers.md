@@ -1,11 +1,12 @@
 # Multi-pass upscaling shaders: xBR-lv2, xBRZ and ScaleFX
 
-Four post-processing upscalers that split their work over several passes:
+Four post-processing upscalers that split their work over several passes. The counts include the first one, which only
+fetches the original pixels:
 
 | Shader | Passes | Status |
 |---|---|---|
-| **5xBR lv2 Upscaler (multi-pass)** | 3 | Same image as the existing 5xBR lv2, which stays available |
-| **xBRZ Upscaler (multi-pass)** | 3 | New as a post shader (it was only a texture upscaler), works at any output size |
+| **5xBR lv2 Upscaler (multi-pass)** | 4 | Same image as the existing 5xBR lv2, which stays available |
+| **xBRZ Upscaler (multi-pass)** | 4 | New as a post shader (it was only a texture upscaler), works at any output size |
 | **ScaleFX Upscaler (multi-pass)** | 7 | New |
 | **ScaleFX Smooth Upscaler (multi-pass)** | 8 | New, ScaleFX with smooth lines instead of small steps |
 
@@ -144,6 +145,24 @@ values most of them have. Pixels that differ visibly (by more than 24 of 255) fr
 | Smooth image | 0.010% | 0.001% |
 | Random noise | 2.8% | 1.1% |
 
+## Games that stretch lower resolution graphics
+
+Ports from older consoles and arcade machines often stretch graphics made for something like 320x240 to the PSP's
+480x272. The upscalers then see blurry pixels of uneven sizes, instead of the ones the artists drew.
+
+All four have settings for that, shared between them:
+
+- **Original width** and **Original height**: the resolution the graphics were made for, if they covered the whole
+  screen. A game that scales X by 3/2 and Y by 17/15 needs 480 * 2/3 = 320 and 272 * 15/17 = 240. With black bars, count
+  them too: 320 pixels shown 360 wide are 480 * 320/360 = 427.
+- **Original resolution**: a list of common ones, which sets both.
+
+At 480x272, the default, the game renders at 1x as before. With any other size, it renders at the resolution in the
+settings, and the first pass reads the middle of each original pixel, where the stretching hasn't blurred it. **Set the
+rendering resolution to 4x or more for this**, as at 1x the middle is blurry too.
+
+There is one size for the whole screen. When a game mixes graphics of different sizes, only those that match look right.
+
 ## Is the image the same?
 
 | Compared | Result |
@@ -175,6 +194,8 @@ values most of them have. Pixels that differ visibly (by more than 24 of 255) fr
   gets as `sampler1`. Without it, `sampler1` is the game's image as before. That image can't replace it: it isn't
   cropped to the screen (it's often 512 wide), and lacks the effect of shaders earlier in the list.
   Render targets that a later pass still needs aren't reused.
+- **`SourceResolution=True`** makes a pass the size its settings say, and keeps the passes after it at that size, up to
+  the first with `OutputResolution=True`.
 - **Fix: wrong `u_texelDelta` in the last pass.** When the last shader ran at the output resolution after another one,
   it got the texel size of the game's framebuffer, not of the previous pass's output. When those differ, as with
   a higher internal resolution or a 512 wide framebuffer, an upscaler after another shader (like 5xBR after FXAA)
@@ -226,6 +247,9 @@ shaders, and without shaders at 1x and 8x. There, xBR-lv2 multi-pass differs fro
 of pixels, by 10 of 255 at most. ScaleFX Smooth came later, and ran only with this dump, on Vulkan.
 FXAA followed by the single-pass 5xBR was also compared with and without the `u_texelDelta` fix: without it, the image
 isn't upscaled.
+
+The original resolution settings came last, and were tried with Vulkan only, on two more frame dumps. The times above are
+from before that, when xBR-lv2 and xBRZ had one pass less, a copy at 1x.
 
 With LCD Persistence after it, xBR-lv2 has no visible effect. The single-pass shader does the same, also without
 these changes.

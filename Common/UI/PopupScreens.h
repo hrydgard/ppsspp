@@ -216,6 +216,10 @@ public:
 		: PopupScreen(title, T(I18NCat::DIALOG, "OK"), T(I18NCat::DIALOG, "Cancel")), units_(units), value_(value), originalValue_(*value), minValue_(minValue), maxValue_(maxValue), defaultValue_(defaultValue), step_(step), liveUpdate_(liveUpdate) {}
 	void CreatePopupContents(UI::ViewGroup *parent) override;
 
+	void SetWholeNumbers(bool whole) {
+		wholeNumbers_ = whole;
+	}
+
 	const char *tag() const override { return "SliderFloatPopup"; }
 
 	Event OnChange;
@@ -241,6 +245,7 @@ private:
 	float defaultValue_;
 	float step_;
 	bool changing_ = false;
+	bool wholeNumbers_ = false;
 	bool liveUpdate_;
 };
 
@@ -553,6 +558,11 @@ public:
 	void SetLiveUpdate(bool update) {
 		liveUpdate_ = update;
 	}
+	// Dragging the slider or typing can otherwise end up between the steps.
+	void SetWholeNumbers() {
+		wholeNumbers_ = true;
+		fmt_ = "%.0f";
+	}
 	void SetHasDropShadow(bool has) {
 		hasDropShadow_ = has;
 	}
@@ -576,6 +586,7 @@ private:
 	ScreenManager *screenManager_;
 	bool restoreFocus_ = false;
 	bool liveUpdate_ = false;
+	bool wholeNumbers_ = false;
 	bool hasDropShadow_ = true;
 };
 
