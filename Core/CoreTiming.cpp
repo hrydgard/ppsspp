@@ -24,6 +24,7 @@
 #include <set>
 #include <vector>
 
+#include "Common/LogReporting.h"
 #include "Common/Profiler/Profiler.h"
 
 #include "Common/Serialize/Serializer.h"
@@ -418,6 +419,11 @@ void ProcessEvents() {
 	// levels, leave the rest to the loops further out.
 	static int depth = 0;
 	if (depth >= 8) {
+		// Something moved the clock far past the events. Report which event, and by how much.
+		if (first && first->type >= 0 && first->type < (int)event_types.size()) {
+			const s64 behindUs = cyclesToUs((s64)GetTicks(currentMIPS) - first->time);
+			WARN_LOG_REPORT_ONCE(processeventsdepth, Log::CPU, "Events nested too deep, %s is %lld us overdue", event_types[first->type].name, (long long)behindUs);
+		}
 		return;
 	}
 	struct DepthGuard {
