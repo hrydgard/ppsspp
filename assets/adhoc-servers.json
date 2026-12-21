@@ -20,7 +20,8 @@
 			"location": "Alaska USA",
 			"location-emoji": "🇺🇸",
 			"description": "For players looking to play any games, has a good amount of Monster Hunter players, also provides VPN to work around connection issues as well as P2P mode",
-			"data_mode": "AemuPostoffice"
+			"data_mode": "AemuPostoffice",
+			"status_data_json": "https://po.mgn.pub/"
 		},
 		{
 			"name": "EA Nation Hub",
