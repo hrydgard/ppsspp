@@ -699,6 +699,10 @@ OpenGLContext::OpenGLContext(bool canChangeSwapInterval) : renderManager_(frameT
 		bugs_.Infest(Bugs::RASTER_DEPTH_COPY_INEXACT);
 	}
 
+	if (WindowAlphaShown()) {
+		bugs_.Infest(Bugs::WINDOW_ALPHA_SHOWN);
+	}
+
 #if PPSSPP_PLATFORM(IOS)
 	// For some reason, this bug does not appear on M1.
 	if (caps_.vendor == GPUVendor::VENDOR_APPLE) {

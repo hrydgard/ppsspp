@@ -290,7 +290,7 @@ ScreenRenderFlags ScreenManager::Render(std::function<void()> afterPreRender) {
 		if (!swapchain) {
 			continue;
 		}
-		draw_->BindFramebufferAsRenderTarget(swapchain, {RPAction::CLEAR, RPAction::CLEAR, RPAction::CLEAR}, "Output");
+		draw_->BindFramebufferAsRenderTarget(swapchain, {RPAction::CLEAR, RPAction::CLEAR, RPAction::CLEAR, 0xFF000000}, "Output");
 		int w, h;
 		draw_->GetFramebufferDimensions(swapchain, &w, &h);
 		// Only with a render target bound, since it sets the scissor. That's to the primary's size, so ours goes after.
@@ -320,7 +320,7 @@ ScreenRenderFlags ScreenManager::Render(std::function<void()> afterPreRender) {
 	}
 
 	// Now, start the final render pass. This is now the ONLY place where binding the backbuffer is allowed.
-	draw_->BindFramebufferAsRenderTarget(draw_->GetPrimarySwapchain(), {RPAction::CLEAR, RPAction::CLEAR, RPAction::CLEAR}, "BackBuffer");
+	draw_->BindFramebufferAsRenderTarget(draw_->GetPrimarySwapchain(), {RPAction::CLEAR, RPAction::CLEAR, RPAction::CLEAR, 0xFF000000}, "BackBuffer");
 	getUIContext()->BeginFrame();
 
 	const Draw::Viewport viewport{0.0f, 0.0f, (float)g_display.pixel_xres, (float)g_display.pixel_yres, 0.0f, 1.0f};

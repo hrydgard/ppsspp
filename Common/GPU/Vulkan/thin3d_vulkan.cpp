@@ -1248,6 +1248,10 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		}
 	}
 
+	if (WindowAlphaShown()) {
+		bugs_.Infest(Bugs::WINDOW_ALPHA_SHOWN);
+	}
+
 	if (!vulkan->Extensions().KHR_depth_stencil_resolve) {
 		INFO_LOG(Log::G3D, "KHR_depth_stencil_resolve not supported, disabling multisampling");
 		multisampleAllowed = false;
