@@ -134,6 +134,11 @@ bool IsColorTestTriviallyTrue() {
 	}
 }
 
+bool UseVertexTexClamp() {
+	return gstate.isModeThrough() && gstate.isTextureMapEnabled() && !gstate.isModeClear() &&
+		g_Config.iInternalResolution != 1 && GetTextureFilteringSetting() != TEX_FILTER_FORCE_NEAREST;
+}
+
 int GetTextureFilteringSetting() {
 	// A game that compares filtered colors exactly gets the filtering it asks for. Forced filtering or anisotropy changes
 	// the values, even on a texture it samples nearest.

@@ -71,7 +71,10 @@ enum VShaderBit : uint8_t {
 	VS_BIT_CPU_LIT = 52,
 	// Colors and fog scaled by w for screen-linear interpolation (GPU_USE_SCREEN_LINEAR_COLOR).
 	VS_BIT_SCREEN_LINEAR = 53,
-	// bits 54-63 are free.
+	// Through mode, software transform: the vertices carry the texture coordinate range to clamp to (texclamp, passed
+	// on as v_texclamp). See UseVertexTexClamp().
+	VS_BIT_VERTEX_TEX_CLAMP = 54,
+	// bits 55-63 are free.
 };
 
 static inline VShaderBit operator +(VShaderBit bit, int i) {
@@ -96,6 +99,8 @@ enum FShaderBit : uint8_t {
 	FS_BIT_COLOR_TEST_FUNC = 18,  // 2 bits, see FShaderID::ColorTestFunc()
 	FS_BIT_COLOR_AGAINST_ZERO = 20,
 	FS_BIT_SHADER_TEX_CLAMP = 21,
+	// Without FS_BIT_SHADER_TEX_CLAMP, FS_BIT_CLAMP_S means the texture coordinates are clamped to v_texclamp, the
+	// range from the vertices (VS_BIT_VERTEX_TEX_CLAMP).
 	FS_BIT_CLAMP_S = 22,
 	FS_BIT_CLAMP_T = 23,
 	FS_BIT_STENCIL_TO_ALPHA = 24,  // 2 bits
