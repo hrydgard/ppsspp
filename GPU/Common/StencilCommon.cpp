@@ -324,6 +324,9 @@ void FramebufferManagerCommon::WriteStencilFromFramebufferAlpha(VirtualFramebuff
 
 	// The source can't be the target, so read the alpha from a copy.
 	Framebuffer *copy = GetTempFBO(TempFBO::COPY, w, h);
+	if (!copy) {
+		return;
+	}
 	BlitUsingRaster(dst->fbo, (float)x1, (float)y1, (float)x2, (float)y2, copy, (float)x1, (float)y1, (float)x2, (float)y2, false, scale, Get2DPipeline(DRAW2D_COPY_COLOR), "StencilFromAlpha_Copy");
 
 	draw_->BindFramebufferAsRenderTarget(dst->fbo, { RPAction::KEEP, RPAction::KEEP, whole ? RPAction::CLEAR : RPAction::KEEP }, "StencilFromAlpha");
@@ -459,12 +462,18 @@ bool FramebufferManagerCommon::PerformWriteStencilFromMemory(u32 addr, int size,
 		useBlit = false;
 	}
 
+	Draw::Framebuffer *blitFBO = nullptr;
+	if (useBlit) {
+		blitFBO = GetTempFBO(TempFBO::STENCIL, dstBuffer->width, dstBuffer->height);
+		if (!blitFBO) {
+			useBlit = false;
+		}
+	}
+
 	u16 w = useBlit ? dstBuffer->width : dstBuffer->renderWidth;
 	u16 h = useBlit ? dstBuffer->height : dstBuffer->renderHeight;
 
-	Draw::Framebuffer *blitFBO = nullptr;
 	if (useBlit) {
-		blitFBO = GetTempFBO(TempFBO::STENCIL, w, h);
 		draw_->BindFramebufferAsRenderTarget(blitFBO, { Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE, Draw::RPAction::CLEAR }, "WriteStencilFromMemory_Blit");
 	} else if (dstBuffer->fbo) {
 		draw_->BindFramebufferAsRenderTarget(dstBuffer->fbo, { Draw::RPAction::KEEP, Draw::RPAction::KEEP, Draw::RPAction::CLEAR }, "WriteStencilFromMemory_NoBlit");
