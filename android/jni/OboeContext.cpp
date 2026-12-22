@@ -1,7 +1,9 @@
 // Audio output and microphone input through Oboe, which uses AAudio where it's
 // available (Android 8.1+) and falls back to OpenSL ES on older devices.
 
+#include <algorithm>
 #include <mutex>
+#include <vector>
 
 #include <oboe/Oboe.h>
 
@@ -70,7 +72,17 @@ public:
 	// Oboe has already closed the stream by now. A disconnect (headphones unplugged, a Bluetooth
 	// device going away) means the route changed, so open a new stream on the new default device.
 	void onErrorAfterClose(oboe::AudioStream *stream, oboe::Result error) override {
+		// Deleting the stream can drop the last other reference to us, so these go after the lock is released.
+		std::shared_ptr<Streams> self = shared_from_this();
+		std::shared_ptr<oboe::AudioStream> dead;
 		std::lock_guard<std::mutex> guard(mutex_);
+		auto pending = std::find_if(pendingError_.begin(), pendingError_.end(), [stream](const auto &s) { return s.get() == stream; });
+		if (pending != pendingError_.end()) {
+			// We closed it ourselves already.
+			dead = std::move(*pending);
+			pendingError_.erase(pending);
+			return;
+		}
 		if (shutdown_) {
 			return;
 		}
@@ -82,9 +94,9 @@ public:
 		WARN_LOG(Log::Audio, "Oboe: %s stream closed with error: %s", isOutput ? "output" : "input", oboe::convertToText(error));
 		if (isOutput) {
 			outputTuner_.reset();
-			output_.reset();
+			dead = std::move(output_);
 		} else {
-			input_.reset();
+			dead = std::move(input_);
 		}
 		if (error != oboe::Result::ErrorDisconnected) {
 			OboeContext::SetErrorString(std::string("Stream error: ") + oboe::convertToText(error));
@@ -181,10 +193,15 @@ private:
 		outputTuner_.reset();
 	}
 
-	static void CloseStream(std::shared_ptr<oboe::AudioStream> &stream) {
+	void CloseStream(std::shared_ptr<oboe::AudioStream> &stream) {
 		if (stream) {
 			stream->stop();
 			stream->close();
+			// If it has had an error, Oboe's error thread is on its way to onErrorAfterClose with it. That thread
+			// only holds a reference if the error came after openStream was done, so keep it until then.
+			if (stream->getLastErrorCallbackResult() != oboe::Result::OK) {
+				pendingError_.push_back(std::move(stream));
+			}
 			stream.reset();
 		}
 	}
@@ -206,6 +223,8 @@ private:
 	std::unique_ptr<oboe::LatencyTuner> outputTuner_;
 	std::shared_ptr<oboe::AudioStream> input_;
 	int inputSampleRate_ = 0;
+	// Closed streams whose error callback is still to come.
+	std::vector<std::shared_ptr<oboe::AudioStream>> pendingError_;
 };
 
 OboeContext::OboeContext(AndroidAudioCallback cb, int _FramesPerBuffer, int _SampleRate)
