@@ -388,24 +388,6 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	page->Header();
 	page->Setting(&g_Config.iBloomHack).Disabled(&g_Config.bSoftwareRendering).Hint({I18NCat::GRAPHICS, "ReducesBloomArtifactsHint", "Reduces artifacts in visual effects like blooms at higher resolutions."});
 
-	// On VR, the VR tab has the camera settings.
-	if (deviceType != DEVICE_TYPE_VR) {
-		page->Header("3D camera hacks");
-		page->Setting(&g_Config.b3DCameraHacks);
-		page->Setting(&g_Config.fFieldOfViewPercentage).LiveUpdate().Enabled(&g_Config.b3DCameraHacks).Hint({I18NCat::GRAPHICS, "FieldOfViewScaleHint", "Widens or narrows the 3D view. Objects near the edges may pop in, since games skip drawing what they think is off screen."});
-		page->Setting(&g_Config.fProjectionAspectRatio).LiveUpdate().Enabled(&g_Config.b3DCameraHacks);
-		page->Setting(&g_Config.fCameraDistance).LiveUpdate().Enabled(&g_Config.b3DCameraHacks);
-		page->Setting(&g_Config.fCameraHeight).LiveUpdate().Enabled(&g_Config.b3DCameraHacks);
-		page->Setting(&g_Config.fCameraSide).LiveUpdate().Enabled(&g_Config.b3DCameraHacks);
-		page->Setting(&g_Config.fCameraPitch).LiveUpdate().Enabled(&g_Config.b3DCameraHacks);
-
-		// Stereo rendering (multiview) is on Vulkan and Metal.
-		if (draw->GetDeviceCaps().multiViewSupported) {
-			page->Header();
-			page->Link({ I18NCat::GRAPHICS, "Stereo rendering" }, I18NCat::GRAPHICS, &BuildStereoPage).Image(ImageID("I_STEREO"));
-		}
-	}
-
 	page->Header("Latency");
 
 	if (draw->GetDeviceCaps().setMaxFrameLatencySupported) {
@@ -468,6 +450,24 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	if (showCardboardSettings) {
 		page->Header();
 		page->Link({I18NCat::GRAPHICS, "Cardboard VR Settings"}, I18NCat::GRAPHICS, &BuildCardboardVRPage);
+	}
+
+	// On VR, the VR tab has the camera settings.
+	if (deviceType != DEVICE_TYPE_VR) {
+		page->Header("3D camera hacks");
+		page->Setting(&g_Config.b3DCameraHacks);
+		page->Setting(&g_Config.fFieldOfViewPercentage).LiveUpdate().Enabled(&g_Config.b3DCameraHacks).Hint({I18NCat::GRAPHICS, "FieldOfViewScaleHint", "Widens or narrows the 3D view. Objects near the edges may pop in, since games skip drawing what they think is off screen."});
+		page->Setting(&g_Config.fProjectionAspectRatio).LiveUpdate().Enabled(&g_Config.b3DCameraHacks);
+		page->Setting(&g_Config.fCameraDistance).LiveUpdate().Enabled(&g_Config.b3DCameraHacks);
+		page->Setting(&g_Config.fCameraHeight).LiveUpdate().Enabled(&g_Config.b3DCameraHacks);
+		page->Setting(&g_Config.fCameraSide).LiveUpdate().Enabled(&g_Config.b3DCameraHacks);
+		page->Setting(&g_Config.fCameraPitch).LiveUpdate().Enabled(&g_Config.b3DCameraHacks);
+
+		// Stereo rendering (multiview) is on Vulkan and Metal.
+		if (draw->GetDeviceCaps().multiViewSupported) {
+			page->Header();
+			page->Link({I18NCat::GRAPHICS, "Stereo rendering"}, I18NCat::GRAPHICS, &BuildStereoPage).Image(ImageID("I_STEREO"));
+		}
 	}
 
 	page->Header("Overlay Information");
