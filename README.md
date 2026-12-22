@@ -27,6 +27,49 @@ To download fresh development builds for Android, Windows and Mac, [go to the /d
 
 For game compatibility, see [community compatibility feedback](https://report.ppsspp.org/games).
 
+What's new in 2.0.2
+-------------------
+
+2.0.2 fixes more problems reported with 2.0 and 2.0.1, savestates from older versions that failed to load, and many crashes from Google Play reports.
+
+- Game fixes
+  - Fate/Unlimited Codes, Bleach: Heat the Soul 1 to 7, the Kamen Rider Climax Heroes games, Burnout Dominator and Crazy Taxi: Fare Wars no longer run at double speed in ad hoc multiplayer ([#23511], [#23514], [#23533])
+  - God of War: Ghost of Sparta: no more dropped frames and one-frame glitches on characters in heavy scenes, like the streets of Sparta ([#23509])
+  - Jeanne d'Arc runs at an even 30fps, or 60fps with "Limit framerate to 30 fps" off ([#23510])
+  - Silent Hill: Shattered Memories: the flashlight fixed in more scenes ([#23566])
+  - WWE SmackDown vs. Raw 2008 to 2011: fix crowd rendering ([#23556])
+  - Miami Vice: The Game and Sonic Rivals: depth of field and bloom no longer turn into blocks with Texture filtering set to Nearest ([#23548])
+  - Games that need a newer firmware than the one installed play their videos again ([#23588])
+  - Games that use a slash in their savedata names can save again ([#23577])
+  - Mobile Train Simulator: the clock, speed and distance show over the video ([#23555])
+
+- Savestates
+  - Savestates from older versions that failed to load now load, including states from 1.12, states saved during a video in 1.20, and states saved after a game closed its fonts ([#23527], [#23529], [#23545])
+  - A savestate that fails to load no longer always claims to be from a newer version ([#23528])
+
+- PSP firmware and XMB
+  - New option to launch the XMB at startup, and `--xmb` as an alias for `--vsh` ([#23541])
+
+- Multiplayer
+  - The ad hoc server list shows server status, server screen shows player count and uptime ([#23540])
+  - A notice when your MAC address can't be used in ad hoc, which kept other players from connecting to you. Half the addresses generated before 2020 have this problem ([#23576])
+
+- Graphics
+  - Move the flat screen stereo support out of Developer Tools. Add a new separation setting, and its own settings page. It now works on Metal too ([#23553], [#23563])
+  - VR: 3D in MotorStorm: Arctic Edge and Ultimate Ghosts 'n Goblins, by lvonasek ([#23515])
+  - GPU driver fixes: stray triangles across the screen on Mali with OpenGL ES 2.0, like in God of War: Ghost of Sparta ([#23560]), shaders failing to compile on Intel HD Graphics 2000 and 3000 with OpenGL ([#23571]), black holes in Tales of Phantasia on PowerVR with Vulkan ([#23583]), the sharp bilinear upscaling shader on Mali-400 ([#23577]), and older Intel, AMD and NVIDIA GPUs with Metal on Mac ([#23562])
+
+- User interface
+  - Cheats get an info button that shows what each line of a cheat does, and where in the game it writes ([#23532])
+  - The game's start intro is no longer covered by the loading screen ([#23530])
+
+- Platform support
+  - Android
+    - Remote ISO can serve a folder on an SD card again, and touch control vibration works on more phones ([#23530])
+    - One UI fix, crash and ANR fixes from Google Play reports ([#23512], [#23513], [#23524], [#23525], [#23543], [#23561], [#23578])
+  - Meta Quest: the regular (non-VR) build no longer shows a black window ([#23568])
+  - libretro: controller vibration reaches the frontend, by MisaelVieira93 ([#23587])
+
 What's new in 2.0.1
 -------------------
 
@@ -948,3 +991,40 @@ See [history.md](history.md).
 [#23491]: https://github.com/hrydgard/ppsspp/issues/23491 "Crash fixes from the v2.0 Play reports"
 [#23493]: https://github.com/hrydgard/ppsspp/issues/23493 "3D camera hacks: Relax culling when the view is changed, and update the sliders live"
 [#23494]: https://github.com/hrydgard/ppsspp/issues/23494 "GPU: Clip flat shaded draws at the near plane on the CPU, keeping hardware transform (Cars Race-O-Rama white dust on Mali)"
+[#23509]: https://github.com/hrydgard/ppsspp/issues/23509 "HLE: Keep the return value of the syscall after a frame limit hook's vblank wait"
+[#23510]: https://github.com/hrydgard/ppsspp/issues/23510 "Jeanne d'Arc: Hook the frame limiter so it runs at an even 30fps, or 60 with the 30fps limit off"
+[#23511]: https://github.com/hrydgard/ppsspp/issues/23511 "Compat: Limit Fate/Unlimited Codes, Bleach 7 and Kamen Rider SCH to 30fps"
+[#23512]: https://github.com/hrydgard/ppsspp/issues/23512 "Android: Fix system bars and window sizing issues (re-hide bars before Android 11, split screen, hardware scaling)"
+[#23513]: https://github.com/hrydgard/ppsspp/issues/23513 "Fix crashes from Play reports: null atlas images, external display, large sound files, exit"
+[#23514]: https://github.com/hrydgard/ppsspp/issues/23514 "Compat: Limit Burnout Dominator to 30fps, and Crazy Taxi only in ad hoc (new LimitFrameRateTo30InAdhoc)"
+[#23515]: https://github.com/hrydgard/ppsspp/issues/23515 "OpenXR - Remove obsolete ForceMono"
+[#23524]: https://github.com/hrydgard/ppsspp/issues/23524 "Android: Move theme bar color changes, SD card lookup, mic stream and sensor setup off the UI thread"
+[#23525]: https://github.com/hrydgard/ppsspp/issues/23525 "Fix crashes: CRC thread creation failure, bounding box test with large indexed draws"
+[#23527]: https://github.com/hrydgard/ppsspp/issues/23527 "Gamedata install: Don't fail old savestates over counts the dialog never used"
+[#23528]: https://github.com/hrydgard/ppsspp/issues/23528 "SaveState: Only say a state is from a newer version when it is"
+[#23529]: https://github.com/hrydgard/ppsspp/issues/23529 "SaveState: Stop failing loads over values real versions save"
+[#23530]: https://github.com/hrydgard/ppsspp/issues/23530 "Misc fixes: game start intro, Remote ISO on SD card, Android haptics, GE debugger stepping"
+[#23532]: https://github.com/hrydgard/ppsspp/issues/23532 "Cheats: Add an info button that shows what a cheat does"
+[#23533]: https://github.com/hrydgard/ppsspp/issues/23533 "Compat: Limit Bleach: Heat the Soul 1 to 6 to 30fps in ad hoc"
+[#23540]: https://github.com/hrydgard/ppsspp/issues/23540 "Adhoc: Get the server list from the report server, with server status and uptime"
+[#23541]: https://github.com/hrydgard/ppsspp/issues/23541 "Firmware: Add an option to launch the XMB at startup, and --xmb as an alias for --vsh"
+[#23543]: https://github.com/hrydgard/ppsspp/issues/23543 "Fix crashes and ANRs: thread name use-after-free, small root thread stack, GL framebuffer status, companion ELF reads, sensor events and orientation on the UI thread"
+[#23545]: https://github.com/hrydgard/ppsspp/issues/23545 "SaveState: Load older states with pending HLE calls, clamp more old values"
+[#23548]: https://github.com/hrydgard/ppsspp/issues/23548 "Texture filtering: Don't force nearest on framebuffers"
+[#23551]: https://github.com/hrydgard/ppsspp/issues/23551 "iOS: Hide the screen rotation setting on iPad"
+[#23553]: https://github.com/hrydgard/ppsspp/issues/23553 "Flat stereo: Separate the eyes like VR, add a separation setting, and move the settings to their own page"
+[#23555]: https://github.com/hrydgard/ppsspp/issues/23555 "GPU: Allow textures and CLUTs in the scratchpad"
+[#23556]: https://github.com/hrydgard/ppsspp/issues/23556 "Compat: Disallow framebuffers at an offset in all WWE SmackDown vs RAW games"
+[#23560]: https://github.com/hrydgard/ppsspp/issues/23560 "GLES: Turn off range culling on Mali with OpenGL ES 2.0"
+[#23561]: https://github.com/hrydgard/ppsspp/issues/23561 "Android: Fix crashes and ANRs from the v2.0.1 Play reports"
+[#23562]: https://github.com/hrydgard/ppsspp/issues/23562 "Metal: Check the Mac GPU families in feature detection, instead of assuming every Mac GPU has everything"
+[#23563]: https://github.com/hrydgard/ppsspp/issues/23563 "Metal: Add stereo rendering, with layered rendering"
+[#23566]: https://github.com/hrydgard/ppsspp/issues/23566 "Compat: Recopy self-textured reads in Silent Hill: Shattered Memories"
+[#23568]: https://github.com/hrydgard/ppsspp/issues/23568 "Fix the black window of the non-VR build on Meta Quest"
+[#23571]: https://github.com/hrydgard/ppsspp/issues/23571 "OpenGL: Don't use GL_ARB_shader_bit_encoding on Intel desktop GL below 3.3"
+[#23576]: https://github.com/hrydgard/ppsspp/issues/23576 "Net: Warn about MAC addresses with the group bit set, seed the MAC generator properly"
+[#23577]: https://github.com/hrydgard/ppsspp/issues/23577 "Fix the sharp bilinear shader on older Mali GPUs, the savedata name check and callbacks during non-CB waits; remove stale reports"
+[#23578]: https://github.com/hrydgard/ppsspp/issues/23578 "Fix crashes in the memory view, immediate vertices, SpriteBorderFix and CoreTiming"
+[#23583]: https://github.com/hrydgard/ppsspp/issues/23583 "Vulkan: Work around stencil writes from discarded fragments on PowerVR Rogue"
+[#23587]: https://github.com/hrydgard/ppsspp/issues/23587 "libretro: forward emulated vibration to the frontend's rumble interface"
+[#23588]: https://github.com/hrydgard/ppsspp/issues/23588 "HLE: Keep the HLE sceMpeg and sceMp4 when the installed firmware is older than the game needs"
