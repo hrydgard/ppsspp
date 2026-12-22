@@ -193,7 +193,7 @@ void VKRFramebuffer::CreateImage(VulkanContext *vulkan, VulkanBarrierBatch *barr
 	VmaAllocationInfo allocInfo{};
 
 	VkResult res = vmaCreateImage(vulkan->Allocator(), &ici, &allocCreateInfo, &img.image, &img.alloc, &allocInfo);
-	_dbg_assert_(res == VK_SUCCESS);
+	_assert_msg_(res == VK_SUCCESS, "vmaCreateImage failed: %s (%dx%d, %d samples, tag: '%s')", VulkanResultToString(res), width, height, (int)sampleCount, tag);
 
 	vulkan->SetDebugName(img.image, VK_OBJECT_TYPE_IMAGE, tag);
 

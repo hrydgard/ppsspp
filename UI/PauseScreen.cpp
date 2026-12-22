@@ -1104,16 +1104,16 @@ void GamePauseScreen::OnDeleteConfig(UI::EventParams &e) {
 	screenManager()->push(
 		// TODO: This string should be changed to better match the one in OnCreateConfig.
 		new UI::MessagePopupScreen(di->T("Delete"), di->T("DeleteConfirmGameConfig", "Do you really want to delete the settings for this game?"),
-			trashAvailable ? di->T("Move to trash") : di->T("Delete"), di->T("Cancel"), [this](bool yes) {
+			trashAvailable ? di->T("Move to trash") : di->T("Delete"), di->T("Cancel"), [gamePath = gamePath_, manager = screenManager()](bool yes) {
 		if (!yes) {
 			return;
 		}
-		std::shared_ptr<GameInfo> info = g_gameInfoCache->GetInfo(NULL, gamePath_, GameInfoFlags::PARAM_SFO);
+		std::shared_ptr<GameInfo> info = g_gameInfoCache->GetInfo(NULL, gamePath, GameInfoFlags::PARAM_SFO);
 		if (info->Ready(GameInfoFlags::PARAM_SFO)) {
 			g_Config.UnloadGameConfig();
 			g_Config.DeleteGameConfig(info->id);
 			info->hasConfig = false;
-			screenManager()->RecreateAllViews();
+			manager->RecreateAllViews();
 		}
 	}));
 }

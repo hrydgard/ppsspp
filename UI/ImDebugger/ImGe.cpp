@@ -491,17 +491,15 @@ void ImGePixelViewer::UpdateTexture(Draw::DrawContext *draw) {
 		texture_->Release();
 		texture_ = nullptr;
 	}
-	if (!Memory::IsValid4AlignedAddress(addr) || width == 0 || height == 0 || stride > 1024 || stride == 0) {
+	// The size can be typed in, so it needs a limit too.
+	if (!Memory::IsValid4AlignedAddress(addr) || width == 0 || height == 0 || width > 1024 || height > 1024 || stride > 1024 || stride == 0) {
 		// TODO: Show a warning triangle or something.
 		return;
 	}
 
 	int bpp = BufferFormatBytesPerPixel(format);
 
-	int srcBytes = width * stride * bpp;
-	if (stride > width) {
-		srcBytes -= stride - width;
-	}
+	const int srcBytes = ((height - 1) * stride + width) * bpp;
 	if (Memory::ClampValidSizeAt(addr, srcBytes) != srcBytes) {
 		// TODO: Show a message that the address is out of bounds.
 		return;

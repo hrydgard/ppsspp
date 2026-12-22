@@ -9,6 +9,7 @@
 #include "Common/System/System.h"
 #include "Common/System/Display.h"
 #include "Common/Log.h"
+#include "Common/LogReporting.h"
 #include "Common/GPU/Shader.h"
 #include "Common/GPU/MiscTypes.h"
 #include "Common/GPU/Vulkan/VulkanContext.h"
@@ -1546,9 +1547,10 @@ bool VulkanContext::InitSwapchain(VkPresentModeKHR desiredPresentMode) {
 	}
 
 	VkResult res = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_devices_[physical_device_], surface_, &surfCapabilities_);
-	if (res == VK_ERROR_SURFACE_LOST_KHR) {
-		// Not much to do.
-		ERROR_LOG(Log::G3D, "VK: Surface lost in InitSwapchain");
+	if (res != VK_SUCCESS) {
+		// Probably a lost surface. Not much to do.
+		ERROR_LOG_REPORT_ONCE(vkSurfaceCaps, Log::G3D, "VK: Failed to get the surface capabilities in InitSwapchain: %s", VulkanResultToString(res));
+		swapChainExtent_ = {};
 		return false;
 	}
 
@@ -1751,8 +1753,19 @@ bool VulkanContext::InitSwapchain(VkPresentModeKHR desiredPresentMode) {
 #endif
 
 	res = vkCreateSwapchainKHR(device_, &swap_chain_info, NULL, &swapchain_);
+	if (res != VK_SUCCESS && oldSwapchain != VK_NULL_HANDLE) {
+		// After a failed present, Android has already dropped the old swapchain, and doesn't accept it here.
+		ERROR_LOG_REPORT_ONCE(vkCreateSwapchainOld, Log::G3D, "vkCreateSwapchainKHR failed! %s. Trying without the old swapchain.", VulkanResultToString(res));
+		vkDestroySwapchainKHR(device_, oldSwapchain, nullptr);
+		oldSwapchain = VK_NULL_HANDLE;
+		swap_chain_info.oldSwapchain = VK_NULL_HANDLE;
+		res = vkCreateSwapchainKHR(device_, &swap_chain_info, NULL, &swapchain_);
+	}
 	if (res != VK_SUCCESS) {
-		ERROR_LOG(Log::G3D, "vkCreateSwapchainKHR failed! %s", VulkanResultToString(res));
+		ERROR_LOG_REPORT_ONCE(vkCreateSwapchain, Log::G3D, "vkCreateSwapchainKHR failed! %s", VulkanResultToString(res));
+		// Zero size, so we don't render to it. If this was a resize, VulkanGraphicsContext tries again later.
+		swapchain_ = VK_NULL_HANDLE;
+		swapChainExtent_ = {};
 		return false;
 	}
 	INFO_LOG(Log::G3D, "Created swapchain: %dx%d %s", swap_chain_info.imageExtent.width, swap_chain_info.imageExtent.height, (surfCapabilities_.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ? "(TRANSFER_SRC_BIT supported)" : "");

@@ -2991,8 +2991,13 @@ static bool __KernelLoadExecFromPtr(MIPSState * mips, const u8 *data, size_t siz
 	// Replace start options with module-specified values if they exist.
 	if (module->nm.module_start_thread_attr != 0)
 		option.attribute = module->nm.module_start_thread_attr;
-	if (module->nm.module_start_thread_priority != 0)
-		option.priority = module->nm.module_start_thread_priority;
+	if (module->nm.module_start_thread_priority != 0) {
+		if (module->nm.module_start_thread_priority <= 0x7E) {
+			option.priority = module->nm.module_start_thread_priority;
+		} else {
+			ERROR_LOG_REPORT(Log::sceModule, "Ignoring root thread priority %08x, out of range", module->nm.module_start_thread_priority);
+		}
+	}
 	if (module->nm.module_start_thread_stacksize != 0) {
 		// The root thread is set up without the checks sceKernelCreateThread does, and a broken or modified
 		// EBOOT can declare a stack too small to allocate.

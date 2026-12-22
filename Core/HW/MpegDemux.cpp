@@ -69,7 +69,7 @@ void MpegDemux::DoState(PointerWrap &p) {
 }
 
 bool MpegDemux::addStreamData(const u8 *buf, int addSize) {
-	if (m_readSize + addSize > m_len)
+	if (addSize < 0 || m_readSize + addSize > m_len)
 		return false;
 	memcpy(m_buf + m_readSize, buf, addSize);
 	m_readSize += addSize;

@@ -1257,12 +1257,10 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		multisampleAllowed = false;
 	}
 
-	if (!vulkan->Extensions().KHR_create_renderpass2) {
+	// The function is missing in a replacement Adreno driver that has the extension, "EggNS mesa skyport".
+	if (!vulkan->Extensions().KHR_create_renderpass2 || !vkCreateRenderPass2) {
 		WARN_LOG(Log::G3D, "KHR_create_renderpass2 not supported, disabling multisampling");
 		multisampleAllowed = false;
-	} else {
-		// This is hit using a replacement adreno driver, "EggNS mesa skyport".
-		// _dbg_assert_(vkCreateRenderPass2 != nullptr);
 	}
 
 	// We limit multisampling functionality to reasonably recent and known-good tiling GPUs.

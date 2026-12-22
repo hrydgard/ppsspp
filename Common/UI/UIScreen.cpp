@@ -244,7 +244,8 @@ UIDialogScreen::~UIDialogScreen() {
 }
 
 bool UIScreen::IsOnTop() const {
-	return screenManager()->topScreen() == this;
+	// Input listeners can ask from another thread before the screen has been pushed.
+	return screenManager() && screenManager()->topScreen() == this;
 }
 
 void UIScreen::OnBack(UI::EventParams &e) {

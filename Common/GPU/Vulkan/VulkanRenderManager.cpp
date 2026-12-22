@@ -360,7 +360,12 @@ bool VulkanRenderManager::CreateBackbuffers() {
 
 	if (vulkan_->HasRealSwapchain() || vulkan_->GetPresentation()) {
 		if (!CreateSwapchainViewsAndDepth(cmdInit, &postInitBarrier_, frameDataShared_)) {
-			return false;
+			if (vulkan_->GetPresentation()) {
+				return false;
+			}
+			// Carry on without images, as if minimized. The threads have to run, and the skipped frames make us
+			// try with a new swapchain.
+			frameDataShared_.swapchainImageCount_ = 0;
 		}
 	}
 
@@ -437,6 +442,13 @@ bool VulkanRenderManager::CreateSwapchainViewsAndDepth(VkCommandBuffer cmdInit, 
 		if (res != VK_SUCCESS) {
 			ERROR_LOG(Log::G3D, "vkGetSwapchainImagesKHR failed");
 			return false;
+		}
+		for (VkImage image : swapchainImages) {
+			// Android gives us these for a swapchain that has been replaced or has failed to present.
+			if (image == VK_NULL_HANDLE) {
+				ERROR_LOG(Log::G3D, "vkGetSwapchainImagesKHR returned a null image");
+				return false;
+			}
 		}
 	}
 
@@ -1998,7 +2010,10 @@ void VulkanRenderManager::Run(VKRRenderThreadTask &task) {
 				// away from on Android or something.
 				outOfDateFrames_++;
 			} else if (res != VK_SUCCESS) {
-				_assert_msg_(false, "vkQueuePresentKHR failed! result=%s", VulkanResultToString(res));
+				// See AcquireNextImage.
+				_assert_msg_(res != VK_ERROR_DEVICE_LOST, "vkQueuePresentKHR failed! result=%s", VulkanResultToString(res));
+				ERROR_LOG(Log::G3D, "vkQueuePresentKHR failed! result=%s", VulkanResultToString(res));
+				outOfDateFrames_++;
 			} else {
 				// Success
 				outOfDateFrames_ = 0;

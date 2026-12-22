@@ -565,6 +565,8 @@ static u32 sceMpegCreate(u32 mpegAddr, u32 dataPtr, u32 size, u32 ringbufferAddr
 		delete g_mpegCtxs[mpegHandle];
 	}
 	g_mpegCtxs[mpegHandle] = ctx;
+	// The new context has no PMP decoder yet.
+	pmp_ContextList.remove(mpegAddr);
 
 	// Initialize mpeg values.
 	ctx->mpegRingbufferAddr = ringbufferAddr;
@@ -1019,6 +1021,11 @@ static bool decodePmpVideo(PSPPointer<SceMpegRingBuffer> ringbuffer, u32 pmpctxA
 #endif
 		DEBUG_LOG(Log::Mpeg, "got_picture %d", got_picture);
 		if (got_picture){
+			// The output buffer was allocated for the size set in InitPmp.
+			if (pCodecCtx->width != mediaengine->m_desWidth || pCodecCtx->height != mediaengine->m_desHeight) {
+				ERROR_LOG(Log::Mpeg, "Unexpected PMP video size %dx%d", pCodecCtx->width, pCodecCtx->height);
+				return false;
+			}
 			SwsContext *img_convert_ctx = NULL;
 			img_convert_ctx = sws_getContext(
 				pCodecCtx->width,

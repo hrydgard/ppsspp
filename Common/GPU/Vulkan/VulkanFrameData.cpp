@@ -109,8 +109,11 @@ void FrameData::AcquireNextImage(VulkanContext *vulkan) {
 		skipSwap = true;
 		break;
 	default:
-		// Weird, shouldn't get any other values. Maybe lost device?
-		_assert_msg_(false, "vkAcquireNextImageKHR failed! result=%s", VulkanResultToString(res));
+		// A lost device can't be recovered from. Anything else can come from the window system or the driver, and
+		// a new swapchain might work.
+		_assert_msg_(res != VK_ERROR_DEVICE_LOST, "vkAcquireNextImageKHR failed! result=%s", VulkanResultToString(res));
+		ERROR_LOG(Log::G3D, "vkAcquireNextImageKHR failed! result=%s", VulkanResultToString(res));
+		skipSwap = true;
 		break;
 	}
 }

@@ -357,8 +357,9 @@ void VulkanQueueRunner::RunSteps(std::vector<VKRStep *> &steps, int curFrame, Fr
 					frameData.Submit(vulkan_, FrameSubmitType::Pending, frameDataShared);
 				}
 
-				// If the window is minimized and we don't have a swap chain, don't bother.
-				if (step.render.swapchain || frameDataShared.swapchainImageCount_ > 0) {
+				// If the window is minimized and we don't have a swap chain, don't bother. Creating the framebuffers
+				// for its images can fail too.
+				if (step.render.swapchain || (frameDataShared.swapchainImageCount_ > 0 && HasBackbuffers())) {
 					if (step.render.swapchain) {
 						perform = frameData.AcquireExtraSwapchain(vulkan_, step.render.swapchain);
 					} else if (!frameData.hasAcquired) {
