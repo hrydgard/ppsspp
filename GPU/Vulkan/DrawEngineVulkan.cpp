@@ -240,7 +240,7 @@ void DrawEngineVulkan::Flush() {
 
 	// Always use software for flat shading to fix the provoking index
 	// if the provoking vertex extension is not available.
-	bool provokingVertexOk = gstate.getShadeMode() != GE_SHADE_FLAT;
+	bool provokingVertexOk = !NeedsProvokingVertex();
 	if (renderManager->GetVulkanContext()->GetDeviceFeatures().enabled.provokingVertex.provokingVertexLast) {
 		provokingVertexOk = true;
 	}

@@ -137,6 +137,7 @@ public:
 	static void ClearSplineBezierWeights();
 
 	bool CanUseHardwareTransform(int prim) const;
+	bool NeedsProvokingVertex() const;
 
 	std::vector<std::string> DebugGetVertexLoaderIDs();
 	std::string DebugGetVertexLoaderString(std::string_view id, DebugShaderStringType stringType);
