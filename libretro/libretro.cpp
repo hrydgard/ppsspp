@@ -1252,6 +1252,8 @@ static void ApplyFixedConfig() {
       g_Config.sNickName = std::string(nickname);
    g_Config.bEnableNetworkChat = false;
    g_Config.bDiscordRichPresence = false;
+   // There's no game browser, so currentDirectory has no games in it.
+   g_Config.iXmbDiscImageSource = (int)XmbDiscImageSource::MEMSTICK_ISO;
 }
 
 void retro_init(void)
@@ -1728,6 +1730,10 @@ bool retro_load_game(const struct retro_game_info *game) {
    coreParam.graphicsContext = ctx;
    coreParam.gpuCore         = ctx->GetGPUCore();
    check_variables(coreParam);
+
+   // Without this folder, the XMB says there are no games, also when there are disc images to list.
+   if (g_loadedGame.GetFilename() == "vshmain.prx")
+      File::CreateFullPath(GetSysDirectory(DIRECTORY_GAME));
 
    // TODO: OpenGL goes black when inited with software rendering,
    // therefore start without, set back after init, and reset.
