@@ -359,7 +359,6 @@ public:
 		PVR_MISSING_PASS_DEPENDENCY = 22,
 		PVR_SHADER_COMPILE_RACE = 23,
 		WINDOW_ALPHA_SHOWN = 24,  // Not the GPU: the system compositor blends our window with the backbuffer's alpha.
-		NO_DEPTH_CANNOT_DISCARD_STENCIL_PVR = 25,
 		MAX_BUG,
 	};
 
