@@ -53,6 +53,8 @@ private:
 	VulkanContext *vulkan_ = nullptr;
 	VulkanRenderManager *renderManager_ = nullptr;
 	bool windowRestored_ = false;
+	// Set when recreating the swapchain failed, to when to try again.
+	double swapchainRetryTime_ = 0.0;
 	int offscreenWidth_ = 0;
 	int offscreenHeight_ = 0;
 	// Presenting to an OpenXR swapchain instead of the window.
