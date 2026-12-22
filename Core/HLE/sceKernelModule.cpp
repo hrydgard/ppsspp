@@ -3188,7 +3188,7 @@ static bool RebootFromVSHInto(const std::string &filename) {
 		}
 		BootRequest request;
 		request.fileToStart = hostPath;
-		request.launchedFromVSH = VSHLaunch{ PSP_CoreParameter().fileToStart, g_vshmainArgs };
+		request.launchedFromVSH = VSHLaunch{ PSP_CoreParameter().fileToStart, g_vshmainArgs, disc };
 		PSP_RequestBoot(request);
 		return true;
 	} else if (startsWith(filename, "ms0:/PSP/GAME") && endsWithNoCase(filename, "/EBOOT.PBP")) {
