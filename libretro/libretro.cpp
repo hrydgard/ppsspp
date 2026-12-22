@@ -131,6 +131,7 @@ namespace Libretro
    static retro_log_printf_t log_cb;
 
    bool g_pendingBoot = false;
+   Path g_loadedGame;  // What the frontend gave us. The XMB boots other things.
    std::string g_bootErrorString;
 
    struct PendingCheat {
@@ -1244,6 +1245,15 @@ static const struct retro_controller_info ports[] =
 // RetroLogCallback's handle, so retro_deinit() can remove it
 static int log_callback_handle = -1;
 
+// The settings that aren't core options.
+static void ApplyFixedConfig() {
+   const char *nickname = nullptr;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_USERNAME, &nickname) && nickname)
+      g_Config.sNickName = std::string(nickname);
+   g_Config.bEnableNetworkChat = false;
+   g_Config.bDiscordRichPresence = false;
+}
+
 void retro_init(void)
 {
    TimeInit();
@@ -1300,10 +1310,6 @@ void retro_init(void)
    // Log levels must be set after g_Config.Load
    g_logManager.SetAllLogLevels(LogLevel::LINFO);
 
-   const char* nickname = NULL;
-   if (environ_cb(RETRO_ENVIRONMENT_GET_USERNAME, &nickname) && nickname)
-      g_Config.sNickName = std::string(nickname);
-
    Path retro_base_dir;
    Path retro_save_dir;
    const char* dir_ptr = NULL;
@@ -1355,8 +1361,7 @@ void retro_init(void)
    g_Config.defaultCurrentDirectory = retro_base_dir;
    g_Config.memStickDirectory = retro_save_dir;
    g_Config.internalDataDirectory = retro_base_dir;
-   g_Config.bEnableNetworkChat = false;
-   g_Config.bDiscordRichPresence = false;
+   ApplyFixedConfig();
    g_Config.nandRootDirectory = GetSysDirectory(PSPDirectories::DIRECTORY_NAND);
 
    g_VFS.Register("", new DirectoryReader(retro_base_dir));
@@ -1482,8 +1487,12 @@ namespace Libretro {
 
       PSP_RunLoopWhileState();
       switch (coreState) {
-      case CORE_NEXTFRAME:
       case CORE_POWERDOWN:
+         // retro_run() boots what was asked for. Until then, stay stopped.
+         if (PSP_HasBootRequest())
+            break;
+         [[fallthrough]];
+      case CORE_NEXTFRAME:
          // Reached the end of the frame while running at full blast, all good. Set back to running for the next frame
          coreState = CORE_RUNNING_CPU;
          break;
@@ -1604,11 +1613,68 @@ namespace Libretro {
             sleep_ms(1, "libretro-boot-drain");
          g_pendingBoot = false;
       }
-      pendingCheats = {};
       // A state queued for the boot is stale now.
       free(unserialize_data);
       unserialize_data = nullptr;
       unserialize_size = 0;
+   }
+
+   static bool IsXMB(const Path &path) {
+      return path.GetFilename() == "vshmain.prx";
+   }
+
+   // The loader is still filling in g_paramSFO during boot, GetDiscID() would cache a fake ID. And the
+   // cheats are for the game, not for the XMB that it's going to be started from.
+   static bool CheatsMustWait() {
+      return !PSP_IsInited() || IsXMB(PSP_CoreParameter().fileToStart);
+   }
+
+   // Once booted.
+   static void ApplyPendingCheats() {
+      const Path &running = PSP_CoreParameter().fileToStart;
+      // Not to another game that the XMB started.
+      if (CheatsMustWait() || running != g_loadedGame)
+         return;
+
+      // RetroArch sends a reset even with no codes. Leave the game's own INI alone in that case.
+      if (pendingCheats.reset && !pendingCheats.codes.empty())
+         retro_cheat_reset();
+      for (const auto &cheat : pendingCheats.codes)
+         retro_cheat_set(cheat.index, cheat.enabled, cheat.code.c_str());
+      pendingCheats = {};
+   }
+
+   // Shuts down for another boot, and returns what that starts from.
+   static CoreParameter ShutdownForBoot() {
+      const bool hadGameConfig = g_Config.IsGameSpecific();
+      // A failed boot has already shut down.
+      if (PollBootState() != BootState::Off)
+         PSP_Shutdown(true);
+
+      CoreParameter coreParam = PSP_CoreParameter();
+      // The last game may have forced software rendering.
+      coreParam.gpuCore = ctx->GetGPUCore();
+      if (hadGameConfig) {
+         // Shutting down went back to the main config, which doesn't have what the frontend set.
+         ApplyFixedConfig();
+         check_variables(coreParam);
+      }
+      return coreParam;
+   }
+
+   // The XMB starting a game, or a game going back to it. Only starts the boot, retro_run() finishes it.
+   static void BootRequested() {
+      if (useEmuThread)
+         EmuThreadStop();
+
+      BootRequest request;
+      if (!PSP_TakeBootRequest(&request))
+         return;
+
+      ScopedContextLock contextLock;
+      CoreParameter coreParam = ShutdownForBoot();
+      request.ApplyTo(&coreParam);
+      g_pendingBoot = PSP_InitStart(coreParam);
    }
 
 } // namespace Libretro
@@ -1655,7 +1721,8 @@ bool retro_load_game(const struct retro_game_info *game) {
 
    CoreParameter coreParam   = {};
    coreParam.enableSound     = true;
-   coreParam.fileToStart     = Path(game->path);
+   g_loadedGame              = Path(game->path);
+   coreParam.fileToStart     = g_loadedGame;
    coreParam.startBreak      = false;
    coreParam.headLess        = true;  // really?
    coreParam.graphicsContext = ctx;
@@ -1720,6 +1787,7 @@ void retro_unload_game(void) {
 	{
 		ScopedContextLock contextLock;
 		Libretro::FinishPendingBoot();
+		pendingCheats = {};
 		// A failed boot has already shut down.
 		if (PollBootState() != BootState::Off)
 			PSP_Shutdown(true);
@@ -1740,13 +1808,19 @@ void retro_reset(void) {
 
    ScopedContextLock contextLock;
    Libretro::FinishPendingBoot();
-   if (PollBootState() != BootState::Off)
-      PSP_Shutdown(true);
 
-   if (BootState::Complete != PSP_Init(PSP_CoreParameter(), &g_bootErrorString)) {
+   // Not the game that the XMB started, if that's what we loaded.
+   CoreParameter coreParam = ShutdownForBoot();
+   BootRequest request;
+   request.fileToStart = g_loadedGame;
+   request.ApplyTo(&coreParam);
+
+   if (BootState::Complete != PSP_Init(coreParam, &g_bootErrorString)) {
       ERROR_LOG(Log::Boot, "%s", g_bootErrorString.c_str());
       environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
+      return;
    }
+   ApplyPendingCheats();
 }
 
 static void retro_input(void) {
@@ -1853,8 +1927,18 @@ void retro_run(void) {
       }
    } frameAccessEnd;
 
+   const bool rebooting = !g_pendingBoot && PSP_HasBootRequest();
+   if (rebooting)
+      BootRequested();
+
    if (g_pendingBoot) {
       BootState state = PSP_InitUpdate(&g_bootErrorString);
+      // The frontend may use the RAM it got from retro_get_memory_data() after any frame, so don't
+      // return to it while that's unmapped.
+      while (rebooting && state == BootState::Booting) {
+         sleep_ms(1, "libretro-reboot-poll");
+         state = PSP_InitUpdate(&g_bootErrorString);
+      }
       switch (state) {
       case BootState::Failed:
          g_pendingBoot = false;
@@ -1882,14 +1966,7 @@ void retro_run(void) {
       g_bootErrorString.clear();
       g_pendingBoot = false;
 
-      // RetroArch sends a reset even with no codes. Leave the game's own INI alone in that case.
-      if (pendingCheats.reset && !pendingCheats.codes.empty()) {
-         retro_cheat_reset();
-      }
-      for (const auto &cheat : pendingCheats.codes) {
-         retro_cheat_set(cheat.index, cheat.enabled, cheat.code.c_str());
-      }
-      pendingCheats = {};
+      ApplyPendingCheats();
 
       if (unserialize_data) {
          retro_unserialize(unserialize_data, unserialize_size);
@@ -1952,6 +2029,27 @@ unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
 
 bool retro_load_game_special(unsigned type, const struct retro_game_info *info, size_t num) { return false; }
 
+// At the end of the frontend's buffer. The frontend only knows what it loaded, not what the XMB started.
+struct StateTrailer {
+   char magic[8];
+   char discID[24];
+
+   static StateTrailer Current() {
+      StateTrailer trailer{};
+      memcpy(trailer.magic, "PSPGAME", sizeof(trailer.magic));
+      truncate_cpy(trailer.discID, g_paramSFO.GetDiscID());
+      return trailer;
+   }
+};
+
+// Like in the standalone app, see IsVSHSession() in SaveState.cpp.
+static bool CanUseSavestates() {
+   if (!IsXMB(PSP_CoreParameter().fileToStart))
+      return true;
+   WARN_LOG(Log::SaveState, "Save states are not available in the XMB");
+   return false;
+}
+
 size_t retro_serialize_size(void)
 {
    if (!gpu) // The HW renderer isn't ready on first pass.
@@ -1963,12 +2061,14 @@ size_t retro_serialize_size(void)
    if (useEmuThread)
       EmuThreadPause();
 
-   return (CChunkFileReader::MeasurePtr(state) + 0x800000) & ~0x7FFFFF;
+   return (CChunkFileReader::MeasurePtr(state) + sizeof(StateTrailer) + 0x800000) & ~0x7FFFFF;
    // We don't unpause intentionally
 }
 
 bool retro_serialize(void *data, size_t size) {
    if (!gpu) // The HW renderer isn't ready on first pass.
+      return false;
+   if (!CanUseSavestates() || size < sizeof(StateTrailer))
       return false;
 
    // TODO: Libretro API extension to use the savestate queue
@@ -1981,11 +2081,15 @@ bool retro_serialize(void *data, size_t size) {
    // The buffer was sized by an earlier retro_serialize_size(); the state
    // may have grown since, so never write past 'size'.
    u8 *buffer = (u8 *)data;
-   size_t savedSize = size;
+   size_t savedSize = size - sizeof(StateTrailer);
    auto err = CChunkFileReader::MeasureAndSavePtr(state, &buffer, &savedSize);
    if (err == CChunkFileReader::ERROR_BAD_ALLOC)
       ERROR_LOG(Log::SaveState, "Savestate does not fit in the frontend's buffer (%d bytes)", (int)size);
    bool retVal = err == CChunkFileReader::ERROR_NONE;
+   if (retVal) {
+      const StateTrailer trailer = StateTrailer::Current();
+      memcpy((u8 *)data + size - sizeof(trailer), &trailer, sizeof(trailer));
+   }
 
    if (useEmuThread)
       EmuThreadStart();
@@ -2006,16 +2110,28 @@ bool retro_unserialize(const void *data, size_t size) {
       memcpy(unserialize_data, data, size);
       return true;
    }
+   if (!CanUseSavestates())
+      return false;
 
    // TODO: Libretro API extension to use the savestate queue
    if (useEmuThread)
       EmuThreadPause(); // Does nothing if already paused
 
    ScopedContextLock contextLock;
-   std::string errorString;
-   SaveState::SaveStart state;
-   bool retVal = CChunkFileReader::LoadPtr((u8 *)data, size, state, &errorString)
-      == CChunkFileReader::ERROR_NONE;
+   const StateTrailer current = StateTrailer::Current();
+   StateTrailer saved{};
+   if (size >= sizeof(saved))
+      memcpy(&saved, (const u8 *)data + size - sizeof(saved), sizeof(saved));
+   bool retVal = false;
+   // Older states don't have the trailer.
+   if (!memcmp(saved.magic, current.magic, sizeof(saved.magic)) && memcmp(saved.discID, current.discID, sizeof(saved.discID))) {
+      WARN_LOG(Log::SaveState, "Not loading a state of %.*s in %s", (int)sizeof(saved.discID), saved.discID, current.discID);
+   } else {
+      std::string errorString;
+      SaveState::SaveStart state;
+      retVal = CChunkFileReader::LoadPtr((u8 *)data, size, state, &errorString)
+         == CChunkFileReader::ERROR_NONE;
+   }
 
    if (useEmuThread)
       EmuThreadStart();
@@ -2040,10 +2156,9 @@ size_t retro_get_memory_size(unsigned id)
 }
 
 void retro_cheat_reset(void) {
-   // The loader is still filling in g_paramSFO during boot. GetDiscID() would cache a fake ID.
-   if (!PSP_IsInited()) {
+   if (CheatsMustWait()) {
       pendingCheats.codes.clear();
-      pendingCheats.reset = g_pendingBoot;
+      pendingCheats.reset = true;
       return;
    }
 
@@ -2073,10 +2188,8 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code) {
    if (!code) {
       return;
    }
-   if (!PSP_IsInited()) {
-      if (g_pendingBoot) {
-         pendingCheats.codes.push_back({index, enabled, code});
-      }
+   if (CheatsMustWait()) {
+      pendingCheats.codes.push_back({index, enabled, code});
       return;
    }
 
