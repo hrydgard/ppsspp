@@ -417,7 +417,8 @@ void VisualMappingScreen::CreateContentViews(UI::ViewGroup *parent) {
 }
 
 bool VisualMappingScreen::key(const KeyInput &key) {
-	if (key.flags & KeyInputFlags::DOWN) {
+	// Input can arrive before the views have been created.
+	if (psp_ && (key.flags & KeyInputFlags::DOWN)) {
 		std::vector<int> pspKeys;
 		KeyMap::InputMappingToPspButton(InputMapping(key.deviceId, key.keyCode), &pspKeys);
 		for (int pspKey : pspKeys) {
@@ -438,6 +439,11 @@ bool VisualMappingScreen::key(const KeyInput &key) {
 }
 
 void VisualMappingScreen::axis(const AxisInput &axis) {
+	if (!psp_) {
+		UITwoPaneBaseDialogScreen::axis(axis);
+		return;
+	}
+
 	std::vector<int> results;
 	if (axis.value >= g_Config.fAnalogDeadzone * 0.7f)
 		KeyMap::InputMappingToPspButton(InputMapping(axis.deviceId, axis.axisId, 1), &results);
@@ -500,6 +506,10 @@ void VisualMappingScreen::HandleKeyMapping(const KeyMap::MultiInputMapping &key)
 }
 
 void VisualMappingScreen::dialogFinished(const Screen *dialog, DialogResult result) {
+	if (!psp_) {
+		// Two clicks in one frame can push another screen on top of this one before it ever got its views.
+		return;
+	}
 	if (result == DR_YES && nextKey_ != 0) {
 		MapNext(true);
 	} else {
