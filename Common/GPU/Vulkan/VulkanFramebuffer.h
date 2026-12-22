@@ -98,17 +98,13 @@ public:
 	}
 
 	VulkanContext *Vulkan() const { return vulkan_; }
-
-	// False if an image couldn't be created, usually for lack of memory. Only good for deleting then.
-	bool IsValid() const { return valid_; }
 private:
-	static bool CreateImage(VulkanContext *vulkan, VulkanBarrierBatch *barriers, VKRImage &img, int width, int height, int numLayers, VkSampleCountFlagBits sampleCount, VkFormat format, VkImageLayout initialLayout, bool color, const char *tag);
+	static void CreateImage(VulkanContext *vulkan, VulkanBarrierBatch *barriers, VKRImage &img, int width, int height, int numLayers, VkSampleCountFlagBits sampleCount, VkFormat format, VkImageLayout initialLayout, bool color, const char *tag);
 
 	VkFramebuffer framebuf[(size_t)RenderPassType::TYPE_COUNT]{};
 
 	VulkanContext *vulkan_;
 	std::string tag_;
-	bool valid_ = false;
 };
 
 inline bool RenderPassTypeHasDepth(RenderPassType type) {

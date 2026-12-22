@@ -1687,22 +1687,8 @@ void TextureCacheCommon::LoadClut(u32 clutAddr, u32 loadBytes, GPURecord::Record
 				dynamicClutFbo_ = draw_->CreateFramebuffer(desc);
 				desc.tag = "dynamic_clut_temp";
 				dynamicClutTemp_ = draw_->CreateFramebuffer(desc);
-				if (!dynamicClutFbo_ || !dynamicClutTemp_) {
-					if (dynamicClutFbo_) {
-						dynamicClutFbo_->Release();
-						dynamicClutFbo_ = nullptr;
-					}
-					if (dynamicClutTemp_) {
-						dynamicClutTemp_->Release();
-						dynamicClutTemp_ = nullptr;
-					}
-				}
 			}
-		}
-		if (chosenFramebuffer && chosenFramebuffer->fbo && !dynamicClutTemp_) {
-			// Out of memory. Use what's in RAM.
-			clutRenderAddress_ = 0xFFFFFFFF;
-		} else if (chosenFramebuffer && chosenFramebuffer->fbo) {
+
 			// We'll need to copy from the offset.
 			const u32 fb_bpp = BufferFormatBytesPerPixel(chosenFramebuffer->fb_format);
 			const int totalPixelsOffset = clutRenderOffset_ / fb_bpp;
@@ -2793,15 +2779,6 @@ void TextureCacheCommon::ApplyTextureFramebuffer(VirtualFramebuffer *framebuffer
 		}
 
 		Draw::Framebuffer *depalFBO = depalPass ? depalPass->fbo : framebufferManager_->GetTempFBO(TempFBO::DEPAL, depalWidth, framebuffer->renderHeight);
-		if (!depalFBO) {
-			// Out of memory. Texture from the framebuffer as it is.
-			framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");
-			framebufferManager_->BindFramebufferAsColorTexture(0, framebuffer, BINDFBCOLOR_MAY_COPY_WITH_UV | BINDFBCOLOR_APPLY_TEX_OFFSET, Draw::ALL_LAYERS);
-			BoundFramebufferTexture();
-			gstate_c.SetTextureSolidAlpha(false);
-			gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
-			return;
-		}
 		if (makeDepalPass || !depalPass) {
 			draw_->BindTexture(0, nullptr);
 			draw_->BindTexture(1, nullptr);
@@ -2918,15 +2895,6 @@ void TextureCacheCommon::ApplyTextureDepalFramebufferCLUT(const TexCacheEntry *c
 	}
 
 	Draw::Framebuffer *depalFBO = framebufferManager_->GetTempFBO(TempFBO::DEPAL, texWidth, texHeight);
-	if (!depalFBO) {
-		// Out of memory. Texture from the indices as they are.
-		framebufferManager_->RebindFramebuffer("ApplyTextureFramebuffer");
-		draw_->BindNativeTexture(0, GetNativeTextureView(entry, false));
-		BoundFramebufferTexture();
-		gstate_c.SetTextureSolidAlpha(false);
-		gstate_c.Dirty(DIRTY_ALL_RENDER_STATE);
-		return;
-	}
 	draw_->BindTexture(0, nullptr);
 	draw_->BindTexture(1, nullptr);
 	draw_->BindFramebufferAsRenderTarget(depalFBO, { Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE }, "Depal");

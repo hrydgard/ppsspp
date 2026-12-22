@@ -205,9 +205,6 @@ bool FramebufferManagerCommon::ReadbackDepthbuffer(Draw::Framebuffer *fbo, int x
 		}
 
 		auto *blitFBO = GetTempFBO(TempFBO::Z_COPY, fbo->Width() * scaleX, fbo->Height() * scaleY);
-		if (!blitFBO) {
-			return false;
-		}
 		draw_->BindFramebufferAsRenderTarget(blitFBO, { RPAction::DONT_CARE, RPAction::DONT_CARE, RPAction::DONT_CARE }, "ReadbackDepthbufferSync");
 		// The whole fbo is drawn, so the viewport has to cover all of it at the destination scale. Not just
 		// destW x destH, which would squeeze it whenever the read rectangle is smaller than the fbo.

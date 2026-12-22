@@ -2043,11 +2043,6 @@ Framebuffer *VKContext::CreateFramebuffer(const FramebufferDesc &desc) {
 	_assert_(desc.height > 0);
 
 	VKRFramebuffer *vkrfb = new VKRFramebuffer(vulkan_, &renderManager_.PostInitBarrier(), desc.width, desc.height, desc.numLayers, desc.multiSampleLevel, desc.z_stencil, desc.tag);
-	if (!vkrfb->IsValid()) {
-		ERROR_LOG(Log::G3D, "Failed to create a %dx%d framebuffer (%s)", desc.width, desc.height, desc.tag);
-		delete vkrfb;
-		return nullptr;
-	}
 	return new VKFramebuffer(vkrfb, desc.multiSampleLevel);
 }
 
