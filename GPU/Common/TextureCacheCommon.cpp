@@ -2119,7 +2119,7 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 	int w = gstate.getTextureWidth(level);
 	int h = gstate.getTextureHeight(level);
 
-	u32 ppgeOffset;
+	u32 ppgeOffset = 0;
 	const bool isPPGE = IsPPGEAtlasFakeAddress(texaddr, &ppgeOffset);
 
 	const u8 *texptr = isPPGE ? (PPGeAtlasGetData() + ppgeOffset) : Memory::GetPointerOrException(texaddr);
@@ -2129,19 +2129,19 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 	}
 
 	// Validate the texture data fits in mapped RAM, like the DXT path does.
-	// texaddr/bufw/w/h are all guest-controlled via the GE display list.
+	// texaddr/bufw/w/h are all guest-controlled via the GE display list. That goes for the PPGe atlas too,
+	// a garbage address can land in its range, and then the stride isn't masked either (see GetTextureBufw).
 	const int bpp = textureBitsPerPixel[format];
-	const uint32_t bytesPerRow = (bpp * bufw) / 8;
 	// Swizzled textures are read in 8-row blocks, rounding the height up.
 	const uint32_t rows = swizzled ? ((h + 7) & ~7) : h;
-	const uint32_t neededBytes = (bpp * SourceExtent(w, bufw, rows) + 7) / 8;
-	if (bytesPerRow > 0 && !isPPGE && !Memory::IsValidRange(texaddr, neededBytes)) {
+	const uint64_t neededBytes = ((uint64_t)bpp * SourceExtent(w, bufw, rows) + 7) / 8;
+	const uint32_t availableBytes = isPPGE ? g_ppgeAtlasFakeSize - ppgeOffset : Memory::MaxSizeAtAddress(texaddr);
+	if (bpp > 0 && neededBytes > availableBytes) {
 		ERROR_LOG(Log::TexCache, "Texture extends beyond valid RAM: %08x + %d x %d (w=%d)", texaddr, bufw, h, w);
-		const uint32_t limited = Memory::ClampValidSizeAt(texaddr, neededBytes);
 		// Drop rows until the last one's w texels fit too, not just its bufw stride.
-		const uint32_t availableTexels = (limited * 8) / bpp;
+		const uint32_t availableTexels = (uint32_t)(((uint64_t)availableBytes * 8) / bpp);
 		const uint32_t lastRowTexels = std::max(w, bufw);
-		h = availableTexels >= lastRowTexels ? (int)((availableTexels - lastRowTexels) / bufw + 1) : 0;
+		h = bufw > 0 && availableTexels >= lastRowTexels ? (int)((availableTexels - lastRowTexels) / bufw + 1) : 0;
 		if (swizzled)
 			h &= ~7;
 	}
@@ -2355,14 +2355,15 @@ TextureAlpha TextureCacheCommon::DecodeTextureLevel(u8 *out, int outPitch, GETex
 		}
 		break;
 
+	// DecodeDXTBlocks checks the range by itself, but only knows emulated memory.
 	case GE_TFMT_DXT1:
-		return DecodeDXTBlocks<DXT1Block, 1>(out, outPitch, texaddr, texptr, w, h, bufw, reverseColors);
+		return isPPGE ? TextureAlpha::Any : DecodeDXTBlocks<DXT1Block, 1>(out, outPitch, texaddr, texptr, w, h, bufw, reverseColors);
 
 	case GE_TFMT_DXT3:
-		return DecodeDXTBlocks<DXT3Block, 3>(out, outPitch, texaddr, texptr, w, h, bufw, reverseColors);
+		return isPPGE ? TextureAlpha::Any : DecodeDXTBlocks<DXT3Block, 3>(out, outPitch, texaddr, texptr, w, h, bufw, reverseColors);
 
 	case GE_TFMT_DXT5:
-		return DecodeDXTBlocks<DXT5Block, 5>(out, outPitch, texaddr, texptr, w, h, bufw, reverseColors);
+		return isPPGE ? TextureAlpha::Any : DecodeDXTBlocks<DXT5Block, 5>(out, outPitch, texaddr, texptr, w, h, bufw, reverseColors);
 
 	default:
 		ERROR_LOG_REPORT(Log::TexCache, "Unknown Texture Format %d!!!", format);
@@ -3241,7 +3242,8 @@ bool TextureCacheCommon::PrepareBuildTexture(BuildTexturePlan &plan, TexCacheEnt
 	// Don't scale the PPGe texture.
 	if (isPPGETexture) {
 		plan.scaleFactor = 1;
-	} else if (!g_DoubleTextureCoordinates) {
+	}
+	if (isPPGETexture || !g_DoubleTextureCoordinates) {
 		// Refuse to load invalid-ly sized textures, which can happen through display list corruption.
 		// However, turns out some games uses huge textures for font rendering for no apparent reason.
 		// These will only work correctly in the top 512x512 part. So, I've increased the threshold quite a bit.
