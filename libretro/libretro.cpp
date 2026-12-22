@@ -53,6 +53,7 @@
 #include "Core/SaveState.h"
 #include "Core/System.h"
 #include "Core/Loaders.h"
+#include "Core/Util/PSARUnpack.h"
 #include "Core/CoreTiming.h"
 #include "Core/HW/Display.h"
 #include "Core/CwCheat.h"
@@ -139,6 +140,7 @@ namespace Libretro
    // The UMD drive, as the frontend sees it. An empty path is a slot with no disc.
    static std::vector<Path> g_discs;
    static unsigned g_discIndex = 0;
+   static bool g_startInXMB = false;
    static bool g_discEjected = false;
    std::string g_bootErrorString;
 
@@ -596,6 +598,10 @@ static void check_variables(CoreParameter &coreParam)
       }
    }
    SetVRMode(vrMode);
+
+   var.key = "ppsspp_start_in_xmb";
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      g_startInXMB = !strcmp(var.value, "enabled");
 
    var.key = "ppsspp_language";
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -1798,6 +1804,13 @@ namespace Libretro {
    static void ApplyColdBoot(CoreParameter *coreParam) {
       BootRequest boot;
       boot.fileToStart = g_loadedGame;
+      if (g_startInXMB && IsDiscImage(g_loadedGame)) {
+         const Path vshmain = GetVSHBootPath();
+         if (!vshmain.empty())
+            boot.fileToStart = vshmain;
+         else
+            WARN_LOG(Log::Boot, "No firmware with an XMB is installed, starting the game instead");
+      }
       // Homebrew stays what we boot, with the disc in the drive. Another disc replaces the one we loaded.
       if (IsXMB(boot.fileToStart) || !IsDiscImage(g_loadedGame))
          boot.mountIso = DiscInDrive();
