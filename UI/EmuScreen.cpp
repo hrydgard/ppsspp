@@ -1919,8 +1919,8 @@ ScreenRenderFlags EmuScreen::PreRender(ScreenRenderMode mode) {
 	}
 
 	using namespace Draw;
-	// The software renderer always renders buffered (see System.cpp), so it can't run inside the backbuffer pass.
-	skipBufferEffects_ = g_Config.bSkipBufferEffects && !g_Config.bSoftwareRendering;
+	// The software renderer always renders buffered, so it can't run inside the backbuffer pass. Check the GPU that's running: deleting the game config can change bSoftwareRendering mid-game.
+	skipBufferEffects_ = g_Config.bSkipBufferEffects && PSP_CoreParameter().gpuCore != GPUCORE_SOFTWARE;
 	UpdateGameOutput();
 	if (!skipBufferEffects_ && PSP_IsInited()) {
 		if (ShouldRunEmulation(mode)) {
