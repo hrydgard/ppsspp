@@ -2532,34 +2532,18 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 					// We're just going to do this the slow and easy way.
 					u32 srcLinePos = srcLineStartAddr;
 					u32 dstLinePos = dstLineStartAddr;
-					for (u32 i = 0; i < bytesToCopy; i += 64) {
-						u32 chunk = i + 64 > bytesToCopy ? bytesToCopy - i : 64;
-						u32 srcValid = Memory::ClampValidSizeAt(srcLinePos, chunk);
-						u32 dstValid = Memory::ClampValidSizeAt(dstLinePos, chunk);
+					u32 remaining = bytesToCopy;
+					while (remaining > 0) {
+						// Up to where either side wraps.
+						const u32 chunk = std::min(remaining, 64u);
+						const u32 size = std::min(Memory::ClampValidSizeAt(srcLinePos, chunk), Memory::ClampValidSizeAt(dstLinePos, chunk));
+						if (size == 0)
+							break;
+						notifyingMemmove(dstLinePos, srcLinePos, size);
 
-						// First chunk, for which both are valid.
-						u32 bothSize = std::min(srcValid, dstValid);
-						if (bothSize != 0)
-							notifyingMemmove(dstLinePos, srcLinePos, bothSize);
-
-						// Now, whichever side has more valid (or the rest, if only one side must wrap.)
-						u32 exclusiveSize = std::max(srcValid, dstValid) - bothSize;
-						if (exclusiveSize != 0 && srcValid >= dstValid) {
-							notifyingMemmove(PSP_GetVidMemBase(), srcLineStartAddr + bothSize, exclusiveSize);
-						} else if (exclusiveSize != 0 && srcValid < dstValid) {
-							notifyingMemmove(dstLineStartAddr + bothSize, PSP_GetVidMemBase(), exclusiveSize);
-						}
-
-						// Finally, if both src and dst wrapped, that portion.
-						u32 wrappedSize = chunk - bothSize - exclusiveSize;
-						if (wrappedSize != 0 && srcValid >= dstValid) {
-							notifyingMemmove(PSP_GetVidMemBase() + exclusiveSize, PSP_GetVidMemBase(), wrappedSize);
-						} else if (wrappedSize != 0 && srcValid < dstValid) {
-							notifyingMemmove(PSP_GetVidMemBase(), PSP_GetVidMemBase() + exclusiveSize, wrappedSize);
-						}
-
-						srcLinePos += chunk;
-						dstLinePos += chunk;
+						remaining -= size;
+						srcLinePos += size;
+						dstLinePos += size;
 						if ((srcLinePos & 0x04800000) == 0x04800000)
 							srcLinePos &= ~0x00800000;
 						if ((dstLinePos & 0x04800000) == 0x04800000)
