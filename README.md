@@ -57,7 +57,7 @@ What's new in 2.0.2
 - Graphics
   - Move the flat screen stereo support out of Developer Tools. Add a new separation setting, and its own settings page. It now works on Metal too ([#23553], [#23563])
   - VR: 3D in MotorStorm: Arctic Edge and Ultimate Ghosts 'n Goblins, by lvonasek ([#23515])
-  - GPU driver fixes: stray triangles across the screen on Mali with OpenGL ES 2.0, like in God of War: Ghost of Sparta ([#23560]), shaders failing to compile on Intel HD Graphics 2000 and 3000 with OpenGL ([#23571]), black holes in Tales of Phantasia on PowerVR with Vulkan ([#23583]), the sharp bilinear upscaling shader on Mali-400 ([#23577]), and older Intel, AMD and NVIDIA GPUs with Metal on Mac ([#23562])
+  - GPU driver fixes: stray triangles across the screen on Mali with OpenGL ES 2.0, like in God of War: Ghost of Sparta ([#23560]), shaders failing to compile on Intel HD Graphics 2000 and 3000 with OpenGL ([#23571]), the sharp bilinear upscaling shader on Mali-400 ([#23577]), and older Intel, AMD and NVIDIA GPUs with Metal on Mac ([#23562])
 
 - User interface
   - Cheats get an info button that shows what each line of a cheat does, and where in the game it writes ([#23532])
@@ -66,7 +66,7 @@ What's new in 2.0.2
 - Platform support
   - Android
     - Remote ISO can serve a folder on an SD card again, and touch control vibration works on more phones ([#23530])
-    - One UI fix, crash and ANR fixes from Google Play reports ([#23512], [#23513], [#23524], [#23525], [#23543], [#23561], [#23578])
+    - One UI fix, crash and ANR fixes from Google Play reports ([#23512], [#23513], [#23524], [#23525], [#23543], [#23561], [#23578], [#23591])
   - Meta Quest: the regular (non-VR) build no longer shows a black window ([#23568])
   - libretro: controller vibration reaches the frontend, by MisaelVieira93 ([#23587])
 
@@ -1025,6 +1025,6 @@ See [history.md](history.md).
 [#23576]: https://github.com/hrydgard/ppsspp/issues/23576 "Net: Warn about MAC addresses with the group bit set, seed the MAC generator properly"
 [#23577]: https://github.com/hrydgard/ppsspp/issues/23577 "Fix the sharp bilinear shader on older Mali GPUs, the savedata name check and callbacks during non-CB waits; remove stale reports"
 [#23578]: https://github.com/hrydgard/ppsspp/issues/23578 "Fix crashes in the memory view, immediate vertices, SpriteBorderFix and CoreTiming"
-[#23583]: https://github.com/hrydgard/ppsspp/issues/23583 "Vulkan: Work around stencil writes from discarded fragments on PowerVR Rogue"
 [#23587]: https://github.com/hrydgard/ppsspp/issues/23587 "libretro: forward emulated vibration to the frontend's rumble interface"
 [#23588]: https://github.com/hrydgard/ppsspp/issues/23588 "HLE: Keep the HLE sceMpeg and sceMp4 when the installed firmware is older than the game needs"
+[#23591]: https://github.com/hrydgard/ppsspp/issues/23591 "Fix crashes from the Play reports: Vulkan swapchain failures, Oboe disconnects, and a few more"
