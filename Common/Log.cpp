@@ -17,6 +17,7 @@
 
 #include <string>
 #include <mutex>
+#include <cstdlib>
 
 #include "ppsspp_config.h"
 
