@@ -9,6 +9,7 @@
 
 #include "Common/Log.h"
 #include "Common/System/System.h"
+#include "Common/Thread/ThreadUtil.h"
 #include "Core/Config.h"
 #include "Core/ConfigValues.h"
 #include "android/jni/OboeContext.h"
@@ -69,9 +70,18 @@ public:
 		return oboe::DataCallbackResult::Continue;
 	}
 
+	// On Oboe's error thread, which closes the stream next. See AudioControlThread for why it has to be attached.
+	void onErrorBeforeClose(oboe::AudioStream *stream, oboe::Result error) override {
+		AttachThreadToJNI();
+	}
+
 	// Oboe has already closed the stream by now. A disconnect (headphones unplugged, a Bluetooth
 	// device going away) means the route changed, so open a new stream on the new default device.
 	void onErrorAfterClose(oboe::AudioStream *stream, oboe::Result error) override {
+		// Attached in onErrorBeforeClose. Declared first, so that it detaches last.
+		struct Detacher {
+			~Detacher() { DetachThreadFromJNI(); }
+		} detacher;
 		// Deleting the stream can drop the last other reference to us, so these go after the lock is released.
 		std::shared_ptr<Streams> self = shared_from_this();
 		std::shared_ptr<oboe::AudioStream> dead;

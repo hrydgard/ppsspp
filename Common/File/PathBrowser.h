@@ -21,6 +21,7 @@ public:
 
 	void SetPath(const Path &path);
 	void Refresh() {
+		std::lock_guard<std::mutex> guard(pendingLock_);
 		HandlePath();
 	}
 	bool IsListingReady() const {

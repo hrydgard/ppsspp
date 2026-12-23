@@ -147,6 +147,9 @@ static bool ControlIdle(const AndroidAudioState *state) {
 // Applies the latest request, so a pause and resume that come in while a stream is still opening just cancel out.
 static void AudioControlThread(AndroidAudioState *state) {
 	SetCurrentThreadName("AudioControl");
+	// Closing an AAudio stream can release the last reference to a binder object that Java has also used. Android 8.1
+	// then deletes its Java reference on this thread, and crashes if the thread isn't attached.
+	AndroidJNIThreadContext jniContext;
 	std::unique_lock<std::mutex> lock(state->controlMutex);
 	while (true) {
 		state->controlCond.wait(lock, [state] { return state->exit || !ControlIdle(state); });

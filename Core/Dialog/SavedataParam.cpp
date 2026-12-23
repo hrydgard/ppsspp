@@ -1542,6 +1542,7 @@ void SavedataParam::Clear() {
 		saveDataList = NULL;
 		saveDataListCount = 0;
 	}
+	saveNameListDataCount = 0;
 	if (noSaveIcon)
 	{
 		delete noSaveIcon->texture;
