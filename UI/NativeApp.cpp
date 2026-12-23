@@ -1351,6 +1351,31 @@ void NativeShutdownGraphics(GraphicsContext *graphicsContext) {
 
 static void SendMouseDeltaAxis();
 
+// Reads out the focused view, or just its value if that's all that changed.
+static void SpeakFocusedView() {
+	static const UI::View *lastView = nullptr;
+	static std::string lastText;
+	static std::string lastValue;
+
+	const UI::View *view = System_GetPropertyBool(SYSPROP_SCREEN_READER_ACTIVE) ? UI::GetFocusedView() : nullptr;
+	const std::string text = view ? view->DescribeText() : "";
+	const std::string value = view ? view->DescribeValue() : "";
+	if (view == lastView && text == lastText && value == lastValue) {
+		return;
+	}
+
+	std::string spoken = value;
+	if (view != lastView || text != lastText) {
+		spoken = value.empty() ? text : text + ", " + value;
+	}
+	if (!spoken.empty()) {
+		System_ScreenReaderSpeak(spoken);
+	}
+	lastView = view;
+	lastText = text;
+	lastValue = value;
+}
+
 void NativeFrame(GraphicsContext *graphicsContext) {
 	PROFILE_END_FRAME();
 
@@ -1506,6 +1531,8 @@ void NativeFrame(GraphicsContext *graphicsContext) {
 	}
 
 	g_screenManager->Update();  // This must happen *after* input event processing!
+
+	SpeakFocusedView();
 
 	// Do this after g_screenManager.update() so we can receive setting changes before rendering.
 	{

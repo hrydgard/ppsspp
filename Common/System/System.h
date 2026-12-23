@@ -107,6 +107,8 @@ enum class SystemRequestType {
 	OPEN_DISPLAY_SETTINGS,
 
 	SET_SOFT_KEYBOARD_FORCED,
+
+	SCREEN_READER_SPEAK,
 };
 
 // Run a closure on the main thread. Used to safely implement UI that runs on another thread.
@@ -183,6 +185,7 @@ enum SystemProperty {
 	SYSPROP_SUPPORTS_HTTPS,
 
 	SYSPROP_DEBUGGER_PRESENT,
+	SYSPROP_SCREEN_READER_ACTIVE,
 
 	// Available as Int:
 	SYSPROP_SYSTEMVERSION,

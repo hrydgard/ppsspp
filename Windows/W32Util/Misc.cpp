@@ -5,12 +5,16 @@
 #include <shellapi.h>
 #include <commctrl.h>
 #include <ShlObj.h>
+#include <UIAutomationCore.h>
+#include <UIAutomationCoreApi.h>
 
 #include "Misc.h"
 #include "Common/Data/Encoding/Utf8.h"
 #include "Common/StringUtils.h"
 #include "Common/File/FileUtil.h"
 #include "Common/Log.h"
+
+#pragma comment(lib, "UIAutomationCore.lib")
 
 bool KeyDownAsync(int vkey) {
 #if PPSSPP_PLATFORM(UWP)
@@ -44,6 +48,78 @@ namespace W32Util
 			r.right,
 			y + 1
 		};
+	}
+
+	// Not SPI_GETSCREENREADER, since Narrator doesn't set it.
+	bool IsScreenReaderActive() {
+		return UiaClientsAreListening();
+	}
+
+	// Notifications have to come from a provider of our own, not directly from the window's host provider.
+	class NotificationProvider : public IRawElementProviderSimple {
+	public:
+		explicit NotificationProvider(HWND hwnd) : hwnd_(hwnd) {}
+		virtual ~NotificationProvider() {}
+
+		ULONG STDMETHODCALLTYPE AddRef() override {
+			return InterlockedIncrement(&refCount_);
+		}
+		ULONG STDMETHODCALLTYPE Release() override {
+			const ULONG count = InterlockedDecrement(&refCount_);
+			if (count == 0) {
+				delete this;
+			}
+			return count;
+		}
+		HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **object) override {
+			if (iid != __uuidof(IUnknown) && iid != __uuidof(IRawElementProviderSimple)) {
+				*object = nullptr;
+				return E_NOINTERFACE;
+			}
+			*object = static_cast<IRawElementProviderSimple *>(this);
+			AddRef();
+			return S_OK;
+		}
+
+		HRESULT STDMETHODCALLTYPE get_ProviderOptions(ProviderOptions *options) override {
+			*options = ProviderOptions_ServerSideProvider;
+			return S_OK;
+		}
+		HRESULT STDMETHODCALLTYPE GetPatternProvider(PATTERNID, IUnknown **provider) override {
+			*provider = nullptr;
+			return S_OK;
+		}
+		HRESULT STDMETHODCALLTYPE GetPropertyValue(PROPERTYID, VARIANT *value) override {
+			value->vt = VT_EMPTY;
+			return S_OK;
+		}
+		HRESULT STDMETHODCALLTYPE get_HostRawElementProvider(IRawElementProviderSimple **provider) override {
+			return UiaHostProviderFromHwnd(hwnd_, provider);
+		}
+
+	private:
+		HWND hwnd_;
+		LONG refCount_ = 1;
+	};
+
+	// NVDA, JAWS and Narrator all read UI Automation notifications.
+	void ScreenReaderSpeak(HWND hwnd, std::string_view text) {
+		// Needs Windows 10 1709.
+		typedef HRESULT(WINAPI *UiaRaiseNotificationEventFunc)(IRawElementProviderSimple *, int kind, int processing, BSTR, BSTR);
+		static const auto raiseNotificationEvent = (UiaRaiseNotificationEventFunc)GetProcAddress(GetModuleHandle(L"UIAutomationCore.dll"), "UiaRaiseNotificationEvent");
+		if (!raiseNotificationEvent) {
+			return;
+		}
+
+		NotificationProvider *provider = new NotificationProvider(hwnd);
+		constexpr int notificationKindOther = 4;
+		constexpr int notificationProcessingImportantMostRecent = 1;
+		BSTR displayString = SysAllocString(ConvertUTF8ToWString(text).c_str());
+		BSTR activityId = SysAllocString(L"PPSSPP");
+		raiseNotificationEvent(provider, notificationKindOther, notificationProcessingImportantMostRecent, displayString, activityId);
+		SysFreeString(activityId);
+		SysFreeString(displayString);
+		provider->Release();
 	}
 
 	void CenterWindow(HWND hwnd) {
