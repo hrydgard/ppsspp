@@ -687,13 +687,9 @@ bool Load_PSP_ELF_PBP(FileLoader *fileLoader, std::string_view discId, bool load
 	std::string finalName = ms_path + file;
 
 	std::string homebrewName = PSP_CoreParameter().fileToStart.ToVisualString();
-	std::size_t lslash = homebrewName.find_last_of('/');
-	std::size_t rslash = homebrewName.find_last_of('\\');
-	if (lslash != homebrewName.npos) {
-		homebrewName = homebrewName.substr(lslash + 1);
-	}
-	if (rslash != homebrewName.npos) {
-		homebrewName = homebrewName.substr(rslash + 1);
+	std::size_t slash = homebrewName.find_last_of("/\\");
+	if (slash != homebrewName.npos) {
+		homebrewName = homebrewName.substr(slash + 1);
 	}
 	std::string discID = g_paramSFO.GetDiscID();
 	std::string discVersion = g_paramSFO.GetValueString("DISC_VERSION");
