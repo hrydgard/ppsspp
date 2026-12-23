@@ -23,7 +23,7 @@
 
 #include "ppsspp_config.h"
 
-#if PPSSPP_PLATFORM(WINDOWS) && PPSSPP_ARCH(ARM64)
+#if PPSSPP_PLATFORM(WINDOWS) && PPSSPP_ARCH(ARM64) && defined(_MSC_VER)
 #include <arm64intr.h>
 #endif
 
@@ -57,7 +57,7 @@ MIPSDebugInterface *currentDebugMIPS = &debugr4k;
 #if PPSSPP_ARCH(ARM64)
 
 static inline u64 ARM64ReadFPCR() {
-#if PPSSPP_PLATFORM(WINDOWS)
+#if PPSSPP_PLATFORM(WINDOWS) && defined(_MSC_VER)
 	return _ReadStatusReg(ARM64_FPCR);
 #else
 	// TODO: Try __builtin_arm_get_fpcr()
@@ -68,7 +68,7 @@ static inline u64 ARM64ReadFPCR() {
 }
 
 static inline void ARM64WriteFPCR(u64 fpcr) {
-#if PPSSPP_PLATFORM(WINDOWS)
+#if PPSSPP_PLATFORM(WINDOWS) && defined(_MSC_VER)
 	_WriteStatusReg(ARM64_FPCR, fpcr);
 #else
 	// TODO: Try __builtin_arm_set_fpcr()

@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <thread>
 #include <cstring>
+#include <cstdlib>
 
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/TimeUtil.h"

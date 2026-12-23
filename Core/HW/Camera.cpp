@@ -18,6 +18,8 @@
 #include "Camera.h"
 #include "Core/Config.h"
 
+#include <cstdlib>
+
 #include "ext/jpge/jpge.h"
 
 void __cameraDummyImage(int width, int height, unsigned char** outData, int* outLen, bool red) {

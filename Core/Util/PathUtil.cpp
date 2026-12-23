@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <string_view>
+#include <cstdlib>
 
 #include "Common/File/Path.h"
 #include "Common/File/DirListing.h"
