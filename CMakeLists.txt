@@ -1433,6 +1433,7 @@ if(UNITTEST)
 		unittest/TestVertexJit.h
 		unittest/TestVFS.cpp
 		unittest/TestZipSlip.cpp
+		unittest/TestAchievements.cpp
 		unittest/TestPS1Eboot.cpp
 		unittest/TestLzrc.cpp
 		unittest/TestKirk.cpp
