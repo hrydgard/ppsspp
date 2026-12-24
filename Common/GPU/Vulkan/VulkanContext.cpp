@@ -1,6 +1,8 @@
 #define __STDC_LIMIT_MACROS
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstdint>
 #include <cstring>
@@ -2018,14 +2020,23 @@ void SPIRVCache::SaveIfDirty() {
 		}
 		path = path_;
 	}
-	FILE *f = File::OpenCFile(path, "wb");
+	// Written to a file of its own and moved into place, so that processes saving at once (headless runs in
+	// parallel) don't write over each other in one file.
+	char suffix[32];
+	snprintf(suffix, sizeof(suffix), ".%016llx.tmp", (unsigned long long)std::chrono::steady_clock::now().time_since_epoch().count());
+	const Path tempPath = path.WithExtraExtension(suffix);
+	FILE *f = File::OpenCFile(tempPath, "wb");
 	if (!f) {
 		return;
 	}
-	if (!Write(f)) {
+	bool ok = Write(f);
+	ok = fclose(f) == 0 && ok;
+	// Rename doesn't replace an existing file on Windows or for content URIs.
+	ok = ok && (File::Rename(tempPath, path) || (File::Delete(path) && File::Rename(tempPath, path)));
+	if (!ok) {
 		ERROR_LOG(Log::G3D, "Failed to write the SPIR-V cache, disk full?");
+		File::Delete(tempPath);
 	}
-	fclose(f);
 }
 
 bool GLSLtoSPV(const VkShaderStageFlagBits shader_type, const char *sourceCode, GLSLVariant variant,

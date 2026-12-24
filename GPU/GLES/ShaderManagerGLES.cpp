@@ -945,7 +945,8 @@ void ShaderManagerGLES::SaveCache(const Path &filename, DrawEngineGLES *drawEngi
 	// TODO: We shouldn't save the cache if we're just running a frame dump.
 
 	INFO_LOG(Log::G3D, "Saving the shader cache to '%s'", filename.c_str());
-	FILE *f = File::OpenCFile(filename, "wb");
+	Path tempFilename;
+	FILE *f = BeginShaderCacheSave(filename, &tempFilename);
 	if (!f) {
 		// Can't save, give up for now.
 		return;
@@ -978,9 +979,7 @@ void ShaderManagerGLES::SaveCache(const Path &filename, DrawEngineGLES *drawEngi
 		fwrite(&vsid, 1, sizeof(vsid), f);
 		fwrite(&fsid, 1, sizeof(fsid), f);
 	}
-	fclose(f);
-	if (!AppendShaderCacheChecksum(filename)) {
+	if (!FinishShaderCacheSave(f, true, tempFilename, filename)) {
 		ERROR_LOG(Log::G3D, "Failed to write the shader cache");
-		File::Delete(filename);
 	}
 }

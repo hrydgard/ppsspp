@@ -128,7 +128,8 @@ void GPU_Metal::SaveCache(const Path &filename) {
 	if (!g_Config.bShaderCache || !filename.Valid() || !draw_) {
 		return;
 	}
-	FILE *f = File::OpenCFile(filename, "wb");
+	Path tempFilename;
+	FILE *f = BeginShaderCacheSave(filename, &tempFilename);
 	if (!f) {
 		return;
 	}
@@ -143,13 +144,11 @@ void GPU_Metal::SaveCache(const Path &filename) {
 	bool ok = fwrite(&header, sizeof(header), 1, f) == 1;
 	ok = ok && shaderManagerMetal_->SaveCache(f);
 	ok = ok && drawEngine_->SavePipelines(f);
-	fclose(f);
-	ok = ok && AppendShaderCacheChecksum(filename);
+	ok = FinishShaderCacheSave(f, ok, tempFilename, filename);
 	if (ok) {
 		INFO_LOG(Log::G3D, "Saved Metal shader cache: %d vertex and %d fragment shaders, %d pipelines", header.numVertexShaders, header.numFragmentShaders, header.numPipelines);
 	} else {
 		ERROR_LOG(Log::G3D, "Failed to write the Metal shader cache, disk full?");
-		File::Delete(filename);
 	}
 }
 
