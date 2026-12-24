@@ -202,6 +202,7 @@ static void BuildGeneralPage(SettingsPage *page) {
 	page->Bool("Allow remote debugger", debuggerAllowed, &SetRemoteDebuggerAllowed).EnabledFunc([] {
 		return !WebServerStopping(WebServerFlags::DEBUGGER);
 	});
+	page->Setting(&g_Config.bRemoteDebuggerAnyOrigin).EnabledFunc(debuggerAllowed);
 	page->Setting(&g_Config.bRemoteDebuggerLocal).EnabledFunc(debuggerAllowed);
 
 	page->Header();

@@ -480,6 +480,8 @@ static constexpr ConfigSetting generalSettings[] = {
 	ConfigSetting("RemoteDebuggerOnStartup", SETTING(g_Config, bRemoteDebuggerOnStartup), false, CfgFlag::DEFAULT),
 	ConfigSetting("RemoteDebuggerLocal", SETTING(g_Config, bRemoteDebuggerLocal), false, CfgFlag::DEFAULT)
 		.Label(I18NCat::DEVELOPER, "Use locally hosted remote debugger"),
+	ConfigSetting("RemoteDebuggerAnyOrigin", SETTING(g_Config, bRemoteDebuggerAnyOrigin), false, CfgFlag::DEFAULT)
+		.Label(I18NCat::DEVELOPER, "Allow debugger connections from any origin"),
 	ConfigSetting("RemoteTab", SETTING(g_Config, bRemoteTab), false, CfgFlag::DEFAULT),
 	ConfigSetting("RemoteISOSharedDir", SETTING(g_Config, sRemoteISOSharedDir), "", CfgFlag::DEFAULT),
 	ConfigSetting("RemoteISOShareType", SETTING(g_Config, iRemoteISOShareType), (int)RemoteISOShareType::RECENT, CfgFlag::DEFAULT),

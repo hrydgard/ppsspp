@@ -43,7 +43,11 @@ This doc is a local reference, the user-facing documentation is on the website.
   `localhost`, `127.0.0.1` or `[::1]` on any port, pages served by this server
   itself by IP address (the `Origin` matches `Host`, as for the bundled UI; a
   hostname doesn't count, since DNS rebinding can point one at us), and
-  `ppsspp-debugger.unknownbrackets.org`. Anything else gets a 403.
+  `ppsspp-debugger.unknownbrackets.org`. Anything else gets a 403, unless
+  "Allow debugger connections from any origin" is ticked in Developer Tools
+  (`RemoteDebuggerAnyOrigin=True` under `[General]` in `ppsspp.ini`, off by
+  default). With it on, any web page open in a browser that can reach the
+  debugger can use it, so turn it off when it's not needed.
 - A client that stops reading gets dropped once 128 MB of responses are queued
   for it.
 - The debugger only actually does anything while `WebServerFlags::DEBUGGER`

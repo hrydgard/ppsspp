@@ -25,6 +25,7 @@
 #include "Common/StringUtils.h"
 #include "Common/Thread/ThreadUtil.h"
 #include "Common/TimeUtil.h"
+#include "Core/Config.h"
 #include "Core/Core.h"
 #include "Core/Debugger/WebSocket.h"
 #include "Core/Debugger/WebSocket/WebSocketUtils.h"
@@ -231,8 +232,11 @@ void WebSocketDebuggerTick() {
 
 // Browsers let any page open a WebSocket to localhost, and the debugger can write files and memory.
 // So only accept pages from this machine, from this server (the bundled UI), or the official web
-// debugger. Non-browser clients don't send an Origin.
+// debugger. Non-browser clients don't send an Origin. bRemoteDebuggerAnyOrigin turns the check off.
 static bool IsAllowedOrigin(const http::ServerRequest &request) {
+	if (g_Config.bRemoteDebuggerAnyOrigin) {
+		return true;
+	}
 	std::string origin;
 	if (!request.GetHeader("origin", &origin)) {
 		return true;
@@ -295,7 +299,7 @@ void HandleDebuggerRequest(const http::ServerRequest &request) {
 	if (!IsAllowedOrigin(request)) {
 		std::string origin;
 		request.GetHeader("origin", &origin);
-		WARN_LOG(Log::Debugger, "Rejected debugger connection from origin '%s'", origin.c_str());
+		WARN_LOG(Log::Debugger, "Rejected debugger connection from origin '%s' (RemoteDebuggerAnyOrigin is off)", origin.c_str());
 		request.WriteHttpResponseHeader("1.1", 403, -1, "text/plain");
 		request.Out()->Push("Origin not allowed.");
 		return;
