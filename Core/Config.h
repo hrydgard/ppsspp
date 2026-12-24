@@ -286,6 +286,7 @@ public:
 	int iRemoteISOShareType;
 	bool bRemoteDebuggerOnStartup;
 	bool bRemoteDebuggerLocal;
+	bool bRemoteDebuggerAnyOrigin;
 	bool bRemoteTab;
 	bool bMemStickInserted;
 	int iMemStickSizeGB;
