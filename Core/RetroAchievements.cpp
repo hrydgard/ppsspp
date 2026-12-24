@@ -234,22 +234,6 @@ rc_client_t *GetClient() {
 	return g_rcClient;
 }
 
-uint32_t GetClientID() {
-	for (const auto &iter : g_trackedClients) {
-		if (iter.second.client == g_rcClient && g_rcClient) {
-			return iter.first;
-		}
-	}
-	return 0;
-}
-
-void AbortAsync(uint32_t clientID, rc_client_async_handle_t *handle) {
-	auto iter = g_trackedClients.find(clientID);
-	if (iter != g_trackedClients.end()) {
-		rc_client_abort_async(iter->second.client, handle);
-	}
-}
-
 bool IsLoggedIn() {
 	return rc_client_get_user_info(g_rcClient) != nullptr && !g_isLoggingIn;
 }

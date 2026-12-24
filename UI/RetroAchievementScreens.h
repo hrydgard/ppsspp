@@ -69,6 +69,7 @@ protected:
 private:
 	void CreateLeaderboardTab(UI::LinearLayout *layout, const rc_client_leaderboard_t *leaderboard);
 	void FetchEntries();
+	void DropRequest();
 	void Poll();
 
 	int leaderboardID_;
@@ -80,8 +81,11 @@ private:
 
 	rc_client_leaderboard_entry_list_t *pendingEntryList_ = nullptr;
 
-	rc_client_async_handle_t *pendingAsyncCall_ = nullptr;
-	uint32_t pendingAsyncClientID_ = 0;  // The client pendingAsyncCall_ was made on.
+	// The callback of a request owns this. We clear the pointer when we no longer want the reply.
+	struct EntriesRequest {
+		RetroAchievementsLeaderboardScreen *screen;
+	};
+	EntriesRequest *request_ = nullptr;
 };
 
 class UIContext;
