@@ -125,7 +125,7 @@ IR-based (the "IR JIT" and "native IR backend" entries).
   that clobbered it (the dot product routine), a store of `$zero` stored garbage.
 - The IR frontend continues past conditional branches, so a block can now leave with a prefix
   pending at a mid-block exit. It doesn't continue then, as only the end of a block checks that.
-- Hardware answers 1, 2 (host agreement), 5, 7 (the interpreter and `vcmov`), 8, 9 and 10 below.
+- Hardware answers 1, 2 (host agreement), 4, 5, 7 (the interpreter and `vcmov`), 8, 9 and 10 below.
 - Branches and jumps in delay slots, which neither core ran as the hardware does
   (`tests/cpu/delayslot/branch`). The IR frontend now leaves such a pair to the interpreter
   (`CompileBranchPair()`, the `BranchPair` pseudo-op), so the cores share one implementation.
@@ -167,7 +167,7 @@ The `jit` columns were measured with the legacy JITs, since removed; `jit` is no
 | `cpu/cpu_alu/allegrex_encodings` | 1 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
 | `cpu/fpu/denormal` | 2 | 54 / 54 / 54 / 54 | 54 / 54 / 54 / 54 |
 | `cpu/vfpu/fcr31` | 2 | 50 / 50 / 50 / 51 | 50 / 50 / 50 / 51 |
-| `cpu/vfpu/signed_zero` | 4 | 14 / 37 / 37 / 37 | 14 / 37 / 36 / 37 |
+| `cpu/vfpu/signed_zero` (before the accurate dot product) | 4 | 14 / 37 / 37 / 37 | 14 / 37 / 36 / 37 |
 | `cpu/vfpu/nan_gen` | 7 | 51 / 51 / 57 / 57 | 51 / 51 / 51 / 54 |
 | `cpu/vfpu/undefined` | 4 | 0 / 6 / 3 / 6 | 0 / 6 / 9 / 6 |
 | `cpu/fpu/fpu_nan` | 2 | 0 / 0 / 0 / 0 | 4 / 4 / 4 / 4 |
@@ -207,10 +207,12 @@ sign.
    clumps, switching the host into round-to-nearest with flush-to-zero (inputs too) around a clump
    and back afterwards may be cheap enough; not tried yet. The ops that move to the accurate dot
    product get this right by themselves.
-4. **Signed zero from sums** (`signed_zero`). Every summing op returns +0 for a zero sum,
+4. **Signed zero from sums** (`signed_zero`, fixed). Every summing op returns +0 for a zero sum,
    whatever the signs of the products: vdot, vhdp, vfad, vavg, vdet, vcrsp, vqmul, vmmul, vtfm,
    vhtfm, at every size, including vfad of all -0. vcrs (a product per lane) and plain vadd keep
-   -0. The interpreter is right apart from vcrsp, vqmul and vtfm/vhtfm.
+   -0. The accurate dot product takes the sign from the integer sum, so an exact zero has
+   a clear sign bit. On x86-64 the interpreter, IR interpreter and IR JIT now match all 182
+   lines of the PSP recording.
 5. **vmin/vmax and denormals** (`fcr31`). Denormals compare equal to zero, a tie returns the
    second operand, and the result keeps the operand's bits (a denormal comes out unflushed). Fixed
    on every core with `vfpu_minmax_key()`, an integer key compared instead of the floats
