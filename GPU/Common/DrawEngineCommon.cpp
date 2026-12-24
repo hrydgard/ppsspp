@@ -1683,6 +1683,20 @@ bool DrawEngineCommon::CanUseHardwareTransform(int prim) const {
 	return !gstate.isModeThrough() && prim != GE_PRIM_RECTANGLES && prim > GE_PRIM_LINE_STRIP;
 }
 
+// Flat shading only changes the color, and only when it differs per vertex (a vertex color, or lighting). It reaches
+// the output through the RGB writes and the alpha and color tests (alpha and stencil writes come from the stencil
+// ops). Otherwise hardware transform can draw it, which gives a depth-only pass drawn flat the same depth as its
+// smooth color pass (Blade Dancer's ghost failed its EQUAL depth test against software transform's depth).
+bool DrawEngineCommon::NeedsProvokingVertex() const {
+	if (gstate.getShadeMode() != GE_SHADE_FLAT) {
+		return false;
+	}
+	if (!(lastVType_ & GE_VTYPE_COL_MASK) && !gstate.isLightingEnabled()) {
+		return false;
+	}
+	return gstate.isModeClear() || (gstate.pmskc & 0xFFFFFF) != 0xFFFFFF || gstate.isAlphaTestEnabled() || gstate.isColorTestEnabled();
+}
+
 bool DrawEngineCommon::DescribeCodePtr(const u8 *ptr, std::string &name) const {
 	if (!decJitCache_ || !decJitCache_->IsInSpace(ptr)) {
 		return false;

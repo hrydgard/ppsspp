@@ -670,7 +670,7 @@ void DrawEngineMetal::Flush() {
 	GEPrimitiveType prim = prevPrim_;
 
 	// Metal's provoking vertex is the first one, so flat shading goes through software transform.
-	bool provokingVertexOk = gstate.getShadeMode() != GE_SHADE_FLAT;
+	bool provokingVertexOk = !NeedsProvokingVertex();
 	bool useHWTransform = CanUseHardwareTransform(prim) && provokingVertexOk;
 	if (clipInfoFlags_ & ClipInfoFlags::Valid) {
 		if (clipInfoFlags_ & ClipInfoFlags::SoftClipCull) {
