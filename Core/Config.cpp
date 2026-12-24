@@ -1911,6 +1911,12 @@ void Config::Load(const char *iniFileName, const char *controllerIniFilename) {
 
 	// For iOS, issue #19211
 	TryUpdateSavedPath(&currentDirectory);
+	for (std::string *audioFile : { &sAchievementsUnlockAudioFile, &sAchievementsLeaderboardSubmitAudioFile }) {
+		Path path(*audioFile);
+		if (!path.empty() && TryUpdateSavedPath(&path)) {
+			*audioFile = path.ToString();
+		}
+	}
 
 	Section *log = iniFile.GetOrCreateSection(logSectionName);
 
