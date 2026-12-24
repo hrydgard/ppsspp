@@ -2037,8 +2037,8 @@ u32 sceNetAdhocInit(MIPSState *mips) {
 
 		// Extra instances use a MAC made from their instance number instead (see getLocalMac).
 		if (PPSSPP_ID <= 1 && !IsUsableMAC(g_Config.sMACAddress)) {
-			WARN_LOG(Log::sceNet, "MAC address %s can't be used for ad hoc (group bit set, zero or malformed)", g_Config.sMACAddress.c_str());
-			g_OSD.Show(OSDType::MESSAGE_WARNING, n->T("InvalidMacAddress", "Other players can't connect to this MAC address. Generate a new one in Networking settings."), 20.0f, "invalid mac warning");
+			WARN_LOG(Log::sceNet, "MAC address %s may not work for ad hoc (group bit set, broadcast, zero or malformed)", g_Config.sMACAddress.c_str());
+			g_OSD.Show(OSDType::MESSAGE_WARNING, n->T("InvalidMacAddress", "Some players may not be able to connect to this MAC address. Generate a new one in Networking settings."), 20.0f, "invalid mac warning");
 		}
 
 		if (g_Config.bEnableWlan) {
@@ -2199,7 +2199,10 @@ int NetAdhocPdpCreate(const char *mac, int port, int bufferSize, u32 flag, bool 
 
 	const SceNetEtherAddr *requestedMac = (const SceNetEtherAddr *)mac;
 	// These three failures use up a socket ID on a PSP (pspautotests net/adhoc/pdp).
-	if (adhocctlCurrentMode == ADHOCCTL_MODE_NONE || isZeroMAC(requestedMac) || (requestedMac->data[0] & 1) != 0) {
+	// Deliberately not like a PSP: other addresses with the group bit set (odd first byte) are let through. A
+	// PSP only takes its own MAC, which never has the bit set, but ours can (PPSSPP configs from before
+	// September 2020). The same goes for PtpOpen and PtpListen.
+	if (adhocctlCurrentMode == ADHOCCTL_MODE_NONE || isZeroMAC(requestedMac) || isBroadcastMAC(requestedMac)) {
 		DEBUG_LOG(Log::sceNet, "%s: invalid mac address supplied", __func__);
 		SkipAdhocSocketId();
 		return SCE_NET_ADHOC_ERROR_INVALID_ADDR;
@@ -2350,8 +2353,11 @@ int sceNetAdhocPdpSend(MIPSState *mips, int id, const char *mac, u32 port, void 
 	if (id <= 0 || id > MAX_SOCKET || adhocSockets[id - 1] == NULL) {
 		return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_INVALID_SOCKET_ID, "invalid socket id");
 	}
-	// Broadcast is the only multicast address allowed.
-	if (isZeroMAC(daddr) || ((daddr->data[0] & 1) != 0 && !isBroadcastMAC(daddr))) {
+	// Deliberately not like a PSP: it refuses every address with the group bit set (odd first byte) other than
+	// broadcast (pspautotests net/adhoc/pdp, "Multicast mac"). We also allow one that is ours or a known peer's,
+	// since PPSSPP configs from before September 2020 can have such a MAC.
+	uint32_t peerIP;
+	if (isZeroMAC(daddr) || ((daddr->data[0] & 1) != 0 && !isBroadcastMAC(daddr) && !resolveMAC(daddr, &peerIP))) {
 		return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_INVALID_ADDR, "invalid address");
 	}
 	if (dport == 0 || dport == 0xFFFF) {
@@ -4090,7 +4096,8 @@ static int sceNetAdhocPtpOpen(MIPSState *mips, const char *srcmac, int sport, co
 	if (saddr == NULL || daddr == NULL || flag != 0) {
 		return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_INVALID_ARG, "invalid arg");
 	}
-	if (netAdhocInited && (isZeroMAC(saddr) || (saddr->data[0] & 1) != 0 || isZeroMAC(daddr))) {
+	// Deliberately not like a PSP: a local MAC with the group bit set is let through (see NetAdhocPdpCreate).
+	if (netAdhocInited && (isZeroMAC(saddr) || isBroadcastMAC(saddr) || isZeroMAC(daddr))) {
 		SkipAdhocSocketId();
 		return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_INVALID_ADDR, "invalid address");
 	}
@@ -4563,7 +4570,8 @@ static int sceNetAdhocPtpListen(MIPSState *mips, const char *srcmac, int sport, 
 	if (saddr == NULL || flag != 0) {
 		return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_INVALID_ARG, "invalid arg");
 	}
-	if (netAdhocInited && (isZeroMAC(saddr) || (saddr->data[0] & 1) != 0)) {
+	// Deliberately not like a PSP: a local MAC with the group bit set is let through (see NetAdhocPdpCreate).
+	if (netAdhocInited && (isZeroMAC(saddr) || isBroadcastMAC(saddr))) {
 		return hleLogError(Log::sceNet, SCE_NET_ADHOC_ERROR_INVALID_ADDR, "invalid address");
 	}
 	// A PSP takes a buffer size of 0 or -1 (pspautotests net/adhoc/ptp, edges); give the host one segment's worth.

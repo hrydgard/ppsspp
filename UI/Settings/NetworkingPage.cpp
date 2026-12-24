@@ -67,8 +67,8 @@ MacAddressChooser::MacAddressChooser(RequesterToken token, Path gamePath, std::s
 	std::string initialValue = *value;
 	macInput_ = Add(new PopupTextInputChoice(token, value, title, g_Config.sMACAddress, 17, screenManager, new LinearLayoutParams(1.0f)));
 	macInput_->OnChange.Add([=](UI::EventParams &e) {
-		// Validate the chosen address, and restore to initialValue if bad.
-		if (!IsUsableMAC(*value)) {
+		// Restore to initialValue if bad. One that only has the group bit set is kept, with a notice.
+		if (!IsValidMAC(*value)) {
 			// TODO: Alert the user
 			*value = initialValue;
 		}
@@ -254,7 +254,7 @@ void BuildNetworkingSettings(SettingsPage *page) {
 	});
 	if (!IsUsableMAC(g_Config.sMACAddress)) {
 		page->Custom("BadMacAddress", [](UI::ViewGroup *parent) -> UI::View * {
-			NoticeView *notice = parent->Add(new NoticeView(NoticeLevel::WARN, T(I18NCat::NETWORKING, "BadMacAddress", "Multiplayer won't work with this MAC address. Randomize it to fix this. Some games' save files may depend on the old address."), ""));
+			NoticeView *notice = parent->Add(new NoticeView(NoticeLevel::WARN, T(I18NCat::NETWORKING, "BadMacAddress", "Some players may not be able to connect to this MAC address. Randomize it to fix this. Some games' save files may depend on the old address."), ""));
 			notice->SetWrapText(true);
 			return notice;
 		});

@@ -937,7 +937,10 @@ private:
 };
 
 std::string CreateRandMAC();
-// False for an address peers can't send to: malformed, all zero, or with the group bit set.
+// False for an address ad hoc can't work with at all: malformed, all zero, or broadcast.
+bool IsValidMAC(const std::string &str);
+// Also false if the group bit is set (odd first byte). Ours works with it, but a PSP and PPSSPP 2.0-2.0.2 refuse
+// to send to it. Only for warnings.
 bool IsUsableMAC(const std::string &str);
 std::string DefaultProAdhocServer();
 
