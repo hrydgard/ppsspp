@@ -456,8 +456,13 @@ bool TestParsers() {
 	EXPECT_TRUE(mac[4] == 254);
 	EXPECT_TRUE(mac[5] == 253);
 
-	// Group bit set (odd first byte): pspnet_adhoc rejects it as a destination.
+	// Group bit set (odd first byte): allowed, but gets a warning.
+	EXPECT_TRUE(IsValidMAC(macstr));
 	EXPECT_FALSE(IsUsableMAC(macstr));
+	EXPECT_FALSE(IsValidMAC("ff:ff:ff:ff:ff:ff"));
+	EXPECT_FALSE(IsValidMAC("00:00:00:00:00:00"));
+	EXPECT_FALSE(IsValidMAC("00:1d:0d:12:34"));
+	EXPECT_TRUE(IsValidMAC("ff:ff:ff:ff:ff:fe"));
 	EXPECT_FALSE(IsUsableMAC("ff:ff:ff:ff:ff:ff"));
 	EXPECT_FALSE(IsUsableMAC("00:00:00:00:00:00"));
 	EXPECT_FALSE(IsUsableMAC("00:1d:0d:12:34"));

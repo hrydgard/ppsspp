@@ -159,17 +159,21 @@ int DefaultDepthRaster() {
 #endif
 }
 
-bool IsUsableMAC(const std::string &str) {
+bool IsValidMAC(const std::string &str) {
 	uint8_t mac[6];
 	if (str.size() != 17 || !ParseMacAddress(str, mac)) {
 		return false;
 	}
-	// The firmware's pspnet_adhoc refuses any address with the group (multicast) bit set, other than
-	// broadcast, so peers can't PDP send or PTP connect to it.
-	if (mac[0] & 1) {
-		return false;
-	}
-	return mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5];
+	const bool zero = (mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5]) == 0;
+	const bool broadcast = (mac[0] & mac[1] & mac[2] & mac[3] & mac[4] & mac[5]) == 0xFF;
+	return !zero && !broadcast;
+}
+
+bool IsUsableMAC(const std::string &str) {
+	uint8_t mac[6];
+	// A PSP refuses to PDP send to an address with the group (multicast) bit set, other than broadcast
+	// (pspautotests net/adhoc/pdp).
+	return IsValidMAC(str) && ParseMacAddress(str, mac) && (mac[0] & 1) == 0;
 }
 
 std::string CreateRandMAC() {
