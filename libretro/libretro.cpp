@@ -133,6 +133,16 @@ namespace Libretro
    bool g_pendingBoot = false;
    std::string g_bootErrorString;
 
+   struct PendingCheat {
+      unsigned index;
+      bool enabled;
+      std::string code;
+   };
+   static struct {
+      bool reset = false;
+      std::vector<PendingCheat> codes;
+   } pendingCheats;
+
    // Rumble: hand PPSSPP's emulated vibration (set by the CwCheat 0xA0/0xA1
    // codes, which plugins can drive by writing to RAM) to the frontend.
    static retro_rumble_interface rumble{};
@@ -1594,6 +1604,7 @@ namespace Libretro {
             sleep_ms(1, "libretro-boot-drain");
          g_pendingBoot = false;
       }
+      pendingCheats = {};
       // A state queued for the boot is stale now.
       free(unserialize_data);
       unserialize_data = nullptr;
@@ -1847,6 +1858,7 @@ void retro_run(void) {
       switch (state) {
       case BootState::Failed:
          g_pendingBoot = false;
+         pendingCheats = {};
          ERROR_LOG(Log::Boot, "%s", g_bootErrorString.c_str());
          environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
          return;
@@ -1869,6 +1881,15 @@ void retro_run(void) {
       coreState = CORE_RUNNING_CPU;
       g_bootErrorString.clear();
       g_pendingBoot = false;
+
+      // RetroArch sends a reset even with no codes. Leave the game's own INI alone in that case.
+      if (pendingCheats.reset && !pendingCheats.codes.empty()) {
+         retro_cheat_reset();
+      }
+      for (const auto &cheat : pendingCheats.codes) {
+         retro_cheat_set(cheat.index, cheat.enabled, cheat.code.c_str());
+      }
+      pendingCheats = {};
 
       if (unserialize_data) {
          retro_unserialize(unserialize_data, unserialize_size);
@@ -2019,6 +2040,13 @@ size_t retro_get_memory_size(unsigned id)
 }
 
 void retro_cheat_reset(void) {
+   // The loader is still filling in g_paramSFO during boot. GetDiscID() would cache a fake ID.
+   if (!PSP_IsInited()) {
+      pendingCheats.codes.clear();
+      pendingCheats.reset = g_pendingBoot;
+      return;
+   }
+
    // Init Cheat Engine
    CWCheatEngine cheatEngineObj(g_paramSFO.GetDiscID());
    CWCheatEngine *cheatEngine = &cheatEngineObj;
@@ -2042,6 +2070,16 @@ void retro_cheat_reset(void) {
 }
 
 void retro_cheat_set(unsigned index, bool enabled, const char *code) {
+   if (!code) {
+      return;
+   }
+   if (!PSP_IsInited()) {
+      if (g_pendingBoot) {
+         pendingCheats.codes.push_back({index, enabled, code});
+      }
+      return;
+   }
+
    // Initialize Cheat Engine
    CWCheatEngine cheatEngineObj(g_paramSFO.GetDiscID());
    CWCheatEngine *cheatEngine = &cheatEngineObj;
@@ -2088,6 +2126,9 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code) {
    }
 
    // Add or Replace the Cheat
+   if (cheats.empty()) {
+      cheats.emplace_back();
+   }
    if (index + 1 < cheats.size()) {
       cheats[index + 1]=cheat.str();
    } else {
@@ -2098,8 +2139,9 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code) {
    FILE *outFile = File::OpenCFile(file, "wb");
    if (outFile != nullptr) {
       fprintf(outFile, "_S %s\n", g_paramSFO.GetDiscID().c_str());
-      for (const std::string &cheat : cheats) {
-         fprintf(outFile, "_C%s\n", cheat.c_str());
+      // The first split field is the header, so cheat index 0 starts at field 1.
+      for (size_t i = 1; i < cheats.size(); ++i) {
+         fprintf(outFile, "_C%s\n", cheats[i].c_str());
       }
       fclose(outFile);
    }
