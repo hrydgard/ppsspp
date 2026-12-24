@@ -121,7 +121,8 @@ int sceKernelSysClock2USec(u32 sysclockPtr, u32 highPtr, u32 lowPtr) {
 	}
 	u64 time = Memory::ReadUnchecked_U64(sysclockPtr);
 	u32 highResult = (u32)(time / 1000000);
-	u32 lowResult = (u32)(time % 1000000);
+	// Without a pointer for the seconds, they stay in the microseconds (pspautotests misc/timeconv).
+	u32 lowResult = (u32)(highPtr != 0 ? time % 1000000 : time);
 	if (Memory::IsValid4AlignedAddress(highPtr))
 		Memory::WriteUnchecked_U32(highResult, highPtr);
 	if (Memory::IsValid4AlignedAddress(lowPtr))
