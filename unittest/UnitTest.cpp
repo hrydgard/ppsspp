@@ -125,6 +125,7 @@
 #include "Core/FileLoaders/CachingFileLoader.h"
 #include "Core/FileSystems/FileSystem.h"
 #include "Core/FileSystems/ISOFileSystem.h"
+#include "Core/FileSystems/VirtualDiscFileSystem.h"
 #include "Core/FileSystems/DirectoryFileSystem.h"
 #include "Core/FileSystems/MetaFileSystem.h"
 #include "Core/SaveState.h"
@@ -4360,6 +4361,206 @@ bool TestUmdDiscType() {
 	return true;
 }
 
+static void WriteBothEndian32(u8 *dst, u32 v) {
+	dst[0] = v & 0xFF;
+	dst[1] = (v >> 8) & 0xFF;
+	dst[2] = (v >> 16) & 0xFF;
+	dst[3] = (v >> 24) & 0xFF;
+	dst[4] = (v >> 24) & 0xFF;
+	dst[5] = (v >> 16) & 0xFF;
+	dst[6] = (v >> 8) & 0xFF;
+	dst[7] = v & 0xFF;
+}
+
+static void WriteBothEndian16(u8 *dst, u16 v) {
+	dst[0] = v & 0xFF;
+	dst[1] = (v >> 8) & 0xFF;
+	dst[2] = (v >> 8) & 0xFF;
+	dst[3] = v & 0xFF;
+}
+
+class SyntheticISOBlockDevice : public BlockDevice {
+public:
+	SyntheticISOBlockDevice(u32 numBlocks) : BlockDevice(nullptr), sectors_(numBlocks * 2048, 0), numBlocks_(numBlocks) {
+		// Suppress OSD notification on simulated read errors (no FileLoader attached).
+		reportedError_ = true;
+
+		// Primary Volume Descriptor at sector 16.
+		u8 *pvd = &sectors_[16 * 2048];
+		pvd[0] = 1;
+		memcpy(pvd + 1, "CD001", 5);
+		pvd[6] = 1;
+		memcpy(pvd + 8, "PSP GAME", 8);
+		WriteBothEndian32(pvd + 80, numBlocks);
+		WriteBothEndian16(pvd + 120, 1);
+		WriteBothEndian16(pvd + 124, 1);
+		WriteBothEndian16(pvd + 128, 2048);
+
+		// Root directory record at PVD offset 156: sector 17, 2048 bytes.
+		u8 *rootRec = pvd + 156;
+		rootRec[0] = 34;
+		WriteBothEndian32(rootRec + 2, 17);
+		WriteBothEndian32(rootRec + 10, 2048);
+		rootRec[25] = 2;  // directory
+		WriteBothEndian16(rootRec + 28, 1);
+		rootRec[32] = 1;
+		rootRec[33] = 0;
+
+		// Root directory sector 17: single file UMD_DATA.BIN at sector 18, 16 bytes.
+		u8 *dir = &sectors_[17 * 2048];
+		const char *name = "UMD_DATA.BIN";
+		const u8 nameLen = (u8)strlen(name);
+		const u8 recLen = (u8)((33 + nameLen + 1) & ~1);
+		dir[0] = recLen;
+		WriteBothEndian32(dir + 2, 18);
+		WriteBothEndian32(dir + 10, 16);
+		dir[25] = 0;  // file
+		WriteBothEndian16(dir + 28, 1);
+		dir[32] = nameLen;
+		memcpy(dir + 33, name, nameLen);
+
+		// Payload at sector 18.
+		memcpy(&sectors_[18 * 2048], "TEST-00001|0001\0", 16);
+	}
+
+	bool ReadBlock(int blockNumber, u8 *outPtr, bool uncached = false) override {
+		if (failBlock16 && blockNumber == 16) {
+			return false;
+		}
+		if (blockNumber < 0 || (u32)blockNumber >= numBlocks_) {
+			return false;
+		}
+		memcpy(outPtr, &sectors_[(size_t)blockNumber * 2048], 2048);
+		return true;
+	}
+	u32 GetNumBlocks() const override { return numBlocks_; }
+	bool IsDisc() const override { return true; }
+
+	const u8 *SectorData(u32 sector) const { return &sectors_[(size_t)sector * 2048]; }
+	bool failBlock16 = false;
+
+private:
+	std::vector<u8> sectors_;
+	u32 numBlocks_;
+};
+
+static bool CheckISOIoctl() {
+	const u32 inAddr = 0x08900000;
+	const u32 outAddr = 0x08901000;
+	int usec = 0;
+
+	// ISOFileSystem tests.
+	{
+		auto bd = std::make_shared<SyntheticISOBlockDevice>(20);
+		SequentialHandleAllocator handles;
+		ISOFileSystem iso(&handles, bd);
+		EXPECT_TRUE(iso.Error().empty());
+
+		const int fd = iso.OpenFile("/UMD_DATA.BIN", FILEACCESS_READ, "disc0:");
+		EXPECT_TRUE(fd > 0);
+
+		// Invalid handle returns BADF.
+		EXPECT_EQ_INT(iso.Ioctl(999999, 0x01010009, inAddr, 4, 0, 0, usec), (int)SCE_KERNEL_ERROR_BADF);
+
+		// 0x01010009 and 0x0101000A: valid sizes (inlen 4 and inlen 8 as seen in Disgaea 2).
+		for (u32 cmd : { 0x01010009u, 0x0101000Au }) {
+			Memory::WriteUnchecked_U32(0x10000, inAddr);
+			EXPECT_EQ_INT(iso.Ioctl(fd, cmd, inAddr, 4, 0, 0, usec), 0);
+			EXPECT_EQ_INT(iso.Ioctl(fd, cmd, inAddr, 8, 0, 0, usec), 0);
+			Memory::WriteUnchecked_U32(1, inAddr);
+			EXPECT_EQ_INT(iso.Ioctl(fd, cmd, inAddr, 4, 0, 0, usec), 0);
+
+			// Invalid input pointer, short inlen, and non-positive cache sizes.
+			EXPECT_EQ_INT(iso.Ioctl(fd, cmd, 0, 4, 0, 0, usec), (int)SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT);
+			EXPECT_EQ_INT(iso.Ioctl(fd, cmd, inAddr, 3, 0, 0, usec), (int)SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT);
+			Memory::WriteUnchecked_U32(0, inAddr);
+			EXPECT_EQ_INT(iso.Ioctl(fd, cmd, inAddr, 4, 0, 0, usec), (int)SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT);
+			Memory::WriteUnchecked_U32((u32)-1, inAddr);
+			EXPECT_EQ_INT(iso.Ioctl(fd, cmd, inAddr, 4, 0, 0, usec), (int)SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT);
+		}
+
+		// 0x01020001: reads ISO9660 primary volume descriptor (sector 16).
+		memset(Memory::GetPointerWriteUnchecked(outAddr), 0xCC, 0x800);
+		EXPECT_EQ_INT(iso.Ioctl(fd, 0x01020001, 0, 0, outAddr, 0x800, usec), 0);
+		EXPECT_TRUE(memcmp(Memory::GetPointerUnchecked(outAddr), bd->SectorData(16), 0x800) == 0);
+		EXPECT_EQ_INT(iso.Ioctl(fd, 0x01020001, 0, 0, outAddr, 0x7FF, usec), (int)SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT);
+		EXPECT_EQ_INT(iso.Ioctl(fd, 0x01020001, 0, 0, 0, 0x800, usec), (int)SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT);
+
+		bd->failBlock16 = true;
+		EXPECT_EQ_INT(iso.Ioctl(fd, 0x01020001, 0, 0, outAddr, 0x800, usec), (int)SCE_KERNEL_ERROR_ERRNO_IO_ERROR);
+		bd->failBlock16 = false;
+
+		iso.CloseFile(fd);
+
+		// Raw LBN open on disc0: (as used by Ys / Trails for 0x0101000A) is not block sector mode.
+		const int lbnFd = iso.OpenFile("/sce_lbn0x12_size0x10", FILEACCESS_READ, "disc0:");
+		EXPECT_TRUE(lbnFd > 0);
+		Memory::WriteUnchecked_U32(0x800, inAddr);
+		EXPECT_EQ_INT(iso.Ioctl(lbnFd, 0x0101000A, inAddr, 4, 0, 0, usec), 0);
+		EXPECT_EQ_INT(iso.Ioctl(lbnFd, 0x01010009, inAddr, 4, 0, 0, usec), 0);
+		iso.CloseFile(lbnFd);
+
+		// Block sector mode handle (umd0:) rejects ISOFS ioctls with FUNCTION_NOT_SUPPORTED.
+		const int blockFd = iso.OpenFile("", FILEACCESS_READ, "umd0:");
+		EXPECT_TRUE(blockFd > 0);
+		Memory::WriteUnchecked_U32(0x800, inAddr);
+		EXPECT_EQ_INT(iso.Ioctl(blockFd, 0x01010009, inAddr, 4, 0, 0, usec), (int)SCE_KERNEL_ERROR_ERRNO_FUNCTION_NOT_SUPPORTED);
+		EXPECT_EQ_INT(iso.Ioctl(blockFd, 0x0101000A, inAddr, 4, 0, 0, usec), (int)SCE_KERNEL_ERROR_ERRNO_FUNCTION_NOT_SUPPORTED);
+		EXPECT_EQ_INT(iso.Ioctl(blockFd, 0x01020001, 0, 0, outAddr, 0x800, usec), (int)SCE_KERNEL_ERROR_ERRNO_FUNCTION_NOT_SUPPORTED);
+		iso.CloseFile(blockFd);
+	}
+
+	// VirtualDiscFileSystem tests (loose extracted disc directory).
+	{
+		const Path root = UnitTestTempPath("unittest_vdisc_ioctl");
+		File::DeleteDirRecursively(root);
+		EXPECT_TRUE(File::CreateFullPath(root));
+		EXPECT_TRUE(File::WriteStringToFile(false, "TEST-00001|0001", root / "UMD_DATA.BIN"));
+
+		SequentialHandleAllocator handles;
+		VirtualDiscFileSystem vdisc(&handles, root);
+
+		const int fd = vdisc.OpenFile("/UMD_DATA.BIN", FILEACCESS_READ, "disc0:");
+		EXPECT_TRUE(fd > 0);
+		EXPECT_EQ_INT(vdisc.Ioctl(999999, 0x01010009, inAddr, 4, 0, 0, usec), (int)SCE_KERNEL_ERROR_BADF);
+
+		for (u32 cmd : { 0x01010009u, 0x0101000Au }) {
+			Memory::WriteUnchecked_U32(0x2000, inAddr);
+			EXPECT_EQ_INT(vdisc.Ioctl(fd, cmd, inAddr, 4, 0, 0, usec), 0);
+			EXPECT_EQ_INT(vdisc.Ioctl(fd, cmd, 0, 4, 0, 0, usec), (int)SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT);
+			EXPECT_EQ_INT(vdisc.Ioctl(fd, cmd, inAddr, 2, 0, 0, usec), (int)SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT);
+			Memory::WriteUnchecked_U32(0, inAddr);
+			EXPECT_EQ_INT(vdisc.Ioctl(fd, cmd, inAddr, 4, 0, 0, usec), (int)SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT);
+		}
+
+		// No ISO9660 volume descriptor on a loose directory.
+		EXPECT_EQ_INT(vdisc.Ioctl(fd, 0x01020001, 0, 0, outAddr, 0x800, usec), (int)SCE_KERNEL_ERROR_ERRNO_FUNCTION_NOT_SUPPORTED);
+		vdisc.CloseFile(fd);
+
+		const int blockFd = vdisc.OpenFile("", FILEACCESS_READ, "umd0:");
+		EXPECT_TRUE(blockFd > 0);
+		Memory::WriteUnchecked_U32(0x800, inAddr);
+		EXPECT_EQ_INT(vdisc.Ioctl(blockFd, 0x01010009, inAddr, 4, 0, 0, usec), (int)SCE_KERNEL_ERROR_ERRNO_FUNCTION_NOT_SUPPORTED);
+		EXPECT_EQ_INT(vdisc.Ioctl(blockFd, 0x0101000A, inAddr, 4, 0, 0, usec), (int)SCE_KERNEL_ERROR_ERRNO_FUNCTION_NOT_SUPPORTED);
+		vdisc.CloseFile(blockFd);
+
+		File::DeleteDirRecursively(root);
+	}
+
+	return true;
+}
+
+static bool TestISOIoctl() {
+	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE;
+	if (!Memory::Init(Memory::MemMapSetupFlags::Default)) {
+		printf("Memory::Init failed\n");
+		return false;
+	}
+	const bool success = CheckISOIoctl();
+	Memory::Shutdown();
+	return success;
+}
+
 bool TestDirectoryFileSystemRemove() {
 	const Path root = UnitTestTempPath("unittest_dirfs_remove");
 	File::DeleteDirRecursively(root);
@@ -5593,6 +5794,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(FatShortNames),
 	TEST_ITEM(GEDumpGameID),
 	TEST_ITEM(UmdDiscType),
+	TEST_ITEM(ISOIoctl),
 	TEST_ITEM(DirectoryFileSystemRemove),
 	TEST_ITEM(QueueBuf),
 	TEST_ITEM(RequestManager),
