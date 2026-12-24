@@ -25,6 +25,7 @@
 
 #include "Common/Net/HTTPClient.h"
 #include "Common/Net/HTTPServer.h"
+#include "Common/Net/Resolve.h"
 #include "Common/Net/Sinks.h"
 #include "Common/StringUtils.h"
 #include "Common/System/NativeApp.h"
@@ -134,6 +135,9 @@ static bool RunLoginTests() {
 bool TestAchievementsLogin() {
 	g_releaseOldToken = false;
 	g_oldTokenResponses = 0;
+
+	// Sockets don't work on Windows without this.
+	net::Init();
 
 	http::Server server(new NewThreadExecutor());
 	server.SetFallbackHandler(&HandleLogin);
