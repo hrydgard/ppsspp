@@ -651,13 +651,8 @@ public:
 	void Insert(VkShaderStageFlagBits stage, GLSLVariant variant, const char *source, const std::vector<uint32_t> &spirv);
 	void Clear();
 
-	// For a cache stored inside another file. Read replaces the contents; Write can skip entries that
-	// haven't been looked up or inserted since, so that ones nothing uses anymore age out.
-	bool Read(FILE *f);
-	bool Write(FILE *f, bool onlyUsed);
-
-	// For a cache with a file of its own, loaded on the first lookup. If it has grown to maxEntries,
-	// it's flushed on load and starts over.
+	// The cache's file, loaded on the first lookup. If it has grown to maxEntries, it's flushed on load
+	// and starts over.
 	void SetPath(const Path &path, int maxEntries);
 	void SaveIfDirty();
 
@@ -672,24 +667,20 @@ private:
 	struct KeyHash {
 		size_t operator()(const Key &key) const { return key.hash; }
 	};
-	struct Entry {
-		std::vector<uint32_t> spirv;
-		bool used = false;
-	};
 	static Key MakeKey(VkShaderStageFlagBits stage, GLSLVariant variant, const char *source);
 	bool ReadLocked(FILE *f);
+	bool Write(FILE *f);
 	void LoadIfNeededLocked();
 
 	std::mutex mutex_;
-	std::unordered_map<Key, Entry, KeyHash> entries_;
+	std::unordered_map<Key, std::vector<uint32_t>, KeyHash> entries_;
 	Path path_;
 	int maxEntries_ = 0;
 	bool loaded_ = false;
 	bool dirty_ = false;
 };
 
-// For thin3d's and other fixed shaders. Game shaders use a cache of their own, stored with the rest of
-// the game's shader cache.
+// For thin3d's and other fixed shaders. Game shaders aren't cached as SPIR-V.
 extern SPIRVCache g_spirvCache;
 
 // With a cache, a shader found there skips glslang, and a newly compiled one is added to it.
