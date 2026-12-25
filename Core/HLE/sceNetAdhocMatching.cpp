@@ -2528,6 +2528,11 @@ int sceNetAdhocMatchingGetPoolStat(u32 poolstatPtr) {
 void __NetMatchingCallbacks() { //(int matchingId)
 	std::lock_guard<std::recursive_mutex> adhocGuard(adhocEvtMtx);
 	hleSkipDeadbeef();
+	if (__KernelGetCurThread() == 0) {
+		// The game's handler, which runs on this thread, stopped matching. That deleted the thread.
+		hleReSchedule("matching thread deleted");
+		return hleNoLogVoid();
+	}
 	// Note: Super Pocket Tennis / Thrillville Off the Rails seems to have a very short timeout (ie. ~5ms) while waiting for the event to arrived on the callback handler, but Lord of Arcana may not work well with 5ms (~3m or ~10ms seems to be good)
 	// Games with 4-players or more (ie. Gundam: Senjou No Kizuna Portable) will also need lower delay/latency (ie. ~3ms seems to be good, 2ms or lower doesn't work well) so MatchingEvents can be processed faster, thus won't be piling up in the queue.
 	// Using 3ms seems to fix Player list issue on StarWars The Force Unleashed.
