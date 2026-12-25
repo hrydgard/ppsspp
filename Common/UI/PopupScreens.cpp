@@ -1220,6 +1220,11 @@ std::string AbstractChoiceWithValueDisplay::DisplayedValueText(bool *shadow) con
 	return valueText;
 }
 
+std::string AbstractChoiceWithValueDisplay::DescribeValue() const {
+	bool shadow;
+	return DisplayedValueText(&shadow);
+}
+
 float AbstractChoiceWithValueDisplay::CalculateValueScale(const UIContext &dc, std::string_view valueText, float availWidth) const {
 	float actualWidth, actualHeight;
 	dc.MeasureTextRect(dc.GetTheme().uiFont, 1.0f, 1.0f, valueText, availWidth, &actualWidth, &actualHeight);

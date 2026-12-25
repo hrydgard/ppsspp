@@ -51,6 +51,7 @@ const char *RequestTypeAsString(SystemRequestType type) {
 	case SystemRequestType::IAP_RESTORE_PURCHASES: return "IAP_RESTORE_PURCHASES";
 	case SystemRequestType::IAP_MAKE_PURCHASE: return "IAP_MAKE_PURCHASE";
 	case SystemRequestType::SET_SOFT_KEYBOARD_FORCED: return "SET_SOFT_KEYBOARD_FORCED";
+	case SystemRequestType::SCREEN_READER_SPEAK: return "SCREEN_READER_SPEAK";
 	default: return "N/A";
 	}
 }

@@ -614,9 +614,48 @@ void Choice::Draw(UIContext &dc) {
 	}
 }
 
+// For choices and buttons that only have an icon.
+static std::string_view DescribeIcon(ImageID image) {
+	static const struct { ImageID image; std::string_view text; } icons[] = {
+		{ImageID("I_CHEVRON_LEFT"), "Back"},
+		{ImageID("I_CROSS"), "Dismiss"},
+		{ImageID("I_EDIT_TEXT"), "Edit"},
+		{ImageID("I_FILE_COPY"), "Copy to clipboard"},
+		{ImageID("I_GEAR"), "Settings"},
+		{ImageID("I_GRID"), "Grid"},
+		{ImageID("I_INFO"), "More info"},
+		{ImageID("I_ARROW_LEFT"), "Left"},
+		{ImageID("I_ARROW_RIGHT"), "Right"},
+		{ImageID("I_FOLDER_OPEN"), "Browse"},
+		{ImageID("I_KEYBOARD"), "Keyboard"},
+		{ImageID("I_LINK_OUT_QUESTION"), "Help"},
+		{ImageID("I_MINUS"), "Decrease"},
+		{ImageID("I_ROTATE_LEFT"), "Refresh"},
+		{ImageID("I_THREE_DOTS"), "More"},
+		{ImageID("I_MOVE"), "Move"},
+		{ImageID("I_PLUS"), "Add"},
+		{ImageID("I_RESIZE"), "Resize"},
+		{ImageID("I_SEARCH"), "Search"},
+		{ImageID("I_TRASHCAN"), "Delete"},
+	};
+	for (const auto &icon : icons) {
+		if (image == icon.image) {
+			return GetI18NCategory(I18NCat::DIALOG)->T(icon.text);
+		}
+	}
+	return "";
+}
+
 std::string Choice::DescribeText() const {
 	auto u = GetI18NCategory(I18NCat::UI_ELEMENTS);
-	return ApplySafeSubstitutions(u->T("%1 choice"), text_);
+	return ApplySafeSubstitutions(u->T("%1 choice"), text_.empty() ? DescribeIcon(image_) : text_);
+}
+
+std::string Choice::DescribeValue() const {
+	if (!selected_) {
+		return "";
+	}
+	return std::string(GetI18NCategory(I18NCat::UI_ELEMENTS)->T("Selected"));
 }
 
 InfoItem::InfoItem(std::string_view text, std::string_view rightText, LayoutParams *layoutParams)
@@ -930,6 +969,11 @@ std::string CheckBox::DescribeText() const {
 	return text;
 }
 
+std::string CheckBox::DescribeValue() const {
+	auto di = GetI18NCategory(I18NCat::DIALOG);
+	return std::string(Toggled() ? di->T("Enabled") : di->T("Disabled"));
+}
+
 void CheckBox::GetContentDimensions(const UIContext &dc, float &w, float &h) const {
 	GetContentDimensionsBySpec(dc, MeasureSpec(UNSPECIFIED), MeasureSpec(UNSPECIFIED), w, h);
 }
@@ -1039,7 +1083,7 @@ void Button::GetContentDimensions(const UIContext &dc, float &w, float &h) const
 
 std::string Button::DescribeText() const {
 	auto u = GetI18NCategory(I18NCat::UI_ELEMENTS);
-	return ApplySafeSubstitutions(u->T("%1 button"), GetText());
+	return ApplySafeSubstitutions(u->T("%1 button"), GetText().empty() ? DescribeIcon(imageID_) : GetText());
 }
 
 void Button::ClickInternal() {
@@ -1116,6 +1160,11 @@ void RadioButton::GetContentDimensions(const UIContext &dc, float &w, float &h) 
 std::string RadioButton::DescribeText() const {
 	auto u = GetI18NCategory(I18NCat::UI_ELEMENTS);
 	return ApplySafeSubstitutions(u->T("%1 radio button"), text_);
+}
+
+std::string RadioButton::DescribeValue() const {
+	auto di = GetI18NCategory(I18NCat::DIALOG);
+	return std::string(*value_ == thisButtonValue_ ? di->T("Enabled") : "");
 }
 
 void RadioButton::ClickInternal() {
@@ -1377,6 +1426,17 @@ void TextEdit::FocusChanged(FocusFlags focusFlags) {
 	}
 }
 
+std::string TextEdit::TextToDisplay(int end) const {
+	if (!passwordMasking_) {
+		return text_.substr(0, end);
+	}
+	int numChars = 0;
+	for (int i = 0; i < end; u8_inc(text_.c_str(), &i)) {
+		numChars++;
+	}
+	return std::string(numChars, '*');
+}
+
 void TextEdit::Draw(UIContext &dc) {
 	Bounds textBounds = bounds_.Inset(padding_.left, padding_.top, padding_.right, padding_.bottom);
 
@@ -1391,18 +1451,7 @@ void TextEdit::Draw(UIContext &dc) {
 
 	textBounds.x = textX - scrollPos_;
 
-	// What's shown of the text up to a byte offset. Masked, that's one star per character, not per byte.
-	auto displayPrefix = [this](int end) {
-		if (!passwordMasking_) {
-			return text_.substr(0, end);
-		}
-		int numChars = 0;
-		for (int i = 0; i < end; u8_inc(text_.c_str(), &i)) {
-			numChars++;
-		}
-		return std::string(numChars, '*');
-	};
-	const std::string textToDisplay = displayPrefix((int)text_.size());
+	const std::string textToDisplay = TextToDisplay((int)text_.size());
 
 	if (text_.empty()) {
 		if (placeholderText_.size()) {
@@ -1414,7 +1463,7 @@ void TextEdit::Draw(UIContext &dc) {
 	}
 
 	// Hack to find the caret position. Might want to find a better way...
-	dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, displayPrefix(caret_), &w, &h, ALIGN_VCENTER | ALIGN_LEFT | align_);
+	dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, TextToDisplay(caret_), &w, &h, ALIGN_VCENTER | ALIGN_LEFT | align_);
 	float caretX = w - scrollPos_;
 	if (caretX > origTextBounds.w) {
 		scrollPos_ += caretX - origTextBounds.w;
@@ -1428,7 +1477,7 @@ void TextEdit::Draw(UIContext &dc) {
 	if (selectAtX_ >= 0) {
 		caret_ = -1;
 		for (int i = 0; i <= text_.size(); ) {
-			dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, displayPrefix(i), &w, &h, ALIGN_VCENTER | ALIGN_LEFT | align_);
+			dc.MeasureText(dc.GetTheme().uiFont, 1.0f, 1.0f, TextToDisplay(i), &w, &h, ALIGN_VCENTER | ALIGN_LEFT | align_);
 			float charX = w - scrollPos_;
 			if (charX >= selectAtX_ - 3) {
 				caret_ = i;
@@ -1460,7 +1509,7 @@ void TextEdit::GetContentDimensions(const UIContext &dc, float &w, float &h) con
 
 std::string TextEdit::DescribeText() const {
 	auto u = GetI18NCategory(I18NCat::UI_ELEMENTS);
-	return ApplySafeSubstitutions(u->T("%1 text field"), GetText());
+	return ApplySafeSubstitutions(u->T("%1 text field"), TextToDisplay((int)text_.size()));
 }
 
 // Handles both windows and unix line endings.

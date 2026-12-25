@@ -507,6 +507,8 @@ bool System_GetPropertyBool(SystemProperty prop) {
 		return !g_Config.bDisableHTTPS;
 	case SYSPROP_DEBUGGER_PRESENT:
 		return IsDebuggerPresent();
+	case SYSPROP_SCREEN_READER_ACTIVE:
+		return W32Util::IsScreenReaderActive();
 	case SYSPROP_OK_BUTTON_LEFT:
 		return true;
 	case SYSPROP_CAN_READ_BATTERY_PERCENTAGE:
@@ -712,6 +714,9 @@ bool System_MakeRequest(SystemRequestType type, int requestId, const std::string
 		W32Util::CopyTextToClipboard(MainWindow::GetHWND(), param1);
 		return true;
 	}
+	case SystemRequestType::SCREEN_READER_SPEAK:
+		W32Util::ScreenReaderSpeak(MainWindow::GetHWND(), param1);
+		return true;
 	case SystemRequestType::SET_WINDOW_TITLE:
 	{
 		const char *name = System_GetPropertyBool(SYSPROP_APP_GOLD) ? "PPSSPP Gold " : "PPSSPP ";

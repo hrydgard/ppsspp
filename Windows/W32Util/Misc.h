@@ -9,6 +9,8 @@
 namespace W32Util {
 	void CenterWindow(HWND hwnd);
 	bool CopyTextToClipboard(HWND hwnd, std::string_view text);
+	bool IsScreenReaderActive();
+	void ScreenReaderSpeak(HWND hwnd, std::string_view text);
 	void MakeTopMost(HWND hwnd, bool topMost);
 	void ExitAndRestart(bool overrideArgs = false, const std::string &args = "");
 	void SpawnNewInstance(bool overrideArgs = false, const std::string &args = "");
