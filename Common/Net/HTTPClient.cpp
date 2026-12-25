@@ -405,26 +405,40 @@ int Client::SendRequestWithData(const char *method, const RequestParams &req, st
 int Client::ReadResponseHeaders(net::Buffer *readbuf, std::vector<std::string> &responseHeaders, net::RequestProgress *progress, std::string *statusLine) {
 	// Snarf all the data we can into RAM. A little unsafe but hey.
 	static constexpr float CANCEL_INTERVAL = 0.25f;
-	bool ready = false;
-	double endTimeout = time_now_d() + headerTimeout_;
-	while (!ready) {
-		if (progress && progress->cancelled && *progress->cancelled)
+	static constexpr size_t MAX_HEADER_SIZE = 256 * 1024;
+	const double endTimeout = time_now_d() + headerTimeout_;
+	// The headers can arrive in several packets, so read until the blank line that ends them.
+	while (true) {
+		if (progress && progress->cancelled && *progress->cancelled) {
 			return -1;
-		ready = fd_util::WaitUntilReady(sock(), CANCEL_INTERVAL, false);
-		if (!ready && time_now_d() > endTimeout) {
+		}
+		const bool ready = fd_util::WaitUntilReady(sock(), CANCEL_INTERVAL, false);
+		// Checked even when there's data, or a server sending a little at a time could keep us here.
+		if (time_now_d() > endTimeout) {
 			ERROR_LOG(Log::HTTP, "HTTP headers timed out");
 			return -1;
 		}
-	};
-	// Let's hope all the headers are available in a single packet...
-	if (readbuf->Read(sock(), 4096) < 0) {
-		ERROR_LOG(Log::HTTP, "Failed to read HTTP headers :(");
-		return -1;
-	}
-
-	if (readbuf->empty()) {
-		ERROR_LOG(Log::HTTP, "Empty HTTP header read buffer :(");
-		return -1;
+		if (!ready) {
+			continue;
+		}
+		const size_t sizeBefore = readbuf->size();
+		if (readbuf->Read(sock(), 4096) < 0) {
+			ERROR_LOG(Log::HTTP, "Failed to read HTTP headers :(");
+			return -1;
+		}
+		if (readbuf->size() == sizeBefore) {
+			ERROR_LOG(Log::HTTP, "Connection closed before the end of the HTTP headers");
+			return -1;
+		}
+		std::string received;
+		readbuf->PeekAll(&received);
+		if (received.find("\r\n\r\n") != std::string::npos) {
+			break;
+		}
+		if (received.size() > MAX_HEADER_SIZE) {
+			ERROR_LOG(Log::HTTP, "HTTP headers too large");
+			return -1;
+		}
 	}
 
 	// Grab the first header line that contains the http code.
