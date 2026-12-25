@@ -60,6 +60,7 @@ bool Buffer::FlushSocket(uintptr_t sock, double timeout, bool *cancelled) {
 
 bool Buffer::ReadAllWithProgress(int fd, int knownSize, RequestProgress *progress, size_t maxBytes) {
 	static constexpr float CANCEL_INTERVAL = 0.25f;
+	static constexpr double STALL_TIMEOUT = 30.0;  // seconds without receiving anything
 	std::vector<char> buf;
 	// We're non-blocking and reading from an OS buffer, so try to read as much as we can at a time.
 #if !PPSSPP_PLATFORM(SWITCH)
@@ -76,6 +77,7 @@ bool Buffer::ReadAllWithProgress(int fd, int knownSize, RequestProgress *progres
 	}
 
 	double st = time_now_d();
+	double lastReceived = st;
 	int64_t total = 0;
 	while (true) {
 		bool ready = false;
@@ -86,6 +88,10 @@ bool Buffer::ReadAllWithProgress(int fd, int knownSize, RequestProgress *progres
 			if (*progress->cancelled)
 				return false;
 			ready = fd_util::WaitUntilReady(fd, CANCEL_INTERVAL, false);
+			if (!ready && time_now_d() > lastReceived + STALL_TIMEOUT) {
+				ERROR_LOG(Log::IO, "Timed out waiting for more data");
+				return false;
+			}
 		}
 
 		int retval = recv(fd, &buf[0], buf.size(), MSG_NOSIGNAL);
@@ -107,6 +113,7 @@ bool Buffer::ReadAllWithProgress(int fd, int knownSize, RequestProgress *progres
 		char *p = Append((size_t)retval);
 		memcpy(p, &buf[0], retval);
 		total += retval;
+		lastReceived = time_now_d();
 		if (progress) {
 			progress->Update(total, knownSize, false);
 			progress->kBps = (float)(total / (time_now_d() - st)) / 1024.0f;
