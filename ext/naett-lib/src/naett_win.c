@@ -285,11 +285,20 @@ int naettPlatformInitRequest(InternalRequest* req) {
     }
 
     LPWSTR uaBuf = winFromUTF8(req->options.userAgent ? req->options.userAgent : NAETT_UA);
+    // PPSSPP: upstream passed WINHTTP_ACCESS_TYPE_NO_PROXY, ignoring Windows system proxy
+    // settings. AUTOMATIC_PROXY is Windows 8.1+ / UWP; fall back to DEFAULT_PROXY on Windows 7.
     req->session = WinHttpOpen(uaBuf,
-        WINHTTP_ACCESS_TYPE_NO_PROXY,
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,
         WINHTTP_NO_PROXY_BYPASS,
         WINHTTP_FLAG_ASYNC);
+    if (!req->session) {
+        req->session = WinHttpOpen(uaBuf,
+            WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+            WINHTTP_NO_PROXY_NAME,
+            WINHTTP_NO_PROXY_BYPASS,
+            WINHTTP_FLAG_ASYNC);
+    }
     free(uaBuf);
 
     if (!req->session) {
