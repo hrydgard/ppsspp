@@ -167,6 +167,17 @@ void ScreenManager::switchToNext() {
 	}
 	stack_.push_back(nextStack_.front());
 	nextStack_.front().screen->focusChanged(ScreenFocusChange::FOCUS_BECAME_TOP);
+	if (!old.empty()) {
+		// Popups pushed after switchScreen() were opened by the old screens (a tap queued in the same frame as
+		// Play, say), and their callbacks point at them.
+		for (size_t i = nextStack_.size() - 1; i > 0; --i) {
+			if (nextStack_[i].flags & LAYER_TRANSPARENT) {
+				WARN_LOG(Log::UI, "Closing a popup opened by a screen that was being replaced");
+				delete nextStack_[i].screen;
+				nextStack_.erase(nextStack_.begin() + i);
+			}
+		}
+	}
 	for (auto iter = old.rbegin(); iter != old.rend(); ++iter) {
 		delete iter->screen;
 	}

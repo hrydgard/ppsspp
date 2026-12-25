@@ -95,6 +95,7 @@
 #include "Common/ExceptionHandlerSetup.h"
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
+#include "Common/UI/ScreenManager.h"
 #include "Core/Config.h"
 #include "Core/ConfigSettings.h"
 #include "Core/ELF/ParamSFO.h"
@@ -5479,6 +5480,48 @@ static bool TestStereoResamplerExcessDrop() {
 	return true;
 }
 
+namespace {
+class FakeScreen : public Screen {
+public:
+	FakeScreen(int *alive, bool popup) : alive_(alive), popup_(popup) { ++*alive_; }
+	~FakeScreen() { --*alive_; }
+	ScreenRenderFlags render(ScreenRenderMode mode) override { return ScreenRenderFlags::NONE; }
+	bool touch(const TouchInput &touch) override { return false; }
+	bool key(const KeyInput &key) override { return false; }
+	void axis(const AxisInput &axis) override {}
+	const char *tag() const override { return "Fake"; }
+	bool isTransparent() const override { return popup_; }
+private:
+	int *alive_;
+	bool popup_;
+};
+}
+
+static bool TestScreenSwitch() {
+	int screens = 0;
+	int popups = 0;
+	{
+		ScreenManager sm;
+		// At startup, what's pushed after the switch goes on top of the new screen, even a popup.
+		sm.switchScreen(new FakeScreen(&screens, false));
+		sm.push(new FakeScreen(&popups, true));
+		sm.ProcessScreenSwitches();
+		EXPECT_EQ_INT(screens, 1);
+		EXPECT_EQ_INT(popups, 1);
+
+		// A popup opened after the switch belongs to a screen that's about to be deleted.
+		Screen *next = new FakeScreen(&screens, false);
+		sm.switchScreen(next);
+		sm.push(new FakeScreen(&popups, true));
+		sm.ProcessScreenSwitches();
+		EXPECT_EQ_INT(screens, 1);
+		EXPECT_EQ_INT(popups, 0);
+		EXPECT_TRUE(sm.topScreen() == next);
+	}
+	EXPECT_EQ_INT(screens, 0);
+	return true;
+}
+
 TestItem availableTests[] = {
 #if PPSSPP_ARCH(ARM64) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
 	TEST_ITEM(Arm64Emitter),
@@ -5540,6 +5583,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(CachingFileLoader),
 	TEST_ITEM(QuickTexHash),
 	TEST_ITEM(CLZ),
+	TEST_ITEM(ScreenSwitch),
 	TEST_ITEM(MemMap),
 	TEST_ITEM(BlockShadow),
 	TEST_ITEM(ShaderGenerators),
