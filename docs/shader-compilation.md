@@ -59,8 +59,9 @@ its data), and on MoltenVK all it saves is the SPIR-V to MSL step, so on Apple p
 ## The caches
 
 - **PPSSPP's per-game cache**, `PSP/SYSTEM/CACHE/<DISCID>.vkshadercache`. It holds the shader IDs and
-  pipeline keys the game used, plus their SPIR-V, and `GPU_Vulkan::LoadCache()` recompiles all of it
-  while the game boots. With it, Wipeout's 62 pipelines took 140 ms in total.
+  pipeline keys the game used, and `GPU_Vulkan::LoadCache()` recompiles all of it while the game
+  boots. Game shaders' SPIR-V isn't cached; thin3d's and the other fixed shaders' is, in
+  `vulkan_spirv.cache`. With it, Wipeout's 62 pipelines took 140 ms in total.
 - **macOS's Metal cache**, keyed by the MSL source. With it warm, even a run *without* PPSSPP's cache
   took about 100 ms for all 62 pipelines. So on the Mac, a second boot is cheap with or without our
   cache, and a shader one game compiled is cheap in the next game too. Only the first time a shader

@@ -42,7 +42,7 @@ class VulkanFragmentShader {
 public:
 	VulkanFragmentShader(const VulkanFragmentShader &) = delete;
 	VulkanFragmentShader &operator=(const VulkanFragmentShader &) = delete;
-	VulkanFragmentShader(VulkanContext *vulkan, FShaderID id, FragmentShaderFlags flags, const char *code, SPIRVCache *cache);
+	VulkanFragmentShader(VulkanContext *vulkan, FShaderID id, FragmentShaderFlags flags, const char *code);
 	~VulkanFragmentShader();
 
 	const std::string &source() const { return source_; }
@@ -67,7 +67,7 @@ class VulkanVertexShader {
 public:
 	VulkanVertexShader(const VulkanVertexShader &) = delete;
 	VulkanVertexShader &operator=(const VulkanVertexShader &) = delete;
-	VulkanVertexShader(VulkanContext *vulkan, VShaderID id, VertexShaderFlags flags, const char *code, bool useHWTransform, SPIRVCache *cache);
+	VulkanVertexShader(VulkanContext *vulkan, VShaderID id, VertexShaderFlags flags, const char *code, bool useHWTransform);
 	~VulkanVertexShader();
 
 	const std::string &source() const { return source_; }
@@ -153,9 +153,6 @@ private:
 	VSCache vsCache_;
 
 	char *codeBuffer_;
-
-	// The SPIR-V of this game's shaders, saved with the rest of its shader cache.
-	SPIRVCache spirvCache_;
 
 	uint64_t uboAlignment_;
 
