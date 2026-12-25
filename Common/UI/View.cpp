@@ -614,7 +614,7 @@ void Choice::Draw(UIContext &dc) {
 	}
 }
 
-// For choices that only have an icon.
+// For choices and buttons that only have an icon.
 static std::string_view DescribeIcon(ImageID image) {
 	static const struct { ImageID image; std::string_view text; } icons[] = {
 		{ImageID("I_CHEVRON_LEFT"), "Back"},
@@ -624,6 +624,14 @@ static std::string_view DescribeIcon(ImageID image) {
 		{ImageID("I_GEAR"), "Settings"},
 		{ImageID("I_GRID"), "Grid"},
 		{ImageID("I_INFO"), "More info"},
+		{ImageID("I_ARROW_LEFT"), "Left"},
+		{ImageID("I_ARROW_RIGHT"), "Right"},
+		{ImageID("I_FOLDER_OPEN"), "Browse"},
+		{ImageID("I_KEYBOARD"), "Keyboard"},
+		{ImageID("I_LINK_OUT_QUESTION"), "Help"},
+		{ImageID("I_MINUS"), "Decrease"},
+		{ImageID("I_ROTATE_LEFT"), "Refresh"},
+		{ImageID("I_THREE_DOTS"), "More"},
 		{ImageID("I_MOVE"), "Move"},
 		{ImageID("I_PLUS"), "Add"},
 		{ImageID("I_RESIZE"), "Resize"},
@@ -1068,7 +1076,7 @@ void Button::GetContentDimensions(const UIContext &dc, float &w, float &h) const
 
 std::string Button::DescribeText() const {
 	auto u = GetI18NCategory(I18NCat::UI_ELEMENTS);
-	return ApplySafeSubstitutions(u->T("%1 button"), GetText());
+	return ApplySafeSubstitutions(u->T("%1 button"), GetText().empty() ? DescribeIcon(imageID_) : GetText());
 }
 
 void Button::ClickInternal() {
