@@ -268,9 +268,7 @@ void RetroAchievementsListScreen::CreateTabs() {
 }
 
 RetroAchievementsLeaderboardScreen::~RetroAchievementsLeaderboardScreen() {
-	if (pendingAsyncCall_) {
-		Achievements::AbortAsync(pendingAsyncClientID_, pendingAsyncCall_);
-	}
+	DropRequest();
 	Poll();  // Gets rid of pendingEntryList_.
 	if (entryList_) {
 		rc_client_destroy_leaderboard_entry_list(entryList_);
@@ -282,11 +280,27 @@ RetroAchievementsLeaderboardScreen::RetroAchievementsLeaderboardScreen(const Pat
 	FetchEntries();
 }
 
+// We don't use rc_client_abort_async for this. rc_client only has a few slots for requests that can be aborted,
+// and doesn't return a handle when they're full.
+void RetroAchievementsLeaderboardScreen::DropRequest() {
+	if (request_) {
+		request_->screen = nullptr;
+		request_ = nullptr;
+	}
+}
+
 void RetroAchievementsLeaderboardScreen::FetchEntries() {
 	auto callback = [](int result, const char *error_message, rc_client_leaderboard_entry_list_t *list, rc_client_t *client, void *userdata) {
-		RetroAchievementsLeaderboardScreen *thiz = (RetroAchievementsLeaderboardScreen *)userdata;
-		// rc_client frees the handle after this returns, so it must not be aborted later.
-		thiz->pendingAsyncCall_ = nullptr;
+		std::unique_ptr<EntriesRequest> request((EntriesRequest *)userdata);
+		RetroAchievementsLeaderboardScreen *thiz = request->screen;
+		if (!thiz) {
+			// The screen is gone, or has made a newer request.
+			if (list) {
+				rc_client_destroy_leaderboard_entry_list(list);
+			}
+			return;
+		}
+		thiz->request_ = nullptr;
 		if (result != RC_OK) {
 			g_OSD.Show(OSDType::MESSAGE_ERROR, error_message ? error_message : "", 10.0f);
 			return;
@@ -297,20 +311,13 @@ void RetroAchievementsLeaderboardScreen::FetchEntries() {
 		thiz->pendingEntryList_ = list;
 	};
 
-	// An aborted request doesn't call back, so only the latest request can reach the callback.
-	if (pendingAsyncCall_) {
-		Achievements::AbortAsync(pendingAsyncClientID_, pendingAsyncCall_);
-		pendingAsyncCall_ = nullptr;
-	}
-
-	// Store the handle so the destructor can abort it if we're closed before the
-	// response arrives - without this, the callback above would run later against
-	// a freed `this`.
-	pendingAsyncClientID_ = Achievements::GetClientID();
+	DropRequest();
+	// The callback can be called before these return.
+	request_ = new EntriesRequest{ this };
 	if (nearMe_) {
-		pendingAsyncCall_ = rc_client_begin_fetch_leaderboard_entries_around_user(Achievements::GetClient(), leaderboardID_, 10, callback, this);
+		rc_client_begin_fetch_leaderboard_entries_around_user(Achievements::GetClient(), leaderboardID_, 10, callback, request_);
 	} else {
-		pendingAsyncCall_ = rc_client_begin_fetch_leaderboard_entries(Achievements::GetClient(), leaderboardID_, 0, 25, callback, this);
+		rc_client_begin_fetch_leaderboard_entries(Achievements::GetClient(), leaderboardID_, 0, 25, callback, request_);
 	}
 }
 

@@ -56,7 +56,13 @@ static Path GetGlobalCheatFilePath() {
 // Shows what a cheat does: each operation next to the lines it comes from.
 class CheatInfoScreen : public UI::PopupScreen {
 public:
-	CheatInfoScreen(const CheatFileInfo &info) : UI::PopupScreen(info.name, T(I18NCat::DIALOG, "Back")), info_(info) {}
+	CheatInfoScreen(const CheatFileInfo &info) : UI::PopupScreen(info.name, T(I18NCat::DIALOG, "Back")), info_(info) {
+		// Each line becomes several views, so extremely long cheats would run out of memory.
+		if (info_.lines.size() > MAX_LINES) {
+			info_.lines.resize(MAX_LINES);
+			truncated_ = true;
+		}
+	}
 
 	const char *tag() const override { return "CheatInfo"; }
 
@@ -107,10 +113,16 @@ protected:
 				noteView->SetTextColor(0xFFFFD080);
 			}
 		}
+		if (truncated_) {
+			content->Add(new TextView("..."));
+		}
 	}
 
 private:
+	static constexpr size_t MAX_LINES = 500;
+
 	CheatFileInfo info_;
+	bool truncated_ = false;
 };
 
 struct CheatDatabaseDownloadInfo {

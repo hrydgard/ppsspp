@@ -20,7 +20,9 @@ typedef void (*AttachDetachFunc)();
 
 void RegisterAttachDetach(AttachDetachFunc attach, AttachDetachFunc detach);
 
-// When you know that a thread potentially will make JNI calls, call this after setting its name.
+// Call this after setting the name of a thread that might make JNI calls, or that uses Android system APIs
+// (audio, camera, windows...). Those can call into Java themselves, and some crash if the thread isn't attached.
+// Prefer AndroidJNIThreadContext below, which also detaches.
 void AttachThreadToJNI();
 
 // Call when leaving threads. On Android, calls DetachCurrentThread.

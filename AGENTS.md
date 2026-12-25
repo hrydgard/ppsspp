@@ -232,6 +232,13 @@ UWP/PPSSPP_UWPMain.cpp
 android/jni/app-android.cpp
 libretro/libretro.cpp
 
+**Attach threads to JNI if they do anything Android-related.** Any thread, in shared code too, that does file I/O
+(paths can be content URIs), calls a `System_` function or uses an Android system API like AAudio needs an
+`AndroidJNIThreadContext` right after `SetCurrentThreadName()`, declared before any locks or objects whose
+destructors might need it. It does nothing on other platforms. It's needed even without JNI calls of our own: on
+Android 8.1, closing an AAudio stream on a thread that wasn't attached crashed inside the system's binder code. The
+same goes for callbacks on threads that a library like Oboe creates, if they open or close things.
+
 **Never include `Common/GPU/Vulkan/VulkanLoader.h` directly from `UI/`.** On Linux the Vulkan headers
 bring in X11, whose definitions (`Screen` among them) break `Common/UI/Screen.h`. Windows and Android
 builds don't show it, so it only fails on CI. The same goes for including UI headers (`View.h`, `Screen.h`) in a

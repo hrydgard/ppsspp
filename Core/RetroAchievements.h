@@ -72,13 +72,6 @@ bool RAIntegrationDirty();
 // Will of course return nullptr if not active.
 rc_client_t *GetClient();
 
-// Identifies the current client, for AbortAsync(). 0 if there is none.
-uint32_t GetClientID();
-// Aborts an async call made on the client GetClientID() returned when it was started. Shutdown() can
-// keep that client alive after GetClient() has moved on, so aborting on GetClient() could miss it.
-// Does nothing if the client is gone, since a destroyed client's callbacks don't run.
-void AbortAsync(uint32_t clientID, rc_client_async_handle_t *handle);
-
 void Initialize();
 void InitializeRAIntegration(void *windowHandle);  // This must be call after the main window exists.
 void UpdateSettings();
