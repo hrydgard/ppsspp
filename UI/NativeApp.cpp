@@ -1360,6 +1360,10 @@ static void SpeakFocusedView() {
 	const UI::View *view = System_GetPropertyBool(SYSPROP_SCREEN_READER_ACTIVE) ? UI::GetFocusedView() : nullptr;
 	const std::string text = view ? view->DescribeText() : "";
 	const std::string value = view ? view->DescribeValue() : "";
+	// Still loading, the real text follows.
+	if (text == "...") {
+		return;
+	}
 	if (view == lastView && text == lastText && value == lastValue) {
 		return;
 	}

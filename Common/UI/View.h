@@ -815,6 +815,7 @@ public:
 	void Draw(UIContext &dc) override;
 
 	std::string DescribeText() const override;
+	std::string DescribeValue() const override;
 	void SetCentered(bool c) {
 		centered_ = c;
 	}

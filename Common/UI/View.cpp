@@ -651,6 +651,13 @@ std::string Choice::DescribeText() const {
 	return ApplySafeSubstitutions(u->T("%1 choice"), text_.empty() ? DescribeIcon(image_) : text_);
 }
 
+std::string Choice::DescribeValue() const {
+	if (!selected_) {
+		return "";
+	}
+	return std::string(GetI18NCategory(I18NCat::UI_ELEMENTS)->T("Selected"));
+}
+
 InfoItem::InfoItem(std::string_view text, std::string_view rightText, LayoutParams *layoutParams)
 	: Item(layoutParams), text_(text), rightText_(rightText) {
 	// We set the colors later once we have a UIContext.
