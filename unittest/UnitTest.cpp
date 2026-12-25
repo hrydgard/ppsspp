@@ -160,7 +160,10 @@
 #if defined(_WIN32) && !PPSSPP_PLATFORM(UWP)
 #include "Common/Render/Text/draw_text_win.h"
 #endif
+#include "Common/Net/HTTPClient.h"
+#include "Common/Net/HTTPServer.h"
 #include "Common/Net/Resolve.h"
+#include "Common/Net/Sinks.h"
 
 #include "unittest/JitHarness.h"
 #include "unittest/TestVertexJit.h"
@@ -5522,6 +5525,52 @@ static bool TestScreenSwitch() {
 	return true;
 }
 
+// Sends the headers in two packets, split in the middle of a line.
+static void HandleSplitHeaders(const http::ServerRequest &request) {
+	request.Out()->Push("HTTP/1.1 200 OK\r\nServer: test\r\nContent-Le");
+	request.Out()->Flush();
+	sleep_ms(50, "test-http-split");
+	request.Out()->Push("ngth: 5\r\nConnection: close\r\n\r\nhello");
+	request.Out()->Flush();
+}
+
+static bool TestHTTPSplitHeaders() {
+	// Sockets don't work on Windows without this.
+	net::Init();
+
+	http::Server server(new NewThreadExecutor());
+	server.SetFallbackHandler(&HandleSplitHeaders);
+	EXPECT_TRUE(server.ListenLoopback(0, "http test"));
+	std::atomic<bool> stop{false};
+	std::thread serverThread([&] {
+		while (!stop) {
+			server.RunSlice(0.05);
+		}
+	});
+
+	http::Client client(nullptr);
+	client.SetDataTimeout(5.0);
+	bool cancelled = false;
+	net::RequestProgress progress(&cancelled);
+	std::vector<std::string> headers;
+	Buffer output;
+	int code = -1;
+	if (client.Resolve("127.0.0.1", server.Port()) && client.Connect()) {
+		code = client.GET(http::RequestParams("/split"), &output, headers, &progress);
+	}
+
+	stop = true;
+	serverThread.join();
+	server.Stop();
+
+	EXPECT_EQ_INT(code, 200);
+	EXPECT_EQ_INT((int)headers.size(), 3);
+	std::string body;
+	output.TakeAll(&body);
+	EXPECT_EQ_STR(body, std::string("hello"));
+	return true;
+}
+
 TestItem availableTests[] = {
 #if PPSSPP_ARCH(ARM64) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
 	TEST_ITEM(Arm64Emitter),
@@ -5651,6 +5700,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(SaveStatePeek),
 	TEST_ITEM(StereoResamplerExcessDrop),
 	TEST_ITEM(IconCacheLoad),
+	TEST_ITEM(HTTPSplitHeaders),
 };
 
 int main(int argc, const char *argv[]) {
