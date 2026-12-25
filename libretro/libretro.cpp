@@ -142,6 +142,10 @@ namespace Libretro
    static unsigned g_discIndex = 0;
    static bool g_startInXMB = false;
    static bool g_discEjected = false;
+
+   // What the frontend was last told.
+   static void *g_mappedRAM = nullptr;
+   static size_t g_mappedRAMSize = 0;
    std::string g_bootErrorString;
 
    struct PendingCheat {
@@ -1706,6 +1710,25 @@ namespace Libretro {
       pendingCheats = {};
    }
 
+   // Tells the frontend where the RAM is, if that changed. Every boot maps it again, maybe somewhere else,
+   // and achievements and cheats keep the pointer.
+   static void UpdateMemoryMap() {
+      void *ram = retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+      const size_t size = retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
+      if (!ram || (ram == g_mappedRAM && size == g_mappedRAMSize))
+         return;
+      g_mappedRAM = ram;
+      g_mappedRAMSize = size;
+
+      retro_memory_descriptor desc{};
+      desc.flags = RETRO_MEMDESC_SYSTEM_RAM;
+      desc.ptr = ram;
+      desc.start = PSP_GetKernelMemoryBase();
+      desc.len = size;
+      retro_memory_map map{ &desc, 1 };
+      environ_cb(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &map);
+   }
+
    static bool SetEjectState(bool ejected) {
       if (ejected != g_discEjected) {
          g_discEjected = ejected;
@@ -1961,6 +1984,7 @@ void retro_unload_game(void) {
 		ScopedContextLock contextLock;
 		Libretro::FinishPendingBoot();
 		pendingCheats = {};
+		g_mappedRAM = nullptr;
 		// A failed boot has already shut down.
 		if (PollBootState() != BootState::Off)
 			PSP_Shutdown(true);
@@ -1991,6 +2015,7 @@ void retro_reset(void) {
       environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
       return;
    }
+   UpdateMemoryMap();
    ApplyPendingCheats();
 }
 
@@ -2137,6 +2162,7 @@ void retro_run(void) {
       g_bootErrorString.clear();
       g_pendingBoot = false;
 
+      UpdateMemoryMap();
       ApplyPendingCheats();
 
       if (unserialize_data) {
@@ -2305,6 +2331,8 @@ bool retro_unserialize(const void *data, size_t size) {
       retVal = CChunkFileReader::LoadPtr((u8 *)data, size, state, &errorString)
          == CChunkFileReader::ERROR_NONE;
       SyncDrive();
+      // The state may have another RAM size.
+      UpdateMemoryMap();
    }
 
    if (useEmuThread)
