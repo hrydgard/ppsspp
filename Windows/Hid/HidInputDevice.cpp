@@ -21,6 +21,9 @@
 #include "Common/System/OSD.h"
 #include "Core/KeyMap.h"
 #include "Core/Config.h"
+#include "Core/Core.h"
+#include "Core/System.h"
+#include "Core/HLE/sceCtrl.h"
 
 struct HidStickMapping {
 	HidStickAxis stickAxis;
@@ -57,6 +60,7 @@ constexpr u16 NINTENDO_VID = 0x57e;
 constexpr u16 SWITCH_PRO_PID = 0x2009;
 constexpr u16 DS4_WIRELESS = 0x0BA0;
 constexpr u16 PS_CLASSIC = 0x0CDA;
+constexpr u16 DUALSENSE_EDGE = 0x0DF2;
 
 // We pick a few ones from here to support, let's add more later.
 // https://github.com/ds4windowsapp/DS4Windows/blob/65609b470f53a4f832fb07ac24085d3e28ec15bd/DS4Windows/DS4Library/DS4Devices.cs#L126
@@ -64,7 +68,7 @@ static const HIDControllerInfo g_psInfos[] = {
 	{SONY_VID, 0x05C4, HIDControllerType::DualShock, "DS4 v.1"},
 	{SONY_VID, 0x09CC, HIDControllerType::DualShock, "DS4 v.2"},
 	{SONY_VID, 0x0CE6, HIDControllerType::DualSense, "DualSense"},
-	{SONY_VID, 0x0DF2, HIDControllerType::DualSense, "DualSense Edge"},
+	{SONY_VID, DUALSENSE_EDGE, HIDControllerType::DualSense, "DualSense Edge"},
 	{SONY_VID, PS_CLASSIC, HIDControllerType::DualShock, "PS Classic"},
 	{NINTENDO_VID, SWITCH_PRO_PID, HIDControllerType::SwitchPro, "Switch Pro"},
 	// {PSSubType::DS4, DS4_WIRELESS},
@@ -176,6 +180,7 @@ void HidInputDevice::AddSupportedDevices(std::set<u32> *deviceVIDPIDs) {
 void HidInputDevice::Init() {}
 void HidInputDevice::Shutdown() {
 	if (controller_) {
+		StopRumble();
 		switch (subType_) {
 		case HIDControllerType::DualShock:
 			ShutdownDualShock(controller_, outReportSize_);
@@ -240,7 +245,41 @@ void HidInputDevice::Disconnect() {
 	controller_ = nullptr;
 	// Otherwise buttons held at disconnect aren't sent again on reconnect.
 	prevState_ = {};
+	rumbleLeft_ = 0;
+	rumbleRight_ = 0;
 	pollCount_ = POLL_FREQ;
+}
+
+void HidInputDevice::SetRumble(u8 left, u8 right) {
+	if (left == rumbleLeft_ && right == rumbleRight_) {
+		return;
+	}
+	SetDualSenseRumble(controller_, outReportSize_, rumbleV2_, left, right);
+	rumbleLeft_ = left;
+	rumbleRight_ = right;
+}
+
+void HidInputDevice::StopRumble() {
+	if (controller_ && subType_ == HIDControllerType::DualSense) {
+		SetRumble(0, 0);
+	}
+}
+
+void HidInputDevice::UpdateRumble() {
+	// Same rate limit as for XInput.
+	const double now = time_now_d();
+	if (now - lastRumbleTime_ < 1.0 / 64.0) {
+		return;
+	}
+	lastRumbleTime_ = now;
+
+	u8 left = 0;
+	u8 right = 0;
+	if (PSP_IsInited() && GetUIState() == UISTATE_INGAME && !Core_IsStepping()) {
+		left = sceCtrlGetLeftVibration() >> 8;
+		right = sceCtrlGetRightVibration() >> 8;
+	}
+	SetRumble(left, right);
 }
 
 int HidInputDevice::UpdateState() {
@@ -249,6 +288,7 @@ int HidInputDevice::UpdateState() {
 	if (!g_Config.bAllowHIDInput) {
 		// Don't keep the device open, or block the input thread reading it, when HID input is off.
 		if (controller_) {
+			StopRumble();
 			Disconnect();
 		}
 		return 0;
@@ -264,6 +304,9 @@ int HidInputDevice::UpdateState() {
 				controller_ = newController;
 				if (info) {
 					name_ = info->name;
+				}
+				if (subType_ == HIDControllerType::DualSense) {
+					rumbleV2_ = (info && info->productId == DUALSENSE_EDGE) || DualSenseHasRumbleV2(controller_);
 				}
 				KeyMap::NotifyPadConnected(deviceID, name_);
 			}
@@ -332,6 +375,10 @@ int HidInputDevice::UpdateState() {
 
 			if (state.accValid) {
 				NativeAccelerometer(state.accelerometer[0], state.accelerometer[1], state.accelerometer[2]);
+			}
+
+			if (subType_ == HIDControllerType::DualSense) {
+				UpdateRumble();
 			}
 
 			prevState_ = state;

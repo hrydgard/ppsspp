@@ -8,6 +8,10 @@
 
 #include <cstring>
 
+#include "Common/CommonWindows.h"
+
+#include <hidsdi.h>
+
 #include "Windows/Hid/DualShock.h"
 #include "Windows/Hid/DualSense.h"
 #include "Windows/Hid/HidInputDevice.h"
@@ -76,7 +80,9 @@ struct DualSenseOutputReport {
 	u8 pad[2];
 	u8 muteLED;
 	u8 micMute;  // 10
-	u8 other[32];
+	u8 other[30];
+	u8 flags3;
+	u8 other2;
 	u8 enableLightbar;
 	u8 fade;
 	u8 brightness;
@@ -119,7 +125,6 @@ static bool SendReport(HANDLE handle, const DualSenseOutputReport &report, int o
 		// We skip report.reportId because buffer[0] is already 0x31
 		// Copy everything after reportId into buffer starting at index 2
 		memcpy(&buffer[2], (uint8_t*)&report + 1, sizeof(DualSenseOutputReport) - 1);
-		buffer[3] = 0x15;
 
 		// Calculate CRC over the first 74 bytes (0 to 73)
 		// This function includes the 0xA2 "hidden" seed internally
@@ -147,6 +152,37 @@ bool ShutdownDualsense(HANDLE handle, int outReportSize) {
 	}
 	DualSenseOutputReport report{};
 	FillDualSenseOutputReport(&report, false);
+	return SendReport(handle, report, outReportSize);
+}
+
+// Firmware 2.24 and newer has a second rumble mode that feels like a regular motor (the Edge always
+// has it). Same check as in SDL.
+bool DualSenseHasRumbleV2(HANDLE handle) {
+	u8 data[64]{};
+	data[0] = 0x20;  // Firmware info
+	if (!HidD_GetFeature(handle, data, sizeof(data))) {
+		// Assume that it's up to date.
+		return true;
+	}
+	const int version = data[44] | (data[45] << 8);
+	return version == 0 || version >= 0x0224;
+}
+
+// Leaves the light flags at zero, so the lights stay as they are.
+bool SetDualSenseRumble(HANDLE handle, int outReportSize, bool rumbleV2, u8 left, u8 right) {
+	DualSenseOutputReport report{};
+	report.reportId = 2;
+	report.flags1 = 0x02;  // Use the motors for rumble instead of audio haptics.
+	if (rumbleV2) {
+		report.flags3 = 0x04;
+	} else {
+		report.flags1 |= 0x01;
+		// The old mode is stronger.
+		left >>= 1;
+		right >>= 1;
+	}
+	report.rumbleLeft = left;
+	report.rumbleRight = right;
 	return SendReport(handle, report, outReportSize);
 }
 

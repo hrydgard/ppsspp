@@ -45,6 +45,7 @@ public:
 	void Init() override;
 	int UpdateState() override;
 	void Shutdown() override;
+	void StopRumble() override;
 
 	static void AddSupportedDevices(std::set<u32> *deviceVIDPIDs);
 	bool HasAccelerometer() const override {
@@ -60,6 +61,8 @@ public:
 private:
 	void ReleaseAllKeys(const ButtonInputMapping *buttonMappings, int count);
 	void Disconnect();
+	void UpdateRumble();
+	void SetRumble(u8 left, u8 right);
 	InputDeviceID DeviceID(int pad);
 	HIDControllerState prevState_{};
 	HIDControllerType subType_{};
@@ -70,6 +73,10 @@ private:
 	int pollCount_ = 0;
 	int inReportSize_ = 0;
 	int outReportSize_ = 0;
+	bool rumbleV2_ = false;
+	u8 rumbleLeft_ = 0;
+	u8 rumbleRight_ = 0;
+	double lastRumbleTime_ = 0.0;
 	enum {
 		POLL_FREQ = 709,  // a prime number.
 	};

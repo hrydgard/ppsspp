@@ -30,6 +30,7 @@ public:
 
 	virtual void Init() {}
 	virtual void Shutdown() {}
+	virtual void StopRumble() {}  // Called when polling is paused.
 	virtual bool HasAccelerometer() const { return false; }
 
 	enum { UPDATESTATE_NORMAL = 0, UPDATESTATE_SKIP_PAD = 0x1234, UPDATESTATE_NO_SLEEP = 0x2345};
