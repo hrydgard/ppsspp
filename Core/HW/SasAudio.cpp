@@ -891,8 +891,20 @@ void SasInstance::DoState(PointerWrap &p) {
 }
 
 void SasVoice::Reset() {
+	playing = false;
+	paused = false;
+	on = false;
+	type = VOICETYPE_OFF;
+	loop = false;
+	sampleFrac = 0;
+	pitch = PSP_SAS_PITCH_BASE;
+	volumeLeft = PSP_SAS_VOL_MAX;
+	volumeRight = PSP_SAS_VOL_MAX;
+	effectLeft = PSP_SAS_VOL_MAX;
+	effectRight = PSP_SAS_VOL_MAX;
 	resampleHist[0] = 0;
 	resampleHist[1] = 0;
+	envelope = ADSREnvelope();
 }
 
 void SasVoice::KeyOn() {

@@ -204,6 +204,7 @@ tests_good = [
   "audio/sascore/pause",
   "audio/sascore/pcm",
   "audio/sascore/pitch",
+  "audio/sascore/reinit",
   "audio/sascore/vag",
   "ccc/convertstring",
   "ctrl/ctrl",
