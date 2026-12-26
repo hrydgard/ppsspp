@@ -431,7 +431,7 @@ bool System_GetPropertyBool(SystemProperty prop) {
 #endif
 #ifndef HTTPS_NOT_AVAILABLE
 		case SYSPROP_SUPPORTS_HTTPS:
-			return true;
+			return !g_Config.bDisableHTTPS;
 #endif
 		case SYSPROP_CAN_READ_BATTERY_PERCENTAGE:
 			return true;

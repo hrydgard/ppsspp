@@ -238,8 +238,12 @@ PermissionStatus System_GetPermissionStatus(SystemPermission permission) { retur
 
 // TODO: To avoid having to define these here, these should probably be turned into system "requests".
 // To clear the secret entirely, just save an empty string.
-bool NativeSaveSecret(std::string_view nameOfSecret, std::string_view data) { return false; }
-std::string NativeLoadSecret(std::string_view nameOfSecret) { return ""; }
+static std::map<std::string, std::string> g_testSecrets;
+bool NativeSaveSecret(std::string_view nameOfSecret, std::string_view data) {
+	g_testSecrets[std::string(nameOfSecret)] = data;
+	return true;
+}
+std::string NativeLoadSecret(std::string_view nameOfSecret) { return g_testSecrets[std::string(nameOfSecret)]; }
 
 #if PPSSPP_PLATFORM(ANDROID)
 JNIEnv *getEnv() {
@@ -4598,6 +4602,7 @@ bool TestThreadManager();
 bool TestVFS();
 bool TestZipSlip();
 bool TestPS1Eboot();
+bool TestAchievementsLogin();
 bool TestLzrc();
 bool TestKirkEcdsa();
 bool TestKirkEcdsaBench();
@@ -5671,6 +5676,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(CmdLine),
 	TEST_ITEM(ZipSlip),
 	TEST_ITEM(PS1Eboot),
+	TEST_ITEM(AchievementsLogin),
 	TEST_ITEM(Lzrc),
 	TEST_ITEM(KirkEcdsa),
 	TEST_ITEM(KirkEcdsaBench),

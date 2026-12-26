@@ -234,6 +234,10 @@ rc_client_t *GetClient() {
 	return g_rcClient;
 }
 
+bool IsLoggingIn() {
+	return g_isLoggingIn;
+}
+
 bool IsLoggedIn() {
 	return rc_client_get_user_info(g_rcClient) != nullptr && !g_isLoggingIn;
 }
@@ -587,7 +591,15 @@ static void event_handler_callback(const rc_client_event_t *event, rc_client_t *
 		break;
 	case RC_CLIENT_EVENT_SERVER_ERROR:
 		ERROR_LOG(Log::Achievements, "Server error: %s: %s", event->server_error->api, event->server_error->error_message);
-		g_OSD.Show(OSDType::MESSAGE_ERROR, "Server error", "", g_RAImageID);
+		g_OSD.Show(OSDType::MESSAGE_ERROR, "Server error", DeNull(event->server_error->error_message), g_RAImageID);
+		break;
+	case RC_CLIENT_EVENT_DISCONNECTED:
+		WARN_LOG(Log::Achievements, "Disconnected, unlocks are pending");
+		g_OSD.Show(OSDType::MESSAGE_WARNING, ac->T("Lost connection to RetroAchievements. Unlocks will be sent when it's back."), "", g_RAImageID, 5.0f);
+		break;
+	case RC_CLIENT_EVENT_RECONNECTED:
+		INFO_LOG(Log::Achievements, "Reconnected, all pending unlocks have been sent");
+		g_OSD.Show(OSDType::MESSAGE_SUCCESS, ac->T("Reconnected to RetroAchievements."), "", g_RAImageID);
 		break;
 	default:
 		WARN_LOG(Log::Achievements, "Unhandled rc_client event %d, ignoring", event->type);
@@ -606,6 +618,8 @@ static void login_token_callback(int result, const char *error_message, rc_clien
 		return;
 	}
 	bool isInitialAttempt = userdata != nullptr;
+	// The retry interval counts from when the attempt finished.
+	g_lastLoginAttemptTime = time_now_d();
 	switch (result) {
 	case RC_OK:
 	{
@@ -619,7 +633,9 @@ static void login_token_callback(int result, const char *error_message, rc_clien
 	}
 	case RC_NO_RESPONSE:
 	{
+		WARN_LOG(Log::Achievements, "No response logging in via token: %s", DeNull(error_message));
 		if (isInitialAttempt) {
+			OnAchievementsLoginStateChange();
 			auto di = GetI18NCategory(I18NCat::DIALOG);
 			g_OSD.Show(OSDType::MESSAGE_WARNING, di->T("Failed to connect to server, check your internet connection."), "", g_RAImageID);
 		}
@@ -778,6 +794,9 @@ void Initialize() {
 	}
 	g_trackedClients[g_nextClientId++] = TrackedClient{ g_rcClient, 0, 0.0 };
 
+	g_loginResult = RC_OK;
+	g_loginError.clear();
+
 	// Provide a logging function to simplify debugging
 	rc_client_enable_logging(g_rcClient, RC_CLIENT_LOG_LEVEL_VERBOSE, log_message_callback);
 	if (!g_Config.sAchievementsHost.empty()) {
@@ -861,6 +880,9 @@ bool LoginProblems(std::string *errorString) {
 }
 
 static void TryLoginByToken(bool isInitialAttempt) {
+	if (!g_rcClient) {
+		return;
+	}
 	if (g_Config.sAchievementsUserName.empty()) {
 		// Don't even look for a token - without a username we can't login.
 		return;
@@ -868,13 +890,15 @@ static void TryLoginByToken(bool isInitialAttempt) {
 	std::string api_token = NativeLoadSecret(RA_TOKEN_SECRET_NAME);
 	if (!api_token.empty()) {
 		g_isLoggingIn = true;
+		if (isInitialAttempt) {
+			OnAchievementsLoginStateChange();
+		}
 		rc_client_begin_login_with_token(g_rcClient, g_Config.sAchievementsUserName.c_str(), api_token.c_str(), &login_token_callback, (void *)isInitialAttempt);
 	}
 }
 
 static void login_password_callback(int result, const char *error_message, rc_client_t *client, void *userdata) {
 	if (IsRetiredClient(client)) {
-		g_OSD.RemoveProgressBar("cheevos_async_login", false, 0.1f);
 		return;
 	}
 	auto di = GetI18NCategory(I18NCat::DIALOG);
@@ -884,28 +908,33 @@ static void login_password_callback(int result, const char *error_message, rc_cl
 		// Get the token and store it.
 		const rc_client_user_t *user = rc_client_get_user_info(client);
 		g_Config.sAchievementsUserName = user->username;
-		NativeSaveSecret(RA_TOKEN_SECRET_NAME, std::string(user->token));
+		NativeSaveSecret(RA_TOKEN_SECRET_NAME, std::string(user->token));  // Logs on failure.
+		// The token is no use without the username, so don't risk losing it if the app gets killed.
+		g_Config.Save("Achievements login");
 		OnAchievementsLoginStateChange();
 		g_OSD.Show(OSDType::MESSAGE_SUCCESS, di->T("Logged in!"), "", g_RAImageID);
 		break;
 	}
 	case RC_NO_RESPONSE:
 	{
-		auto di = GetI18NCategory(I18NCat::DIALOG);
-		g_OSD.Show(OSDType::MESSAGE_WARNING, di->T("Failed to connect to server, check your internet connection."), "", g_RAImageID);
+		WARN_LOG(Log::Achievements, "No response logging in via password: %s", DeNull(error_message));
+		g_OSD.Show(OSDType::MESSAGE_WARNING, di->T("Failed to connect to server, check your internet connection."), DeNull(error_message), g_RAImageID);
+		OnAchievementsLoginStateChange();
 		break;
 	}
-	case RC_INVALID_STATE:
-	case RC_API_FAILURE:
-	case RC_MISSING_VALUE:
-	case RC_INVALID_JSON:
-	case RC_ACCESS_DENIED:
 	case RC_INVALID_CREDENTIALS:
-	case RC_EXPIRED_TOKEN:
+	{
+		ERROR_LOG(Log::Achievements, "Wrong username or password: %s", DeNull(error_message));
+		g_OSD.Show(OSDType::MESSAGE_WARNING, di->T("Failed to log in, check your username and password."), "", g_RAImageID);
+		OnAchievementsLoginStateChange();
+		break;
+	}
 	default:
 	{
+		// Something other than the password is wrong (rate limiting, server trouble, no access...), so show what.
 		ERROR_LOG(Log::Achievements, "Failure logging in via password: %d, %s", result, DeNull(error_message));
-		g_OSD.Show(OSDType::MESSAGE_WARNING, di->T("Failed to log in, check your username and password."), "", g_RAImageID);
+		auto ac = GetI18NCategory(I18NCat::ACHIEVEMENTS);
+		g_OSD.Show(OSDType::MESSAGE_WARNING, ac->T("Failed logging in to RetroAchievements"), StringFromFormat("%d: %s", result, DeNull(error_message)), g_RAImageID, 5.0f);
 		OnAchievementsLoginStateChange();
 		break;
 	}
@@ -919,25 +948,35 @@ static void login_password_callback(int result, const char *error_message, rc_cl
 bool LoginAsync(const char *username, const char *password) {
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 	// While a token login is pending, rc_client refuses another login, and the callback for that would clear g_isLoggingIn early.
-	if (IsLoggedIn() || g_isLoggingIn || std::strlen(username) == 0 || std::strlen(password) == 0)
+	// The settings screen doesn't show the login form then.
+	if (!g_rcClient || IsLoggedIn() || g_isLoggingIn || std::strlen(username) == 0 || std::strlen(password) == 0) {
+		WARN_LOG(Log::Achievements, "Not logging in: client=%d loggedIn=%d loggingIn=%d", g_rcClient != nullptr, IsLoggedIn(), g_isLoggingIn);
 		return false;
+	}
 
 	g_OSD.SetProgressBar("cheevos_async_login", di->T("Logging in..."), 0, 0, 0, 0.0f);
 
 	g_isLoggingIn = true;
+	OnAchievementsLoginStateChange();
 	rc_client_begin_login_with_password(g_rcClient, username, password, &login_password_callback, nullptr);
 	return true;
 }
 
 void Logout() {
-	rc_client_logout(g_rcClient);
-	// Logging out unloads the game.
-	GameDataChanged();
-	// An aborted login or game load doesn't always call back, so clear the flags here.
-	g_isLoggingIn = false;
-	g_isIdentifying = false;
 	// remove secret from config
 	NativeClearSecret(RA_TOKEN_SECRET_NAME);
+	if (g_isLoggingIn) {
+		// rc_client can't cancel a pending login: its response would end the next login the user tries,
+		// also with rc_client_abort_async. So leave it to a retired client and start over with a new one.
+		Shutdown();
+		Initialize();
+	} else {
+		rc_client_logout(g_rcClient);
+		// Logging out unloads the game.
+		GameDataChanged();
+		// An aborted game load doesn't always call back, so clear the flag here.
+		g_isIdentifying = false;
+	}
 	g_Config.Save("Achievements logout");
 	g_activeChallenges.clear();
 	g_loginResult = RC_OK;  // Allow trying again
@@ -989,6 +1028,7 @@ bool Shutdown(bool waitForRequests) {
 		g_trackedClients.clear();
 	}
 	// A destroyed client doesn't call back for pending logins or game loads.
+	g_OSD.RemoveProgressBar("cheevos_async_login", false, 0.1f);
 	g_isLoggingIn = false;
 	g_isIdentifying = false;
 	return true;
@@ -1029,6 +1069,11 @@ void Idle() {
 		} else {
 			++iter;
 		}
+	}
+
+	// A game whose config has achievements off shuts us down, so start up again once it's been left.
+	if (GetUIState() == UISTATE_MENU && g_Config.bAchievementsEnable && !g_rcClient) {
+		Initialize();
 	}
 
 	// If failed to log in, occasionally try again while the user is at the menu.
