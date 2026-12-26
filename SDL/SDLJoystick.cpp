@@ -7,7 +7,11 @@
 #include "Common/System/System.h"
 #include "Common/Log.h"
 
+#include "Core/Config.h"
+#include "Core/Core.h"
+#include "Core/HLE/sceCtrl.h"
 #include "Core/KeyMap.h"
+#include "Core/System.h"
 #include "SDL/SDLJoystick.h"
 
 using namespace std;
@@ -84,7 +88,10 @@ void SDLJoystick::setUpController(SDL_JoystickID deviceID) {
 	SDL_Gamepad *controller = SDL_OpenGamepad(deviceID);
 	if (controller) {
 		if (SDL_GamepadConnected(controller)) {
-			controllers.push_back(controller);
+			{
+				std::lock_guard<std::mutex> guard(controllersMutex_);
+				controllers.push_back(controller);
+			}
 			controllerDeviceMap[SDL_GetJoystickID(SDL_GetGamepadJoystick(controller))] = deviceID;
 			INFO_LOG(Log::System, "found control pad: %s, loading mapping", SDL_GetGamepadName(controller));
 			// NOTE: The case to InputDeviceID here is wrong, we should do some kind of lookup.
@@ -260,9 +267,12 @@ void SDLJoystick::ProcessInput(const SDL_Event &event){
 	case SDL_EVENT_GAMEPAD_REMOVED:
 		for (auto it = controllers.begin(); it != controllers.end(); ++it) {
 			if (SDL_GetJoystickID(SDL_GetGamepadJoystick(*it)) == event.gdevice.which) {
-				SDL_CloseGamepad(*it);
+				{
+					std::lock_guard<std::mutex> guard(controllersMutex_);
+					SDL_CloseGamepad(*it);
+					controllers.erase(it);
+				}
 				controllerDeviceMap.erase(event.gdevice.which);
-				controllers.erase(it);
 				// Otherwise whatever was held when the pad vanished stays held forever, which
 				// tends to walk the player off a cliff. Note that we map every pad to pad 0,
 				// so we can't release just the one that went away.
@@ -281,6 +291,26 @@ void SDLJoystick::ProcessInput(const SDL_Event &event){
 		}
 		break;
 	}
+	}
+}
+
+void SDLJoystick::UpdateRumble() {
+	// If the emu thread stalls, SDL stops the motors by itself after this.
+	static constexpr Uint32 RUMBLE_TIMEOUT_MS = 500;
+
+	u16 left = 0;
+	u16 right = 0;
+	const bool pausedByMinimize = Native_IsWindowHidden() && g_Config.bPauseWhenMinimized;
+	if (PSP_IsInited() && GetUIState() == UISTATE_INGAME && !pausedByMinimize && !Core_IsStepping()) {
+		left = sceCtrlGetLeftVibration();
+		right = sceCtrlGetRightVibration();
+	}
+
+	// All pads are mapped to pad 0, so they all vibrate. If the strength hasn't changed, SDL only
+	// extends the timeout and doesn't talk to the controller.
+	std::lock_guard<std::mutex> guard(controllersMutex_);
+	for (SDL_Gamepad *controller : controllers) {
+		SDL_RumbleGamepad(controller, left, right, RUMBLE_TIMEOUT_MS);
 	}
 }
 

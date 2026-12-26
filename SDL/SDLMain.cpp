@@ -2594,6 +2594,9 @@ int main(int argc, char *argv[]) {
 		std::thread emuThread = std::thread([&] {
 			RunMainLoop(graphicsContext, new NativeApplication(), [&](GraphicsContext *graphicsContext) {
 				NativeFrame(graphicsContext);
+				if (joystick) {
+					joystick->UpdateRumble();
+				}
 				bool keepRunning = !(g_QuitRequested || g_RestartRequested);
 				if (!keepRunning) {
 					INFO_LOG(Log::System, "EmuThread was requested to exit normally.");
@@ -2639,6 +2642,9 @@ int main(int argc, char *argv[]) {
 		// OpenGL mode uses this path.
 		std::thread emuThread = EmuThread_Start(graphicsContext, new NativeApplication(), [&](GraphicsContext *graphicsContext){
 			NativeFrame(graphicsContext);
+			if (joystick) {
+				joystick->UpdateRumble();
+			}
 			return true;
 		});
 		while (true) {
