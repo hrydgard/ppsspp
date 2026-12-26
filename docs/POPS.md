@@ -88,6 +88,19 @@ For any EBOOT, also as popcorn does: the manual's name check passes, and an ICON
 (anything but an 80x80 PNG, such as a missing one or a PSP game's 144x80 one, which crashes it) reads as a
 blank 80x80 one.
 
+## Multi-disc EBOOTs
+
+A `PSTITLEIMG000000` PSAR has a PGD-protected table of up to five PSISOIMG offsets. PPSSPP reads that
+table through the existing PGD implementation and checks each nonzero offset points to a PSISOIMG
+header. The game browser offers only those slots. For a selected slot, `sceIo` moves its offset to the
+front of the decrypted title table in memory; the original PBP is never changed, and POPS continues to
+read the selected disc through its existing image reader.
+
+The PBP's title-level `PARAM.SFO` stays the source of the game ID. POPS creates `SCEVMC0.VMP` and
+`SCEVMC1.VMP` under the savedata directory for that ID, so selecting another disc in the same PBP keeps
+the same virtual memory cards. PPSSPP does not switch discs while a game is running; save and exit
+before choosing another disc.
+
 ## Testing
 
 ```
@@ -104,7 +117,6 @@ The HOME button opens the emulator's menu. Savestates work.
 - The anti-LibCrypt word some PAL games need in a converted image (PSISOIMG + 0x12B0). ARK-4's popcorn has
   a table of them by disc ID, switched off. Converting tools can patch the image instead.
 - ARK-4's per-game CONFIG.BIN next to the EBOOT, copied over the image's config (PSISOIMG + 0x420).
-- Multi-disc games from disc images (PSTITLEIMG, which has up to five PSISOIMGs), and booting an image
-  straight from an archive.
+- Booting an image straight from an archive.
 - A byte popcorn changes in reads of converted images (0x41B, from 0x27 to 0x55 when 0x41B-0x41E read
   27 19 22 41) without knowing why.

@@ -176,8 +176,8 @@ void EmuScreen::SetPSPAnalog(int iInternalScreenRotation, int stick, float x, fl
 	__CtrlSetAnalogXY(stick, x, y);
 }
 
-EmuScreen::EmuScreen(const Path &filename, const Path &mountIso, std::optional<bool> umdAutoboot)
-	: gamePath_(filename), mountIso_(mountIso), umdAutoboot_(umdAutoboot), imposeHome_(std::make_unique<ImposeHomeScreen>()) {
+EmuScreen::EmuScreen(const Path &filename, const Path &mountIso, std::optional<bool> umdAutoboot, int ps1DiscSlot)
+	: gamePath_(filename), mountIso_(mountIso), umdAutoboot_(umdAutoboot), ps1DiscSlot_(ps1DiscSlot), imposeHome_(std::make_unique<ImposeHomeScreen>()) {
 	saveStateSlot_ = SaveState::GetCurrentSlot();
 	g_controlMapper.AddListener(this);
 
@@ -395,6 +395,7 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 	coreParam.launchedFromVSH = launchedFromVSH_;
 	coreParam.vshmainArgs = vshmainArgs_;
 	coreParam.mountRoot = g_Config.mountRoot;
+	coreParam.ps1DiscSlot = ps1DiscSlot_;
 	coreParam.startBreak = !g_Config.bAutoRun;
 	coreParam.updateRecent = !g_emuScreenAutomation.noRecent;
 	coreParam.headLess = false;

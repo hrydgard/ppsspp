@@ -16,6 +16,7 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include <algorithm>
+#include <memory>
 
 #include "ppsspp_config.h"
 
@@ -38,6 +39,7 @@
 #include "Common/System/NativeApp.h"
 #include "Common/UI/ScreenManager.h"
 #include "Core/Config.h"
+#include "Core/FileLoaders/PS1EbootFileLoader.h"
 #include "Core/Reporting.h"
 #include "Core/System.h"
 #include "Core/Loaders.h"
@@ -63,6 +65,52 @@
 #include "UI/SavedataScreen.h"
 #include "UI/ShareFiles.h"
 #include "UI/MiscViews.h"
+
+static Path PS1PBPPath(const Path &gamePath, IdentifiedFileType fileType) {
+	if (fileType == IdentifiedFileType::PSP_PS1_PBP) {
+		return gamePath;
+	}
+	if (fileType != IdentifiedFileType::PSP_PBP_DIRECTORY) {
+		return Path();
+	}
+	const Path pbpPath = ResolvePBPFile(gamePath);
+	std::unique_ptr<FileLoader> loader(ConstructFileLoader(pbpPath));
+	std::string error;
+	return Identify_File(loader.get(), &error) == IdentifiedFileType::PSP_PS1_PBP ? pbpPath : Path();
+}
+
+void LaunchPS1PBP(ScreenManager *screenManager, Screen *currentScreen, const Path &path, const std::string &gameTitle) {
+	std::unique_ptr<FileLoader> loader(ConstructFileLoader(path));
+	std::vector<PS1PBPDisc> discs;
+	std::string error;
+	if (!GetPS1PBPDiscs(loader.get(), &discs, &error)) {
+		auto di = GetI18NCategory(I18NCat::DIALOG);
+		screenManager->push(new UI::MessagePopupScreen(di->T("Error"), error, di->T("OK"), ""));
+		return;
+	}
+	const auto launch = [screenManager, currentScreen, path](int discSlot) {
+		if (currentScreen) {
+			screenManager->cancelScreensAbove(currentScreen);
+		}
+		screenManager->switchScreen(new EmuScreen(path, Path(), std::nullopt, discSlot));
+	};
+	if (discs.size() == 1) {
+		launch(discs[0].slot);
+		return;
+	}
+
+	std::vector<std::string> choices;
+	for (const PS1PBPDisc &disc : discs) {
+		choices.push_back(StringFromFormat("Disc %d", disc.slot + 1));
+	}
+	const std::string title = SanitizeString(gameTitle, StringRestriction::NoLineBreaksOrSpecials, 0, 200);
+	UI::ListPopupScreen *popup = new UI::ListPopupScreen(title, choices, -1, [launch, discs](int choice) {
+		if (choice >= 0 && choice < (int)discs.size()) {
+			launch(discs[choice].slot);
+		}
+	});
+	screenManager->push(popup);
+}
 
 // This is in an objective-C file.
 #if PPSSPP_PLATFORM(IOS)
@@ -615,6 +663,7 @@ void GameScreen::CreateSettingsViews(UI::ViewGroup *rightColumn, bool inPopup) {
 
 	const bool fileTypeSupportCRC = FileTypeSupportsCRC(info_->fileType);
 	const bool portrait = GetDeviceOrientation() == DeviceOrientation::Portrait;
+	const Path ps1PBPPath = !inGame_ ? PS1PBPPath(gamePath_, info_->fileType) : Path();
 
 	ChoiceGroupList *rightColumnItems = rightColumn->Add(new ChoiceGroupList());
 	rightColumnItems->SetSpacing(12.0f);
@@ -623,8 +672,10 @@ void GameScreen::CreateSettingsViews(UI::ViewGroup *rightColumn, bool inPopup) {
 	const Path vshPath = info_->fileType == IdentifiedFileType::PSP_UMD_VIDEO_ISO ? lookups_.umdVideoVSHPath : Path();
 	if (!inGame_ && (FileTypeIsPlayable(info_->fileType, lookups_.firmwareRunsPS1Discs) || !vshPath.empty())) {
 		Choice *play = rightColumnItems->Add(new ChoiceGroup())->Add(new Choice(ga->T("Play"), ImageID("I_PLAY")));
-		play->OnClick.Add([this, vshPath](UI::EventParams &e) {
-			if (vshPath.empty()) {
+		play->OnClick.Add([this, vshPath, ps1PBPPath](UI::EventParams &e) {
+			if (!ps1PBPPath.empty()) {
+				LaunchPS1PBP(screenManager(), this, ps1PBPPath, info_->GetTitle());
+			} else if (vshPath.empty()) {
 				screenManager()->switchScreen(new EmuScreen(gamePath_));
 			} else {
 				screenManager()->switchScreen(new EmuScreen(vshPath, gamePath_, true));
@@ -632,6 +683,17 @@ void GameScreen::CreateSettingsViews(UI::ViewGroup *rightColumn, bool inPopup) {
 		});
 		// The file is being read, and maybe about to be replaced.
 		play->SetEnabled(!GamePacker::IsPacking(gamePath_));
+	}
+	if (!ps1PBPPath.empty()) {
+		std::unique_ptr<FileLoader> loader(ConstructFileLoader(ps1PBPPath));
+		std::vector<PS1PBPDisc> discs;
+		std::string error;
+		if (GetPS1PBPDiscs(loader.get(), &discs, &error) && discs.size() > 1) {
+			Choice *selectDisc = rightColumnItems->Add(new ChoiceGroup())->Add(new Choice(ga->T("Select Disc"), ImageID("I_UMD")));
+			selectDisc->OnClick.Add([this, ps1PBPPath](UI::EventParams &) {
+				LaunchPS1PBP(screenManager(), this, ps1PBPPath, info_->GetTitle());
+			});
+		}
 	}
 
 	// Only added if something ends up in it.

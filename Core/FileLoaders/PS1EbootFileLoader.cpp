@@ -16,6 +16,7 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <map>
 #include <set>
@@ -28,8 +29,10 @@
 #include "Common/StringUtils.h"
 #include "Common/Swap.h"
 #include "Core/ELF/ParamSFO.h"
+#include "Core/ELF/PBPReader.h"
 #include "Core/FileLoaders/PS1EbootFileLoader.h"
 #include "Core/FileSystems/BlockDevices.h"
+#include "ext/libkirk/amctrl.h"
 
 static const u32 SECTOR_SIZE = 2352;
 // The PSAR's disc image is in blocks of 16 sectors, each stored as one uncompressed DEFLATE block: a
@@ -107,6 +110,112 @@ static bool ReadSmallTextFile(const Path &path, std::string *text) {
 	text->resize(loader->ReadAt(0, (size_t)size, &(*text)[0]));
 	if (startsWith(*text, "\xEF\xBB\xBF")) {
 		text->erase(0, 3);
+	}
+	return true;
+}
+
+bool GetPS1PBPDiscs(FileLoader *fileLoader, std::vector<PS1PBPDisc> *discs, std::string *error) {
+	discs->clear();
+	if (error) {
+		error->clear();
+	}
+	if (!fileLoader) {
+		if (error) {
+			*error = "Can't open the PS1 PBP";
+		}
+		return false;
+	}
+	PBPReader pbp(fileLoader);
+	if (!pbp.IsValid()) {
+		if (error) {
+			*error = "Can't read the PS1 PBP header";
+		}
+		return false;
+	}
+
+	char magic[16]{};
+	if (!pbp.ReadSubFile(PBP_UNKNOWN_PSAR, 0, sizeof(magic), magic)) {
+		if (error) {
+			*error = "The PS1 PBP has no readable DATA.PSAR header";
+		}
+		return false;
+	}
+	if (memcmp(magic, "PSTITLEIMG000000", sizeof(magic)) != 0) {
+		discs->push_back({ 0, 0 });
+		return true;
+	}
+
+	static constexpr u32 TITLE_TABLE_OFFSET = 0x200;
+	static constexpr int MAX_PBP_DISCS = 5;
+	static constexpr size_t DISC_TABLE_SIZE = MAX_PBP_DISCS * sizeof(u32);
+	std::array<u8, 0x90> pgdHeader{};
+	if (!pbp.ReadSubFile(PBP_UNKNOWN_PSAR, TITLE_TABLE_OFFSET, pgdHeader.size(), pgdHeader.data())) {
+		if (error) {
+			*error = "The multi-disc PBP has a truncated title table";
+		}
+		return false;
+	}
+
+	std::array<u8, DISC_TABLE_SIZE> table{};
+	if (memcmp(pgdHeader.data(), "\0PGD", 4) == 0) {
+		KirkState kirk{};
+		kirk_init(&kirk);
+		PGD_DESC *pgd = pgd_open(&kirk, pgdHeader.data(), 2, nullptr);
+		if (!pgd) {
+			if (error) {
+				*error = "Can't authenticate the encrypted multi-disc title table";
+			}
+			return false;
+		}
+		const size_t psarSize = pbp.GetSubFileSize(PBP_UNKNOWN_PSAR);
+		const u64 readOffset = (u64)TITLE_TABLE_OFFSET + pgd->data_offset;
+		if (pgd->data_size < DISC_TABLE_SIZE || pgd->block_size < DISC_TABLE_SIZE ||
+			readOffset > psarSize || pgd->block_size > psarSize - readOffset) {
+			pgd_close(pgd);
+			if (error) {
+				*error = "The encrypted multi-disc title table has invalid bounds";
+			}
+			return false;
+		}
+		std::vector<u8> block(pgd->block_size);
+		if (!pbp.ReadSubFile(PBP_UNKNOWN_PSAR, (u32)readOffset, block.size(), block.data())) {
+			pgd_close(pgd);
+			if (error) {
+				*error = "Can't read the encrypted multi-disc title table";
+			}
+			return false;
+		}
+		memcpy(pgd->block_buf, block.data(), block.size());
+		pgd_decrypt_block(&kirk, pgd, 0);
+		memcpy(table.data(), pgd->block_buf, table.size());
+		pgd_close(pgd);
+	} else {
+		memcpy(table.data(), pgdHeader.data(), std::min(table.size(), pgdHeader.size()));
+	}
+
+	const size_t psarSize = pbp.GetSubFileSize(PBP_UNKNOWN_PSAR);
+	for (int slot = 0; slot < MAX_PBP_DISCS; ++slot) {
+		const u32 offset = *(const u32_le *)(table.data() + slot * sizeof(u32));
+		if (offset == 0) {
+			continue;
+		}
+		char imageMagic[12]{};
+		if (offset > psarSize || sizeof(imageMagic) > psarSize - offset ||
+			!pbp.ReadSubFile(PBP_UNKNOWN_PSAR, offset, sizeof(imageMagic), imageMagic) ||
+			memcmp(imageMagic, "PSISOIMG0000", sizeof(imageMagic)) != 0) {
+			if (error) {
+				*error = StringFromFormat("Disc slot %d points to an invalid PSISOIMG entry", slot + 1);
+			}
+			discs->clear();
+			return false;
+		}
+		discs->push_back({ slot, offset });
+	}
+	if (discs->empty()) {
+		if (error) {
+			*error = "The multi-disc PBP contains no available PSISOIMG entries";
+		}
+		return false;
 	}
 	return true;
 }
