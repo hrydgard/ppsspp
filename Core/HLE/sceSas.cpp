@@ -247,14 +247,16 @@ static u32 sceSasInit(u32 core, u32 grainSize, u32 maxVoices, u32 outputMode, u3
 		return hleNoLog(SCE_SAS_ERROR_INVALID_SAMPLE_RATE);
 	}
 
+	__SasDrain();
 	sas->SetGrainSize(grainSize);
 	// Seems like the maxVoices param is actually ignored for all intents and purposes.
 	sas->maxVoices = PSP_SAS_VOICES_MAX;
 	sas->outputMode = outputMode;
 	for (int i = 0; i < sas->maxVoices; i++) {
+		// The settings made before don't carry over, not even from another core (we keep one set of
+		// voices for all of them.) See pspautotests audio/sascore/reinit.
+		sas->voices[i].Reset();
 		sas->voices[i].sampleRate = sampleRate;
-		sas->voices[i].playing = false;
-		sas->voices[i].loop = false;
 	}
 	return hleLogInfo(Log::sceSas, 0);
 }
