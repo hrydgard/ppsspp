@@ -63,7 +63,14 @@ static void* curlWorker(void* data) {
             // gets away with it because the next field happens to absorb the zeroes.
             long responseCode = 0;
             curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &responseCode);
-            res->code = (int)responseCode;
+            // PPSSPP: the transfer can fail after the status line arrived, and used to look like a success.
+            CURLcode result = message->data.result;
+            if (result != CURLE_OK) {
+                fprintf(stderr, "naett: request failed, curl error %d\n", (int)result);
+                res->code = responseCode == 0 ? naettConnectionError : naettReadError;
+            } else {
+                res->code = (int)responseCode;
+            }
             naettSetComplete(res);
             // PPSSPP: curl wants the easy handle out of the multi before it's cleaned up.
             curl_multi_remove_handle(mc, handle);
@@ -249,6 +256,10 @@ void naettPlatformMakeRequest(InternalResponse* res) {
     }
     curl_easy_setopt(c, CURLOPT_URL, req->url);
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, (long)req->options.timeoutMS);
+    // PPSSPP: only connecting had a timeout, so a stalled transfer hung forever. This gives up when
+    // less than a byte per second arrives for the whole timeout, without limiting long downloads.
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L);
+    curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, (long)(req->options.timeoutMS + 999) / 1000);
 
     curl_easy_setopt(c, CURLOPT_READFUNCTION, readCallback);
     curl_easy_setopt(c, CURLOPT_READDATA, res);
