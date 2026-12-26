@@ -3884,11 +3884,19 @@ int __IoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 out
 		{
 			int result = pspFileSystem.Ioctl(f->handle, cmd, indataPtr, inlen, outdataPtr, outlen, usec);
 			if (result == (int)SCE_KERNEL_ERROR_ERRNO_FUNCTION_NOT_SUPPORTED) {
-				char temp[256];
-				// We want the reported message to include the cmd, so it's unique.
-				snprintf(temp, sizeof(temp), "sceIoIoctl(%%s, %08x, %%08x, %%x, %%08x, %%x)", cmd);
-				Reporting::ReportMessage(temp, f->fullpath.c_str(), indataPtr, inlen, outdataPtr, outlen);
-				ERROR_LOG(Log::sceIo, "UNIMPL 0=sceIoIoctl id: %08x, cmd %08x, indataPtr %08x, inlen %08x, outdataPtr %08x, outLen %08x", id,cmd,indataPtr,inlen,outdataPtr,outlen);
+				// These ISOFS ioctls are implemented in ISOFileSystem and intentionally return
+				// FUNCTION_NOT_SUPPORTED on block devices (umd0:), loose directories
+				// (VirtualDiscFileSystem for 0x01020001/2), or non-ISO filesystems.
+				const bool knownIsofsCmd = cmd == 0x01020001 || cmd == 0x01020002 || cmd == 0x01010009 || cmd == 0x0101000A;
+				if (knownIsofsCmd) {
+					WARN_LOG(Log::sceIo, "Unsupported ISOFS ioctl %08x on %s (id: %08x)", cmd, f->fullpath.c_str(), id);
+				} else {
+					char temp[256];
+					// We want the reported message to include the cmd, so it's unique.
+					snprintf(temp, sizeof(temp), "sceIoIoctl(%%s, %08x, %%08x, %%x, %%08x, %%x)", cmd);
+					Reporting::ReportMessage(temp, f->fullpath.c_str(), indataPtr, inlen, outdataPtr, outlen);
+					ERROR_LOG(Log::sceIo, "UNIMPL 0=sceIoIoctl id: %08x, cmd %08x, indataPtr %08x, inlen %08x, outdataPtr %08x, outLen %08x", id, cmd, indataPtr, inlen, outdataPtr, outlen);
+				}
 			}
 			return result;
 		}
