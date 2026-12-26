@@ -1,6 +1,7 @@
 #pragma once
 #include <SDL3/SDL.h>
 #include <map>
+#include <mutex>
 #include <vector>
 
 #include "Common/Input/InputState.h"
@@ -15,6 +16,9 @@ public:
 	void registerEventHandler();
 	void ProcessInput(const SDL_Event &event);
 
+	// Passes the emulated vibration on to the controllers. Call once per frame, from any thread.
+	void UpdateRumble();
+
 	// Call before the config loads.
 	static void RemapLegacyAxisMappings();
 
@@ -28,6 +32,8 @@ private:
 
 	bool registeredAsEventHandler;
 	std::vector<SDL_Gamepad *> controllers;
+	// Protects controllers, which UpdateRumble reads from the emu thread.
+	std::mutex controllersMutex_;
 	std::map<int, int> controllerDeviceMap;
 
 	// Deduplicate axis events. Pair is device, axis.
