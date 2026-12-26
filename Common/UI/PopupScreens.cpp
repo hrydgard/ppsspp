@@ -628,6 +628,7 @@ void PopupSliderChoiceFloat::HandleClick(EventParams &e) {
 
 	SliderFloatPopupScreen *popupScreen = new SliderFloatPopupScreen(value_, minValue_, maxValue_, defaultValue_, ChopTitle(text_), step_, units_, liveUpdate_);
 	popupScreen->OnChange.Handle(this, &PopupSliderChoiceFloat::HandleChange);
+	popupScreen->SetWholeNumbers(wholeNumbers_);
 	popupScreen->SetHasDropShadow(hasDropShadow_);
 	if (e.v)
 		popupScreen->SetPopupOrigin(e.v);
@@ -781,6 +782,10 @@ void SliderFloatPopupScreen::CreatePopupContents(UI::ViewGroup *parent) {
 	LinearLayout *vert = parent->Add(new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(UI::Margins(10, 10))));
 	slider_ = new SliderFloat(&sliderValue_, minValue_, maxValue_, new LinearLayoutParams(UI::Margins(10, 10)));
 	slider_->OnChange.Handle(this, &SliderFloatPopupScreen::OnSliderChange);
+	slider_->SetWholeNumbers(wholeNumbers_);
+	if (wholeNumbers_) {
+		slider_->Clamp();
+	}
 	vert->Add(slider_);
 
 	LinearLayout *lin = vert->Add(new LinearLayout(ORIENT_HORIZONTAL, new LinearLayoutParams(UI::Margins(10, 10))));
@@ -865,7 +870,7 @@ void SliderFloatPopupScreen::OnSliderChange(EventParams &params) {
 
 void SliderFloatPopupScreen::UpdateTextBox() {
 	char temp[128];
-	snprintf(temp, sizeof(temp), "%0.3f", sliderValue_);
+	snprintf(temp, sizeof(temp), wholeNumbers_ ? "%0.0f" : "%0.3f", sliderValue_);
 	edit_->SetText(temp);
 }
 

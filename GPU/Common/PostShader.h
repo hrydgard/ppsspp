@@ -31,6 +31,7 @@ struct ShaderInfo {
 	std::string section;  // ini file section. This is saved.
 	std::string name;     // Fancy display name.
 	std::string parent;   // Parent shader ini section name.
+	std::string sampler1Pass;  // Earlier pass in the chain to bind as sampler1 (ini section name). Empty: the game's image.
 
 	Path fragmentShaderFile;
 	Path vertexShaderFile;
@@ -41,6 +42,9 @@ struct ShaderInfo {
 	bool outputResolution;
 	// Use x1 rendering res + nearest screen scaling filter
 	bool isUpscalingFilter;
+	// Resamples the image to the resolution in its settings, for games that stretch lower resolution graphics to the screen.
+	// The first two settings have to be the width and height.
+	bool sourceResolution;
 	// Is used to post-process stereo-rendering to mono, like red/blue.
 	bool isStereo;
 	// Use 2x display resolution for supersampling with blurry shaders.
@@ -116,6 +120,8 @@ void ReloadAllPostShaderInfo(Draw::DrawContext *draw);
 const ShaderInfo *GetPostShaderInfo(std::string_view name);
 std::vector<const ShaderInfo *> GetPostShaderChain(const std::string &name);
 std::vector<const ShaderInfo *> GetFullPostShadersChain(const std::vector<std::string> &names);
+// The size a SourceResolution shader is set to. Returns false if it's just the PSP's resolution.
+bool GetPostShaderSourceSize(const ShaderInfo &info, int *width, int *height);
 bool PostShaderChainRequires60FPS(const std::vector<const ShaderInfo *> &chain);
 const std::vector<ShaderInfo> &GetAllPostShaderInfo();
 
