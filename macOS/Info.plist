@@ -52,7 +52,7 @@
 		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
-	<string>PPSSPPSDL</string>
+	<string>PPSSPP</string>
 	<key>CFBundleIconFile</key>
 	<string>ppsspp.icns</string>
 	<key>CFBundleIconName</key>

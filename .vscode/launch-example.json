@@ -8,7 +8,7 @@
 			"request": "launch",
 			"program": "",
 			"osx": {
-				"program": "${workspaceFolder}/build/PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL"
+				"program": "${workspaceFolder}/build/PPSSPP.app/Contents/MacOS/PPSSPP"
 			},
 			"linux": {
 				"program": "${workspaceRoot}/build/PPSSPPSDL"
