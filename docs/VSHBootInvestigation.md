@@ -57,6 +57,12 @@ Two separate things:
   "game") still loads in place and fails back to the XMB. Under the debugger, the new boot starts
   stopped, like the first one.
 
+  `--vsh --mount=DISC` puts the disc in the drive without starting it. From 3.00 on, that's the XMB's own
+  "UMD Auto-Start" setting, overridden for the boot. Older ones don't have the setting and start the
+  disc on every cold boot, so they get launch args that say the XMB has already been started once, which
+  also skips the startup screen (`VshmainArgsWithoutUmdAutoStart()`). Measured with Ace Combat X on 1.50
+  to 2.82, 3.03 and 6.61. No disc has 3.00 to 3.02; press coverage of 3.00 lists the setting as new.
+
   UMD Video discs work too: the disc type comes from what's on the disc (`PSP_GAME`, `UMD_VIDEO`,
   `UMD_AUDIO`), the shell lists a video disc in the Video column, and selecting it hands it to the
   firmware's own player (`video_plugin`, `video_main_plugin`, with `mpeg_vsh.prx`). Bourne Supremacy

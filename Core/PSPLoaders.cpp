@@ -595,6 +595,29 @@ static Path NormalizePath(const Path &path) {
 #endif
 }
 
+// The XMB got its "UMD Auto-Start" setting in 3.00, which CoreParameter::umdAutoboot overrides. Before
+// that, it starts the disc in the drive on every cold boot. Args saying that it has already been started
+// once, like when a game exits to it, prevent that (it then skips the startup screen, too).
+// Empty if the args aren't needed.
+static std::vector<u8> VshmainArgsWithoutUmdAutoStart(const CoreParameter &coreParam) {
+	if (coreParam.mountIso.empty() || coreParam.umdAutoboot.value_or(true)) {
+		return {};
+	}
+	std::string version;
+	GetVSHTitle(coreParam.fileToStart, &version);  // Leaves it empty if this isn't the XMB.
+	const int firmware = FirmwareVersionToInt(version);
+	if (firmware == 0 || firmware >= 300) {
+		return {};
+	}
+	// See VshmainReturnArgs() for the header. The args are an array of 0x40 byte entries (the header is in the
+	// first), one of which starts with the "already started" flag. Which one changed after 1.52.
+	std::vector<u8> args(0x400);
+	const u32_le header[2] = { (u32)args.size(), 0x20 };
+	memcpy(args.data(), header, sizeof(header));
+	args[(firmware < 200 ? 0xA : 1) * 0x40] = 1;
+	return args;
+}
+
 bool Load_PSP_ELF_PBP(FileLoader *fileLoader, std::string_view discId, bool loadGameConfigs, std::string *error_string) {
 	// Set by --mount, which also lets the VSH boot with a disc in the drive.
 	if (PSP_CoreParameter().mountIsoLoader != nullptr) {
@@ -725,7 +748,10 @@ bool Load_PSP_ELF_PBP(FileLoader *fileLoader, std::string_view discId, bool load
 	}
 
 	// The XMB coming back from a game it launched gets the args it launched it with.
-	const std::vector<u8> &vshmainArgs = PSP_CoreParameter().vshmainArgs;
+	std::vector<u8> vshmainArgs = PSP_CoreParameter().vshmainArgs;
+	if (vshmainArgs.empty()) {
+		vshmainArgs = VshmainArgsWithoutUmdAutoStart(PSP_CoreParameter());
+	}
 	return __KernelLoadExec(currentMIPS, finalName.c_str(), 0, error_string, vshmainArgs.empty() ? nullptr : &vshmainArgs);
 }
 
