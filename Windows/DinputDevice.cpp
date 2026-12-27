@@ -110,7 +110,10 @@ void DinputDevice::getDevices(bool refresh) {
 	if (refresh) {
 		// We don't want duplicate reporting from XInput devices through DInput.
 		ignoreDevices_ = DetectXInputVIDPIDs();
-		HidInputDevice::AddSupportedDevices(&ignoreDevices_);
+		if (g_Config.bAllowHIDInput) {
+			// Same for the pads that HidInputDevice handles.
+			HidInputDevice::AddSupportedDevices(&ignoreDevices_);
+		}
 		if (getPDI()) {
 			getPDI()->EnumDevices(DI8DEVCLASS_GAMECTRL, &DinputDevice::DevicesCallback, NULL, DIEDFL_ATTACHEDONLY);
 		}
@@ -419,6 +422,7 @@ static std::set<u32> DetectXInputVIDPIDs() {
 }
 
 DInputMetaDevice::DInputMetaDevice() {
+	hidAllowed_ = g_Config.bAllowHIDInput;
 	//find all connected DInput devices of class GamePad
 	numDinputDevices_ = DinputDevice::getNumPads();
 	for (size_t i = 0; i < numDinputDevices_; i++) {
@@ -433,6 +437,15 @@ void DInputMetaDevice::ReleaseInput() {
 }
 
 int DInputMetaDevice::UpdateState() {
+	if (hidAllowed_ != g_Config.bAllowHIDInput) {
+		// This changes which devices we should handle, so start over. The check below will find them.
+		hidAllowed_ = g_Config.bAllowHIDInput;
+		devices_.clear();
+		numDinputDevices_ = 0;
+		DinputDevice::ForgetDevices();
+		checkCounter_ = 0;
+	}
+
 	constexpr int CHECK_FREQUENCY = 787;  // Just an arbitrary prime to try to not collide with other periodic checks.
 	if (checkCounter_++ > CHECK_FREQUENCY) {
 		const size_t newCount = DinputDevice::getNumPads();

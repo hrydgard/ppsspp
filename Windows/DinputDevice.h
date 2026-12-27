@@ -37,6 +37,11 @@ public:
 	int UpdateState();
 	void ReleaseAllKeys();
 	static size_t getNumPads();
+	// Only call this when there are no instances.
+	static void ForgetDevices() {
+		devices.clear();
+		needsCheck_ = true;
+	}
 	static void CheckDevices() {
 		needsCheck_ = true;
 	}
@@ -85,4 +90,5 @@ private:
 	std::vector<std::unique_ptr<DinputDevice>> devices_;
 	size_t numDinputDevices_ = 0;
 	int checkCounter_ = 0;
+	bool hidAllowed_ = false;
 };

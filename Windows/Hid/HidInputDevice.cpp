@@ -59,7 +59,6 @@ constexpr u16 SONY_VID = 0x054C;
 constexpr u16 NINTENDO_VID = 0x57e;
 constexpr u16 SWITCH_PRO_PID = 0x2009;
 constexpr u16 DS4_WIRELESS = 0x0BA0;
-constexpr u16 PS_CLASSIC = 0x0CDA;
 constexpr u16 DUALSENSE_EDGE = 0x0DF2;
 
 // We pick a few ones from here to support, let's add more later.
@@ -69,7 +68,6 @@ static const HIDControllerInfo g_psInfos[] = {
 	{SONY_VID, 0x09CC, HIDControllerType::DualShock, "DS4 v.2"},
 	{SONY_VID, 0x0CE6, HIDControllerType::DualSense, "DualSense"},
 	{SONY_VID, DUALSENSE_EDGE, HIDControllerType::DualSense, "DualSense Edge"},
-	{SONY_VID, PS_CLASSIC, HIDControllerType::DualShock, "PS Classic"},
 	{NINTENDO_VID, SWITCH_PRO_PID, HIDControllerType::SwitchPro, "Switch Pro"},
 	// {PSSubType::DS4, DS4_WIRELESS},
 	// {PSSubType::DS5, DUALSENSE_WIRELESS},
