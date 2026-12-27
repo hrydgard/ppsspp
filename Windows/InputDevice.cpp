@@ -42,9 +42,11 @@ void InputManager::InputThread() {
 
 	// NOTE: The keyboard and mouse buttons are handled via raw input, not here.
 	// This is mainly for controllers which need to be polled, instead of generating events.
+	bool wasPolling = false;
 	while (runThread_.load(std::memory_order_relaxed)) {
 		bool noSleep = false;
 		if (focused_.load(std::memory_order_relaxed) || !g_Config.bGamepadOnlyFocused) {
+			wasPolling = true;
 			System_Notify(SystemNotification::POLL_CONTROLLERS);
 			for (const auto &device : devices_) {
 				const int state = device->UpdateState();
@@ -55,6 +57,12 @@ void InputManager::InputThread() {
 					noSleep = true;
 				}
 			}
+		} else if (wasPolling) {
+			// Don't leave the motors running while unfocused.
+			for (const auto &device : devices_) {
+				device->StopRumble();
+			}
+			wasPolling = false;
 		}
 
 		// Try to update 250 times per second.
