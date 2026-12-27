@@ -15,6 +15,7 @@
 #include "GPU/Common/ReinterpretFramebuffer.h"
 #include "GPU/Common/StencilCommon.h"
 #include "GPU/Common/DepalettizeShaderCommon.h"
+#include "GPU/Common/PresentationCommon.h"
 
 #include "UnitTest.h"
 
@@ -604,6 +605,22 @@ bool TestGL31Shaders() {
 	return true;
 }
 
+bool TestInterleavedPresentationShaders() {
+	init_glslang();
+	for (bool swizzle : {false, true}) {
+		char code[4096];
+		ShaderLanguageDesc desc(GLSL_VULKAN);
+		ShaderWriter writer(code, desc, ShaderStage::Fragment);
+		GenerateInterleavedPresentationShader(writer, swizzle);
+		std::string error;
+		if (!TestCompileShader(code, GLSL_VULKAN, ShaderStage::Fragment, &error)) {
+			printf("Interleaved presentation shader failed: %s\n%s\n", error.c_str(), code);
+			return false;
+		}
+	}
+	return true;
+}
+
 bool TestShaderGenerators() {
 #if PPSSPP_PLATFORM(WINDOWS)
 	LoadD3D11();
@@ -641,7 +658,10 @@ bool TestShaderGenerators() {
 	gstate_c.SetUseFlags(oldFlags | GPU_USE_VIRTUAL_REALITY);
 	const bool vrResult = TestVertexShaders(true);
 	gstate_c.SetUseFlags(oldFlags);
-	if (!vrResult) {
+	gstate_c.SetUseFlags(oldFlags | GPU_USE_SINGLE_PASS_STEREO | GPU_USE_SIMPLE_STEREO_PERSPECTIVE);
+	const bool stereoResult = TestVertexShaders(true);
+	gstate_c.SetUseFlags(oldFlags);
+	if (!vrResult || !stereoResult) {
 		return false;
 	}
 

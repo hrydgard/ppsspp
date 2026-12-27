@@ -16,6 +16,7 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <ctime>
@@ -51,6 +52,7 @@
 #include "Common/GPU/Vulkan/VulkanLoader.h"
 #include "Common/VR/PPSSPPVR.h"
 #include "Common/System/Request.h"
+#include "Core/Compatibility.h"
 #include "Core/Config.h"
 #include "Core/ConfigSettings.h"
 #include "Core/ConfigValues.h"
@@ -947,6 +949,11 @@ static constexpr const char *msaaLevelNames[] = { "Off", "2x", "4x", "8x", "16x"
 static constexpr const char *androidHwScaleNames[] = { "Native device resolution", "Same as Rendering resolution", "1x PSP", "2x PSP", "3x PSP", "4x PSP", "5x PSP" };
 static constexpr const char *frameSkipNames[] = { "Off", "1", "2", "3", "4" };
 static constexpr const char *skipGPUReadbackModeNames[] = { "No", "Skip", "Copy to texture" };
+static constexpr const char *stereoscopyModeNames[] = { "Anaglyph", "Half SBS (Side-by-Side)", "Full SBS (Side-by-Side)", "Half TAB (Top-and-Bottom)", "Full TAB (Top-and-Bottom)"
+	, "", "Row-Interleaved", "Column-Interleaved"
+};
+static constexpr const char *stereoscopyDominantEyeNames[] = { "None", "Left", "Right" };
+static constexpr const char *stereoscopyUIDetectionNames[] = { "Off", "Safe", "Advanced" };
 static constexpr const char *depthRasterModeNames[] = { "Auto", "Low", "Off", "Always on" };
 static constexpr const char *frameRateLimit30Names[] = { "Auto", "Always", "Off" };
 static constexpr const char *bloomHackNames[] = { "Off", "Safe", "Balanced", "Aggressive" };
@@ -1015,10 +1022,24 @@ static constexpr ConfigSetting graphicsSettings[] = {
 		.Label(I18NCat::GRAPHICS, "Auto FrameSkip").OnChanged(&OnAutoFrameSkipChanged),
 	ConfigSetting("StereoRendering", SETTING(g_Config, bStereoRendering), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Stereo rendering"),
-	// Of the default, 6.5 cm at the game's world scale (compatvr.ini).
-	ConfigSetting("StereoSeparation", SETTING(g_Config, fStereoSeparation), 100.0f, CfgFlag::PER_GAME)
-		.Label(I18NCat::GRAPHICS, "Stereo separation").Range(0.0f, 500.0f, 10.0f).Units("%"),
-	ConfigSetting("StereoToMonoShader", SETTING(g_Config, sStereoToMonoShader), "RedBlue", CfgFlag::PER_GAME),
+	ConfigSetting("StereoscopyMode", SETTING(g_Config, iStereoscopyMode), (int)StereoscopyMode::ANAGLYPH, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::GRAPHICS, "Stereoscopic 3D Mode").Choices(stereoscopyModeNames),
+	ConfigSetting("StereoscopyDominantEye", SETTING(g_Config, iStereoscopyDominantEye), (int)StereoscopyDominantEye::NONE, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "Dominant Eye").Choices(stereoscopyDominantEyeNames),
+	ConfigSetting("StereoscopySeparation", SETTING(g_Config, fStereoscopySeparation), 20.0f, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "Separation").Range(0.0f, 100.0f, 0.5f),
+	ConfigSetting("StereoscopyConvergenceNormalized", SETTING(g_Config, fStereoscopyConvergence), 20.0f, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "Convergence").Range(0.0f, 200.0f, 0.5f),
+	ConfigSetting("StereoscopyUIDetectionMode", SETTING(g_Config, iStereoscopyUIDetectionMode), (int)StereoscopyUIDetection::SAFE, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "UI Detection Mode").Choices(stereoscopyUIDetectionNames),
+	ConfigSetting("StereoscopyUIDepth", SETTING(g_Config, iStereoscopyUIDepth), 0, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "UI Depth").Range(-100, 100),
+	ConfigSetting("StereoscopyCrosshairDepth", SETTING(g_Config, iStereoscopyCrosshairDepth), 0, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "Crosshair Depth").Range(-100, 100),
+	ConfigSetting("StereoscopySecondLayerParallax", SETTING(g_Config, iStereoscopySecondLayerParallax), 15, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "Second Layer Parallax").Range(-100, 100),
+	ConfigSetting("StereoscopyUIDetectionThreshold", SETTING(g_Config, iStereoscopyUIDetectionThreshold), 1, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "UI Detection Threshold").Range(0, 1000),
 	// Read before the new settings, which use them as defaults.
 	ConfigSetting("FrameRate", SETTING(g_Config, iLegacyFpsLimit1), 0, CfgFlag::PER_GAME | CfgFlag::DONT_SAVE),
 	ConfigSetting("FrameRate2", SETTING(g_Config, iLegacyFpsLimit2), -1, CfgFlag::PER_GAME | CfgFlag::DONT_SAVE),
@@ -1823,6 +1844,45 @@ void Config::UpdateIniLocation(const char *iniFileName, const char *controllerIn
 	controllerIniFilename_ = useControllerIniFilename ? FindConfigFile(searchPath_, controllerIniFilename, &exists) : searchPath_ / controlsIniFilename;
 }
 
+float StereoConvergenceDistance(float setting, float unitsPerMeter) {
+	const float c = std::clamp(setting, 0.0f, 200.0f);
+	if (unitsPerMeter > 0.0f && std::isfinite(unitsPerMeter)) {
+		return c * 0.1f * unitsPerMeter;
+	}
+	// Keep the wide range of the original slider for games with unknown units.
+	return c / 10.0f + 2980.0f * std::pow(c / 200.0f, 4.0f);
+}
+
+static void UpgradeStereoSettings(Config &config, const IniFile &iniFile, const std::string &gameId = {}) {
+	const Section *graphics = iniFile.GetSection("Graphics");
+	if (!graphics) {
+		return;
+	}
+	// Keep global slider values and let the default 20 adopt the new two-meter distance.
+	// Convert custom per-game distances once, including profiles opened outside emulation.
+	float oldValue;
+	if (!graphics->HasKey("StereoscopyConvergenceNormalized") && graphics->Get("StereoscopyConvergence", &oldValue)) {
+		config.fStereoscopyConvergence = std::clamp(oldValue, 0.0f, 200.0f);
+		if (!gameId.empty() && oldValue != 20.0f && oldValue > 0.0f) {
+			Compatibility compat;
+			compat.Load(gameId);
+			compat.LoadVR();
+			const float scale = compat.vrCompat().UnitsPerMeter;
+			if (scale > 0.0f && std::isfinite(scale)) {
+				config.fStereoscopyConvergence = std::min(200.0f, StereoConvergenceDistance(oldValue, 0.0f) * 10.0f / scale);
+			}
+		}
+	}
+	// Before the mode selector, the two built-in outputs were selected by shader name.
+	std::string shader;
+	if (!graphics->HasKey("StereoscopyMode") && graphics->Get("StereoToMonoShader", &shader)) {
+		config.iStereoscopyMode = (int)(shader == "SideBySide" ? StereoscopyMode::HALF_SBS : StereoscopyMode::ANAGLYPH);
+	}
+	if (config.iStereoscopyUIDetectionMode < 0 || config.iStereoscopyUIDetectionMode > (int)StereoscopyUIDetection::ADVANCED) {
+		config.iStereoscopyUIDetectionMode = (int)StereoscopyUIDetection::SAFE;
+	}
+}
+
 bool Config::LoadAppendedConfig(bool save) {
 	IniFile iniFile;
 	if (!iniFile.Load(appendedConfigFileName_)) {
@@ -1840,6 +1900,7 @@ bool Config::LoadAppendedConfig(bool save) {
 		}
 	}
 
+	UpgradeStereoSettings(*this, iniFile);
 	INFO_LOG(Log::Config, "Loaded appended config '%s'.", appendedConfigFileName_.c_str());
 
 	if (save) {
@@ -1876,6 +1937,7 @@ void Config::ReadAllSettings(const IniFile &iniFile) {
 			setting.ReadFromIniSection(configBlock, section, applyDefaultPerSetting);
 		}
 	}
+	UpgradeStereoSettings(*this, iniFile);
 }
 
 std::string Config::GetConfigAsString() {
@@ -2641,6 +2703,7 @@ bool Config::LoadGameConfig(const std::string &gameId) {
 		}
 	}
 
+	UpgradeStereoSettings(*this, iniFile, gameId);
 	KeyMap::LoadFromIni(iniFile);
 
 	if (!appendedConfigFileName_.ToString().empty() &&

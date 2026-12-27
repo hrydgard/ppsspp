@@ -67,7 +67,7 @@ enum : uint64_t {
 	DIRTY_SHADERBLEND = 1ULL << 17,  // Used only for in-shader blending.
 
 	DIRTY_UVSCALEOFFSET = 1ULL << 18,
-	// Free uniform bit 19!
+	DIRTY_STEREO = 1ULL << 19,
 
 	DIRTY_VIEWPORT_UNIFORMS = 1ULL << 20,
 	// Free uniform bit 20!
@@ -178,7 +178,7 @@ class Path;
 // The version of the OpenGL, Vulkan and Metal shader caches on disk, shared so one bump invalidates all three.
 // Bump it when anything they store changes meaning: the shader IDs (ShaderId.h), or the Vulkan and Metal
 // pipeline keys and vertex format IDs.
-constexpr uint32_t SHADER_CACHE_VERSION = 71;
+constexpr uint32_t SHADER_CACHE_VERSION = 72;
 
 // The shader caches end in a checksum of everything before it, so a damaged file gets rebuilt instead of loaded.
 // A cache is written to a temporary file of its own and then moved into place, so that processes saving the same

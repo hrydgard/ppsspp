@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "ShaderUniforms.h"
 #include "Common/System/Display.h"
@@ -11,6 +12,7 @@
 #include "Common/TimeUtil.h"
 #include "Common/VR/PPSSPPVR.h"
 #include "Core/Config.h"
+#include "Core/System.h"
 #include "GPU/GPUState.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/GPUStateUtils.h"
@@ -277,22 +279,202 @@ void VRUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr, uint64_t dirtyUniforms)
 	}
 }
 
-void StereoUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr) {
-	float temp[12];
-	float leftEye[12];
-	ConvertMatrix4x3To3x4Transposed(leftEye, GetRenderViewMatrix(temp));
-	memcpy(vr->viewRight, leftEye, sizeof(vr->viewRight));
-	if (!IsProjection2D(gstate.projMatrix)) {
-		// Each eye half the IPD from the center, the left eye moving the view by +X and the right by -X,
-		// swapped when the projection mirrors X.
-		const float ipd = 0.065f * g_Config.fStereoSeparation * 0.01f;
-		const bool mirrored = (gstate.projMatrix[0] < 0.0f) ^ g_Config.bSwapStereoEyes;
-		const float separation = ipd * GetWorldUnitsPerMeter() * 0.5f * (mirrored ? -1.0f : 1.0f);
-		// The X translation, in the transposed 3x4.
-		leftEye[3] += separation;
-		vr->viewRight[3] -= separation;
+static bool SameBounds(const StereoBounds2D &a, const StereoBounds2D &b) {
+	return fabsf(a.x1 - b.x1) <= 1.0f && fabsf(a.y1 - b.y1) <= 1.0f && fabsf(a.x2 - b.x2) <= 1.0f && fabsf(a.y2 - b.y2) <= 1.0f;
+}
+
+static bool InsideBounds(const StereoBounds2D &inner, const StereoBounds2D &outer) {
+	return inner.x1 >= outer.x1 - 1.0f && inner.y1 >= outer.y1 - 1.0f && inner.x2 <= outer.x2 + 1.0f && inner.y2 <= outer.y2 + 1.0f;
+}
+
+// A lens flare finds out how much of the sun is hidden with a probe. Peace Walker copies an 8x8 area at the sun
+// out of the frame, draws black and then white over it with a depth test at the sun's depth, copies the result
+// out to measure it, and puts the saved pixels back. Each eye has to do all of that where it sees the sun, or the
+// probe shows (the copies aren't shifted) and measures the wrong pixels. So a small area that a 2D draw copies
+// out of a framebuffer is remembered, 2D draws exactly over it go to the far distance (PROBE), and copies out of
+// it sample it shifted the same way (PROBE_COPY). Returns WORLD for neither.
+static StereoDrawClass ClassifyStereoProbe(bool through) {
+	// Larger copies are effects of the whole frame, like bloom.
+	const float MAX_SIZE = 64.0f;
+
+	const u32 target = gstate.getFrameBufRawAddress();
+	for (int i = 0; i < gstate_c.numStereoProbeAreas; i++) {
+		const StereoProbeArea &area = gstate_c.stereoProbeAreas[i];
+		if (area.fbAddress == target && SameBounds(gstate_c.stereoBounds2D, area.bounds)) {
+			return StereoDrawClass::PROBE;
+		}
 	}
-	memcpy(base->view, leftEye, sizeof(base->view));
+
+	// A copy from another framebuffer. A texture that starts inside one has an offset we don't map back.
+	if (!through || !gstate_c.stereoHasUVBounds2D || !gstate.isTextureMapEnabled() || !gstate_c.textureIsFramebuffer || gstate_c.curTextureXOffset != 0 || gstate_c.curTextureYOffset != 0) {
+		return StereoDrawClass::WORLD;
+	}
+	// Probes sample the scene. Small framebuffers are effect buffers (Peace Walker's 64x64 blur ones), which
+	// are copied whole.
+	if (gstate_c.curTextureWidth < 480 || gstate_c.curTextureHeight < 272) {
+		return StereoDrawClass::WORLD;
+	}
+	const u32 source = gstate.getTextureAddress(0) & 0x1FFFF0;
+	const StereoBounds2D &uv = gstate_c.stereoUVBounds2D;
+	if (source == target || uv.x2 - uv.x1 > MAX_SIZE || uv.y2 - uv.y1 > MAX_SIZE || uv.x2 <= uv.x1 || uv.y2 <= uv.y1) {
+		return StereoDrawClass::WORLD;
+	}
+	// Copied pixel for pixel. Midnight Club keeps its bloom as a 64x38 image in the corner of a full size
+	// framebuffer and stretches it over the screen, which isn't a probe.
+	const StereoBounds2D &pos = gstate_c.stereoBounds2D;
+	if (fabsf((pos.x2 - pos.x1) - (uv.x2 - uv.x1)) > 1.0f || fabsf((pos.y2 - pos.y1) - (uv.y2 - uv.y1)) > 1.0f) {
+		return StereoDrawClass::WORLD;
+	}
+	for (int i = 0; i < gstate_c.numStereoProbeAreas; i++) {
+		const StereoProbeArea &area = gstate_c.stereoProbeAreas[i];
+		if (area.fbAddress == source && InsideBounds(uv, area.bounds)) {
+			return StereoDrawClass::PROBE_COPY;
+		}
+	}
+	if (gstate_c.numStereoProbeAreas < (int)ARRAY_SIZE(gstate_c.stereoProbeAreas)) {
+		gstate_c.stereoProbeAreas[gstate_c.numStereoProbeAreas++] = { source, uv };
+	}
+	return StereoDrawClass::PROBE_COPY;
+}
+
+// A small 2D draw near the center of the screen, like a crosshair (Peace Walker draws its dots in ortho, each a
+// few pixels), unless the center is busy with other 2D draws, like a menu (Peace Walker's inventory has its
+// icons there, among about 30 other draws). Counts those other draws.
+static bool IsCrosshair2D() {
+	// The largest crosshair part, and how far from the center its edges can be, in PSP pixels.
+	const float MAX_SIZE = 64.0f;
+	const float MAX_OFFSET_X = 64.0f;
+	const float MAX_OFFSET_Y = 48.0f;
+	// How far from the center other 2D draws make it busy, and how many of them do. Peace Walker's HUD has none
+	// there besides two full screen overlays, which don't count.
+	const float BUSY_OFFSET_X = 120.0f;
+	const float BUSY_OFFSET_Y = 80.0f;
+	const int MAX_NEARBY = 4;
+	// The center of the PSP's screen (the buffer is often 512 wide).
+	const float CENTER_X = 240.0f;
+	const float CENTER_Y = 136.0f;
+
+	// Over a 3D scene drawn in this host frame or the last (a game at 30 FPS can draw a frame across two).
+	if (g_Config.iStereoscopyCrosshairDepth == 0 || !gstate_c.stereoHasBounds2D || gstate_c.stereoFramesSinceWorld > 1) {
+		return false;
+	}
+	// Small render targets are effect buffers (Peace Walker blurs in 64x64 ones), and anything is small there.
+	if (gstate_c.curRTWidth < 480 || gstate_c.curRTHeight < 272) {
+		return false;
+	}
+	const StereoBounds2D &b = gstate_c.stereoBounds2D;
+	const bool small = b.x2 - b.x1 <= MAX_SIZE && b.y2 - b.y1 <= MAX_SIZE;
+	if (small && b.x1 >= CENTER_X - MAX_OFFSET_X && b.x2 <= CENTER_X + MAX_OFFSET_X && b.y1 >= CENTER_Y - MAX_OFFSET_Y && b.y2 <= CENTER_Y + MAX_OFFSET_Y) {
+		// This frame so far, or the last one, in case the menu is drawn after.
+		return gstate_c.stereoNearCenter2D < MAX_NEARBY && gstate_c.stereoNearCenter2DLast < MAX_NEARBY;
+	}
+	const bool fullscreen = b.x2 - b.x1 >= 0.9f * (float)gstate_c.curRTWidth && b.y2 - b.y1 >= 0.9f * (float)gstate_c.curRTHeight;
+	if (!fullscreen && b.x2 > CENTER_X - BUSY_OFFSET_X && b.x1 < CENTER_X + BUSY_OFFSET_X && b.y2 > CENTER_Y - BUSY_OFFSET_Y && b.y1 < CENTER_Y + BUSY_OFFSET_Y) {
+		gstate_c.stereoNearCenter2D++;
+	}
+	return false;
+}
+
+static StereoDrawClass ClassifyStereoDraw() {
+	const bool through = gstate.isModeThrough();
+	// A projection with a constant w (orthographic) has no depth to shift by, like through mode.
+	const bool ortho = !through && gstate.projMatrix[3] == 0.0f && gstate.projMatrix[7] == 0.0f && gstate.projMatrix[11] == 0.0f;
+	const StereoscopyUIDetection detection = (StereoscopyUIDetection)g_Config.iStereoscopyUIDetectionMode;
+	// Without detection, 2D draws aren't shifted, which keeps a probe together too.
+	if ((through || ortho) && detection != StereoscopyUIDetection::OFF && gstate_c.stereoHasBounds2D) {
+		// Before the clear check, as a probe could clear its area.
+		const StereoDrawClass probe = ClassifyStereoProbe(through);
+		if (probe != StereoDrawClass::WORLD) {
+			return probe;
+		}
+	}
+	if (gstate.isModeClear()) {
+		// Shifting a clear would leave a strip at the edge uncleared.
+		return StereoDrawClass::FLAT;
+	}
+	if (through || ortho) {
+		// A framebuffer drawn in 2D (a post effect, or compositing) is already in stereo.
+		if (detection == StereoscopyUIDetection::OFF || (gstate.isTextureMapEnabled() && gstate_c.textureIsFramebuffer)) {
+			return StereoDrawClass::FLAT;
+		}
+		if (IsCrosshair2D()) {
+			return StereoDrawClass::CROSSHAIR;
+		}
+		return through && gstate_c.stereoFullscreen2D ? StereoDrawClass::SECOND_LAYER : StereoDrawClass::UI;
+	}
+	if (detection == StereoscopyUIDetection::ADVANCED && !gstate.isDepthTestEnabled() && !gstate.isDepthWriteEnabled()) {
+		return StereoDrawClass::SECOND_LAYER;
+	}
+	return StereoDrawClass::WORLD;
+}
+
+void UpdateStereoDrawClass() {
+	if (!gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE)) {
+		return;
+	}
+	const StereoDrawClass drawClass = ClassifyStereoDraw();
+	if (drawClass == StereoDrawClass::WORLD) {
+		gstate_c.stereoFramesSinceWorld = 0;
+	}
+	if (drawClass != gstate_c.stereoDrawClass) {
+		gstate_c.stereoDrawClass = drawClass;
+		gstate_c.Dirty(DIRTY_STEREO);
+	}
+}
+
+void UpdateStereoUniforms(UB_VS_VR *ub) {
+	// The eyes move apart by the separation, which in clip space is the share of the target's half width.
+	// The dominant eye stays put, and the other moves all of it.
+	const float separation = g_Config.fStereoscopySeparation * 0.001f;
+	float left = -separation;
+	float right = separation;
+	switch ((StereoscopyDominantEye)g_Config.iStereoscopyDominantEye) {
+	case StereoscopyDominantEye::LEFT:
+		left = 0.0f;
+		right = 2.0f * separation;
+		break;
+	case StereoscopyDominantEye::RIGHT:
+		left = -2.0f * separation;
+		right = 0.0f;
+		break;
+	default:
+		break;
+	}
+
+	const StereoDrawClass drawClass = gstate_c.stereoDrawClass;
+	if (drawClass == StereoDrawClass::FLAT) {
+		left = 0.0f;
+		right = 0.0f;
+	}
+	if (g_Config.bSwapStereoEyes) {
+		std::swap(left, right);
+	}
+	ub->stereoEyeScale[0] = left;
+	ub->stereoEyeScale[1] = right;
+	ub->stereoConvergence = StereoConvergenceDistance(g_Config.fStereoscopyConvergence, PSP_CoreParameter().compat.vrCompat().UnitsPerMeter);
+	const bool probe = drawClass == StereoDrawClass::PROBE || drawClass == StereoDrawClass::PROBE_COPY;
+	ub->stereoForceUI = (drawClass == StereoDrawClass::UI || drawClass == StereoDrawClass::CROSSHAIR || drawClass == StereoDrawClass::SECOND_LAYER || probe) ? 1.0f : 0.0f;
+	const StereoscopyUIDetection detection = (StereoscopyUIDetection)g_Config.iStereoscopyUIDetectionMode;
+	// Threshold-detected world vertices use UI depth; other Advanced-only detections use the second layer.
+	const bool advancedWorld = drawClass == StereoDrawClass::WORLD && detection == StereoscopyUIDetection::ADVANCED;
+	const bool secondLayer = drawClass == StereoDrawClass::SECOND_LAYER;
+	// At most the separation either way, like the far distance.
+	int depth = secondLayer ? g_Config.iStereoscopySecondLayerParallax : g_Config.iStereoscopyUIDepth;
+	if (drawClass == StereoDrawClass::CROSSHAIR) {
+		// Relative to the UI.
+		depth += g_Config.iStereoscopyCrosshairDepth;
+	}
+	ub->stereoUIDepth = (float)std::clamp(depth, -100, 100) * 0.01f;
+	if (probe) {
+		// The far distance, where lens flares' suns are (Peace Walker's is 98% of the way there).
+		ub->stereoUIDepth = 1.0f;
+	}
+	// A copy out of a probe area moves its texture coordinates instead. Its source is a framebuffer, whose
+	// width in texels is the same as the probe's render target's in pixels (bufferWidth), so half the shift in
+	// clip space, which spans two of that.
+	ub->stereoUVShift = drawClass == StereoDrawClass::PROBE_COPY ? 0.5f : 0.0f;
+	// Advanced detection puts world vertices nearer than the configured clip-w threshold at UI depth.
+	ub->stereoUIThresholdW = advancedWorld ? (float)g_Config.iStereoscopyUIDetectionThreshold : -std::numeric_limits<float>::max();
 }
 
 void DirtyDepalForDraw(bool pixelMapped) {

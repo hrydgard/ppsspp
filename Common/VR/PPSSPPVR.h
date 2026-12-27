@@ -58,7 +58,7 @@ bool IsFlatVRGame();
 bool IsFlatVRScene();
 bool IsGameVRScene();
 bool IsImmersiveVRMode();
-// Whether a projection is for 2D drawing, like a HUD. Also used without VR, by the 3D camera hacks and flat stereo.
+// Whether a projection is for 2D drawing, like a HUD. Also used without VR, by the 3D camera hacks.
 bool IsProjection2D(const float *projMatrix);
 // The same, counting 3D draws for IsBigScreenVRMode. Through mode is ortho.
 bool Is2DVRObject(float* projMatrix, bool ortho);

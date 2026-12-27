@@ -549,8 +549,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 			}
 		}
 
-		if (useSimpleStereo) {
-			// Each eye's view, from the headset or flat stereo's fixed eye separation (multiview, Vulkan).
+		if (useSimpleStereo && gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
 			WRITE(p, "  vec4 viewPos = vec4(mul(vec4(worldpos, 1.0), gl_ViewIndex == 0 ? u_view : u_viewR).xyz, 1.0);\n");
 		} else {
 			WRITE(p, "  vec4 viewPos = vec4(mul(vec4(worldpos, 1.0), u_view).xyz, 1.0);\n");
@@ -1011,6 +1010,23 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 
 	// Convert to NDC space, using the framebuffer offset and (inverse size * 2) stored in u_xywh.
 	WRITE(p, "  outPos.xy = (((outPos.xy + u_xywh.xy) * u_xywh.zw) - vec2(1.0, 1.0)) * outPos.w;\n");
+	if (useSimpleStereo && gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE)) {
+		WRITE(p, "  if (any(notEqual(u_stereo.xy, vec2(0.0)))) {\n");
+		// Each eye moves by its scale times (w - convergence), so at the convergence distance the eyes agree.
+		// UI goes at a fixed depth instead (in clip space, so times w).
+		// Bound the final per-eye shift to 0.2 NDC, including dominant-eye scaling.
+		WRITE(p, "  float stereoDepth = outPos.w - u_stereo.z;\n");
+		WRITE(p, "  if (u_stereo.w > 0.5 || outPos.w < u_stereoUI.y) stereoDepth = u_stereoUI.x * outPos.w;\n");
+		WRITE(p, "  float stereoShift = clamp((gl_ViewIndex == 0 ? u_stereo.x : u_stereo.y) * stereoDepth, -0.2 * abs(outPos.w), 0.2 * abs(outPos.w));\n");
+		// A copy out of a lens flare's probe area samples it where each eye drew the probe (see ClassifyStereoProbe).
+		// Times z, which the fragment shader divides by with projected texture coordinates (and is 1 otherwise).
+		WRITE(p, "  if (u_stereoUI.z != 0.0) {\n");
+		WRITE(p, "    %sv_texcoord.x += stereoShift / outPos.w * u_stereoUI.z * %sv_texcoord.z;\n", compat.vsOutPrefix, compat.vsOutPrefix);
+		WRITE(p, "  } else {\n");
+		WRITE(p, "    outPos.x += stereoShift;\n");
+		WRITE(p, "  }\n");
+	WRITE(p, "  }\n");
+	}
 
 	if (gstate_c.Use(GPU_ROUND_DEPTH_TO_16BIT)) {
 		// Actually 15-bit. Truncate here fixes Afterburner (similarly to the min/max clipping above).

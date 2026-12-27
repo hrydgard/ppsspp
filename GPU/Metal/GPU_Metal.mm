@@ -23,6 +23,7 @@
 #include "Common/File/FileUtil.h"
 #include "Common/TimeUtil.h"
 #include "Core/Config.h"
+#include "GPU/Common/PresentationCommon.h"
 #include "Core/Reporting.h"
 #include "Core/System.h"
 #include "Core/ELF/ParamSFO.h"
@@ -172,7 +173,7 @@ u32 GPU_Metal::CheckGPUFeatures() const {
 	if ((fmt4444 & Draw::FMT_TEXTURE) && (fmt565 & Draw::FMT_TEXTURE) && (fmt1555 & Draw::FMT_TEXTURE)) {
 		features |= GPU_USE_16BIT_FORMATS;
 	}
-	if (g_Config.bStereoRendering && draw_->GetDeviceCaps().multiViewSupported) {
+	if (StereoscopyEnabled(draw_)) {
 		features |= GPU_USE_SINGLE_PASS_STEREO;
 		features |= GPU_USE_SIMPLE_STEREO_PERSPECTIVE;
 		// Framebuffers have a layer per eye, and shaders that texture from them sample the eye's layer.

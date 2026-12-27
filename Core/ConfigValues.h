@@ -335,6 +335,29 @@ enum class SkipGPUReadbackMode : int {
 	COPY_TO_TEXTURE,
 };
 
+enum class StereoscopyMode : int {
+	ANAGLYPH,
+	HALF_SBS,
+	FULL_SBS,
+	HALF_TAB,
+	FULL_TAB,
+	RESERVED = 5,
+	ROW_INTERLEAVED = 6,
+	COLUMN_INTERLEAVED = 7,
+};
+
+enum class StereoscopyDominantEye : int {
+	NONE,
+	LEFT,
+	RIGHT,
+};
+
+enum class StereoscopyUIDetection : int {
+	OFF,
+	SAFE,
+	ADVANCED,
+};
+
 enum class RemoteISOShareType : int {
 	RECENT,
 	LOCAL_FOLDER,

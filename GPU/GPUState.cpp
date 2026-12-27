@@ -477,8 +477,7 @@ void UpdateCameraHacksForFrame() {
 	gstate_c.cameraChanged = gstate_c.cameraOffsetActive ||
 		(gstate_c.cameraHacksActive && (g_Config.fFieldOfViewPercentage != 100.0f || g_Config.fProjectionAspectRatio != 1.0f));
 	if (gstate_c.cameraOffsetActive || gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE)) {
-		// The offsets need the game's world scale and mirroring, and flat stereo's eye separation the scale.
-		// Loaded here, so the hacks can be turned on in-game.
+		// Camera offsets and stereo convergence need the world scale even when enabled mid-game.
 		PSP_CoreParameter().compat.LoadVR();
 	}
 }

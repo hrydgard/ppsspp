@@ -29,6 +29,7 @@
 #include "Common/VR/PPSSPPVR.h"
 
 #include "Core/Config.h"
+#include "GPU/Common/PresentationCommon.h"
 #include "Core/Reporting.h"
 #include "Core/System.h"
 #include "Core/ELF/ParamSFO.h"
@@ -239,7 +240,7 @@ u32 GPU_Vulkan::CheckGPUFeatures() const {
 		if (GetVRPassesCount() > 1 && draw_->GetDeviceCaps().multiViewSupported) {
 			features |= GPU_USE_SINGLE_PASS_STEREO;
 		}
-	} else if (g_Config.bStereoRendering && draw_->GetDeviceCaps().multiViewSupported) {
+	} else if (StereoscopyEnabled(draw_)) {
 		features |= GPU_USE_SINGLE_PASS_STEREO;
 		features |= GPU_USE_SIMPLE_STEREO_PERSPECTIVE;
 	}

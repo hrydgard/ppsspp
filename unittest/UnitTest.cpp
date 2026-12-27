@@ -97,8 +97,11 @@
 #include "Common/StringUtils.h"
 #include "Common/UI/ScreenManager.h"
 #include "Core/Config.h"
+#include "Core/ConfigValues.h"
 #include "Core/ConfigSettings.h"
 #include "Core/ELF/ParamSFO.h"
+#include "GPU/Common/PresentationCommon.h"
+#include "Common/Math/geom2d.h"
 #include "Core/HW/StereoResampler.h"
 #include "Core/HW/SasReverb.h"
 #include "Common/Data/Convert/ColorConv.h"
@@ -146,6 +149,7 @@
 #include "GPU/Common/DepthSwizzle.h"
 #include "GPU/Common/TextureDecoder.h"
 #include "GPU/Common/GPUStateUtils.h"
+#include "GPU/Common/ShaderUniforms.h"
 #include "GPU/Common/Overlay.h"
 #include "GPU/Math3D.h"
 
@@ -4186,6 +4190,45 @@ static constexpr ConfigSetting testChoiceSetting = ConfigSetting("TestChoice", C
 	.Label(I18NCat::AUDIO, "Test choice").Choices(testChoices, 1);
 static_assert(testChoiceSetting.Info().choiceCount == 3 && testChoiceSetting.Info().choiceMin == 1 && !testChoiceSetting.Info().HasRange());
 
+bool TestStereoDepth() {
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(20.0f, 1000.0f), 2000.0f);
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(20.0f, 3.6f), 7.2f);
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(20.0f, 1.0f), 2.0f);
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(20.0f, 0.0f), 2.298f);
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(200.0f, 0.0f), 3000.0f);
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(201.0f, 1000.0f), 20000.0f);
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(-1.0f, 1000.0f), 0.0f);
+
+	const float convergence = g_Config.fStereoscopyConvergence;
+	const float separation = g_Config.fStereoscopySeparation;
+	const int dominantEye = g_Config.iStereoscopyDominantEye;
+	const bool swapEyes = g_Config.bSwapStereoEyes;
+	const auto drawClass = gstate_c.stereoDrawClass;
+	UB_VS_VR uniforms{};
+	gstate_c.stereoDrawClass = StereoDrawClass::WORLD;
+	g_Config.iStereoscopyDominantEye = (int)StereoscopyDominantEye::NONE;
+	g_Config.bSwapStereoEyes = false;
+	g_Config.fStereoscopySeparation = 35.0f;
+	g_Config.fStereoscopyConvergence = 0.0f;
+	UpdateStereoUniforms(&uniforms);
+	const float nearDepth = uniforms.stereoConvergence;
+	const float left = uniforms.stereoEyeScale[0];
+	const float right = uniforms.stereoEyeScale[1];
+	g_Config.fStereoscopySeparation = 0.0f;
+	UpdateStereoUniforms(&uniforms);
+	gstate_c.stereoDrawClass = drawClass;
+	g_Config.bSwapStereoEyes = swapEyes;
+	g_Config.iStereoscopyDominantEye = dominantEye;
+	g_Config.fStereoscopySeparation = separation;
+	g_Config.fStereoscopyConvergence = convergence;
+	EXPECT_EQ_FLOAT(left, -0.035f);
+	EXPECT_EQ_FLOAT(right, 0.035f);
+	EXPECT_EQ_FLOAT(nearDepth, 0.0f);
+	EXPECT_EQ_FLOAT(uniforms.stereoEyeScale[0], 0.0f);
+	EXPECT_EQ_FLOAT(uniforms.stereoEyeScale[1], 0.0f);
+	return true;
+}
+
 bool TestConfigSettings() {
 	g_Config.Init();
 
@@ -4593,6 +4636,7 @@ bool TestX64Emitter();
 bool TestRiscVEmitter();
 bool TestLoongArch64Emitter();
 bool TestShaderGenerators();
+bool TestInterleavedPresentationShaders();
 bool TestIRPassSimplify();
 bool TestThreadManager();
 bool TestVFS();
@@ -5636,6 +5680,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(MemMap),
 	TEST_ITEM(BlockShadow),
 	TEST_ITEM(ShaderGenerators),
+	TEST_ITEM(InterleavedPresentationShaders),
 	TEST_ITEM(Path),
 	TEST_ITEM(OverlayHole),
 	TEST_ITEM(AndroidContentURI),
@@ -5664,6 +5709,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(VolumeFunc),
 	TEST_ITEM(SasReverbFilters),
 	TEST_ITEM(ConfigSettings),
+	TEST_ITEM(StereoDepth),
 	TEST_ITEM(SplitSearch),
 	TEST_ITEM(FriendlyPath),
 	TEST_ITEM(LinAlg),
