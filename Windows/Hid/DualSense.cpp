@@ -48,14 +48,13 @@ struct DualSenseOutputReport {
 	u8 flags2;
 	u8 rumbleRight;
 	u8 rumbleLeft;
-	u8 pad[2];
-	u8 muteLED;
+	u8 audio[4];
+	u8 muteLED;  // 9
 	u8 micMute;  // 10
-	u8 other[30];
-	u8 flags3;
-	u8 other2;
-	u8 enableLightbar;
-	u8 fade;
+	u8 other[28];
+	u8 flags3;  // 39
+	u8 other2[2];
+	u8 lightbarSetup;  // 42
 	u8 brightness;
 	u8 playerLights;
 	u8 lightbarRed;
@@ -68,10 +67,11 @@ static void FillDualSenseOutputReport(DualSenseOutputReport *report, bool lights
 	report->reportId = 2;
 	report->flags1 = 0x0C;
 	report->flags2 = 0x15;
-	report->muteLED = 1;
+	report->flags3 = 0x03;  // Enable brightness and lightbarSetup.
+	report->muteLED = 0;
 	// Turn on the lights.
 	report->playerLights = lightsOn ? 1 : 0;
-	report->enableLightbar = 1;
+	report->lightbarSetup = 2;  // Fade out the blue startup light, so that our color shows.
 	report->brightness = lightsOn ? 0 : 2;  // 0 = high, 1 = medium, 2 = low
 	report->lightbarRed = lightsOn ? LED_R : 0;
 	report->lightbarGreen = lightsOn ? LED_G : 0;
