@@ -568,9 +568,7 @@ static constexpr ConfigSetting achievementSettings[] = {
 	ConfigSetting("AchievementsSaveStateInHardcoreMode", SETTING(g_Config, bAchievementsSaveStateInHardcoreMode), false, CfgFlag::DEFAULT),
 
 	// Achievements login info. Note that password is NOT stored, only a login token.
-	// And that login token is stored separately from the ini, see NativeSaveSecret, but it can also be loaded
-	// from the ini if manually entered (useful when testing various builds on Android).
-	ConfigSetting("AchievementsToken", SETTING(g_Config, sAchievementsToken), "", CfgFlag::DONT_SAVE),
+	// And that login token is stored separately from the ini, see NativeSaveSecret.
 	ConfigSetting("AchievementsUserName", SETTING(g_Config, sAchievementsUserName), "", CfgFlag::DEFAULT),
 	ConfigSetting("AchievementsHost", SETTING(g_Config, sAchievementsHost), "", CfgFlag::DEFAULT),
 

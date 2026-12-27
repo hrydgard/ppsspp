@@ -1111,6 +1111,7 @@ void GamePauseScreen::OnDeleteConfig(UI::EventParams &e) {
 		std::shared_ptr<GameInfo> info = g_gameInfoCache->GetInfo(NULL, gamePath, GameInfoFlags::PARAM_SFO);
 		if (info->Ready(GameInfoFlags::PARAM_SFO)) {
 			g_Config.UnloadGameConfig();
+			Achievements::UpdateSettings();
 			g_Config.DeleteGameConfig(info->id);
 			info->hasConfig = false;
 			manager->RecreateAllViews();

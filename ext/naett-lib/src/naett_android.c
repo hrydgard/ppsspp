@@ -176,6 +176,18 @@ static void* processRequest(void* data) {
         header = header->next;
     }
 
+    // PPSSPP: these came after getOutputStream, which connects, so the connect timeout did nothing.
+    // There was no read timeout, so a server that stopped responding hung the request forever.
+    jobject methodString = (*env)->NewStringUTF(env, req->options.method);
+    voidCall(env, connection, "setRequestMethod", "(Ljava/lang/String;)V", methodString);
+    voidCall(env, connection, "setConnectTimeout", "(I)V", req->options.timeoutMS);
+    voidCall(env, connection, "setReadTimeout", "(I)V", req->options.timeoutMS);
+    voidCall(env, connection, "setInstanceFollowRedirects", "(Z)V", 1);
+    if (catch (env)) {
+        res->code = naettGenericError;
+        goto finally;
+    }
+
     jobject outputStream = NULL;
     if (strcmp(req->options.method, "POST") == 0 || strcmp(req->options.method, "PUT") == 0 ||
         strcmp(req->options.method, "PATCH") == 0 || strcmp(req->options.method, "DELETE") == 0) {
@@ -188,11 +200,6 @@ static void* processRequest(void* data) {
             goto finally;
         }
     }
-    jobject methodString = (*env)->NewStringUTF(env, req->options.method);
-    voidCall(env, connection, "setRequestMethod", "(Ljava/lang/String;)V", methodString);
-    voidCall(env, connection, "setConnectTimeout", "(I)V", req->options.timeoutMS);
-    voidCall(env, connection, "setInstanceFollowRedirects", "(Z)V", 1);
-
     voidCall(env, connection, "connect", "()V");
     if (catch (env)) {
         res->code = naettConnectionError;

@@ -33,6 +33,9 @@ struct Statistics {
 // Returns true if the user is logged in properly, and everything is set up for playing games with achievements.
 bool IsLoggedIn();
 
+// Returns true while waiting for the server to respond to a login.
+bool IsLoggingIn();
+
 // Returns true if in a game, and achievements are active in the current game.
 bool IsActive();
 
