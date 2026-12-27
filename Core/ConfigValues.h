@@ -341,7 +341,7 @@ enum class StereoscopyMode : int {
 	FULL_SBS,
 	HALF_TAB,
 	FULL_TAB,
-	RESERVED = 5,
+	DISPLAY_XR = 5,  // Android output; also used by the shared presentation layout.
 	ROW_INTERLEAVED = 6,
 	COLUMN_INTERLEAVED = 7,
 };

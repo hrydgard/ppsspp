@@ -104,6 +104,7 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 
 	// The surface we hand to the native render loop thread, for both OpenGL and Vulkan.
 	private NativeSurfaceView mSurfaceView;
+	private DisplayXRSupport displayXR;
 	// Which bars updateSystemUiVisibility hid. Before Android 11, the insets don't tell us: decorFitsSystemWindows(false)
 	// sets LAYOUT_STABLE, so they keep the space of hidden bars.
 	private boolean statusBarsHidden = false;
@@ -334,6 +335,10 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 	@Override
 	public void onRequestPermissionsResult(int requestCode, @NonNull String [] permissions, @NonNull int[] grantResults) {
 		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+		if (requestCode == DisplayXRSupport.CAMERA_REQUEST && displayXR != null) {
+			displayXR.cameraPermissionResult(grantResults);
+			return;
+		}
 		switch (requestCode) {
 			case REQUEST_CODE_STORAGE_PERMISSION:
 				if (permissionsGranted(permissions, grantResults)) {
@@ -505,6 +510,7 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		String installerName = getInstallerName(packageManager);
 
 		NativeApp.audioConfig(optimalFramesPerBuffer, optimalSampleRate);
+		DisplayXRSupport.detect(this);
 		NativeApp.init(model, deviceType, languageRegion, apkFilePath, dataDir, extStorageDir, externalFilesDir, nativeLibDir, "", cacheDir, shortcut, installerName, Build.VERSION.SDK_INT, Build.BOARD);
 
 		// Finding the SD cards does a statfs per parent directory, which can block on a slow card, so not on the UI thread.
@@ -804,6 +810,12 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 	public native void requestExitRenderLoop();
 
 	@Override
+	protected void onSaveInstanceState(@NonNull Bundle outState) {
+		if (displayXR != null) { displayXR.saveState(outState); }
+		super.onSaveInstanceState(outState);
+	}
+
+	@Override
 	public void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
 
@@ -905,6 +917,7 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		updateSystemUiVisibility();
 
 		mSurfaceView = new NativeSurfaceView(this);
+		displayXR = new DisplayXRSupport(this, mSurfaceView, savedInstanceState);
 		surfaceManager.setSurfaceView(mSurfaceView);
 		setInsetsListener(mSurfaceView);
 		setContentView(mSurfaceView);
@@ -1334,6 +1347,10 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		audioFocusChangeListener = null;
 		audioManager = null;
 
+		if (displayXR != null) {
+			displayXR.close();
+			displayXR = null;
+		}
 		surfaceManager.setSurfaceView(null);
 		// Otherwise its window leaks, and its request is never answered. Dismissing answers it as cancelled.
 		for (AlertDialog dlg : new ArrayList<>(inputDialogs)) {
@@ -1492,6 +1509,9 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			Log.i(TAG, "Calling mCameraHelper.pause");
 			mCameraHelper.pause();
 		}
+		if (displayXR != null) {
+			displayXR.pause();
+		}
 		Log.i(TAG, "onPause end");
 	}
 
@@ -1512,7 +1532,16 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		if (mCameraHelper != null) {
 			mCameraHelper.resume();
 		}
+		if (displayXR != null) {
+			displayXR.resume();
+		}
 		Log.i(TAG, "onResume end");
+	}
+
+	void refreshDisplayXRSurface() {
+		if (surfaceManager != null) {
+			surfaceManager.refreshSize();
+		}
 	}
 
 	// Sensor management

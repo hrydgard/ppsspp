@@ -4,6 +4,10 @@
 // It calls a set of methods defined in NativeApp.h. These should be implemented
 // by your game or app.
 
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+#include "android/jni/DisplayXR.h"
+#endif
+
 #include "ppsspp_config.h"
 
 #if PPSSPP_PLATFORM(ANDROID)
@@ -638,6 +642,9 @@ static std::string QueryConfig(std::string_view query) {
 	char temp[128];
 	if (query == "screenRotation") {
 		INFO_LOG(Log::G3D, "g_Config.screenRotation = %d", g_Config.iScreenRotation);
+		if (DisplayXR_LockLandscape()) {
+			return "5";  // Either landscape, see updateScreenRotation.
+		}
 		snprintf(temp, sizeof(temp), "%d", g_Config.iScreenRotation);
 		return temp;
 	} else if (query == "immersiveModePortrait") {
@@ -1680,6 +1687,9 @@ void getDesiredBackbufferSize(int &sz_x, int &sz_y) {
 	sz_y = display_yres;
 
 	int scale = g_Config.iAndroidHwScale;
+	if (DisplayXR_Selected() && DisplayXR_Available()) {
+		scale = 0;
+	}
 	// Override hw scale for TV type devices.
 	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_TV)
 		scale = 0;

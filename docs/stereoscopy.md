@@ -3,7 +3,8 @@
 On Vulkan and Metal devices with multiview support, open Settings > Graphics > Stereo rendering.
 The Stereo rendering checkbox enables both eyes. Select Anaglyph in Stereoscopic 3D Mode
 for red/blue glasses. Buffered rendering also supports
-half and full side-by-side or top-and-bottom and interleaved layouts.
+half and full side-by-side or top-and-bottom, interleaved layouts, and optional
+[DisplayXR on Android](displayxr-android.md).
 
 Vulkan uses multiview and Metal uses layered instanced draws. Headset VR supplies its own views.
 
@@ -143,7 +144,7 @@ keeps its default in a `controls.ini` from before it existed (`KeepsDefaultIfMis
 
 ## Testing
 
-Run StereoDepth and ShaderGenerators in PPSSPPUnitTest.
+Run StereoDepth, ShaderGenerators, DisplayXRPolicy and DisplayXRLayout in PPSSPPUnitTest.
 Compare zero separation with mono in frame dumps. Check the final backbuffer in the app
 for anaglyph, eye order, per-eye positioning and interleaving. Headless captures one eye.
 Compare Safe and Advanced on the same HUD at nonzero UI depth.

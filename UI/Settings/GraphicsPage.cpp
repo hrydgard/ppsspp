@@ -15,6 +15,10 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+#include "android/jni/DisplayXR.h"
+#include "android/jni/DisplayXRSettings.h"
+#endif
 
 #include <algorithm>
 #include <string>
@@ -148,15 +152,33 @@ static void BuildStereoPage(SettingsPage *page) {
 	// each time, as Android replaces it when it loses the surface.
 	auto stereoscopyOn = [host]() { return StereoscopyOn(host->PageScreenManager()->getDrawContext()); };
 	auto uiDetectionOn = [host]() { return StereoscopyUIDetectionOn(host->PageScreenManager()->getDrawContext()); };
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+	page->Custom({I18NCat::GRAPHICS, "Stereoscopic 3D Mode"}, [manager = page->Host()->PageScreenManager()](ViewGroup *parent) -> View * {
+		return parent->Add(new DisplayXRModeChoice(manager));
+	}).EnabledFunc(stereoscopyOn);
+	if (DisplayXR_GetStatus() != DisplayXRStatus::UNSUPPORTED) {
+		page->Custom({I18NCat::GRAPHICS, "DisplayXR setup", "DisplayXR installation and setup"}, [](ViewGroup *parent) -> View * {
+			Choice *link = parent->Add(new Choice("DisplayXR installation and setup"));
+			link->OnClick.Add([](UI::EventParams &) {
+				System_LaunchUrl(LaunchUrlType::BROWSER_URL, "https://github.com/DisplayXR/displayxr-installer/blob/main/android-installer/README.md");
+			});
+			return link;
+		});
+		page->Custom("DisplayXR status", [](ViewGroup *parent) -> View * {
+			return parent->Add(new DisplayXRStatusView());
+		});
+	}
+#else
 	page->Custom({I18NCat::GRAPHICS, "Stereoscopic 3D Mode"}, [manager = page->Host()->PageScreenManager()](ViewGroup *parent) -> View * {
 		const auto &info = Config::FindSetting(&g_Config.iStereoscopyMode)->setting->Info();
 		auto *choice = parent->Add(new PopupMultiChoice(&g_Config.iStereoscopyMode, GetI18NCategory(I18NCat::GRAPHICS)->T("Stereoscopic 3D Mode"), const_cast<const char **>(info.choices), info.choiceMin, info.choiceCount, I18NCat::GRAPHICS, manager));
-		choice->HideChoice(5);  // Reserved mode ID.
+		choice->HideChoice(5);  // Reserved for Android DisplayXR.
 		choice->OnChoice.Add([](UI::EventParams &) {
 			System_PostUIMessage(UIMessage::GPU_CONFIG_CHANGED);
 		});
 		return choice;
 	}).EnabledFunc(stereoscopyOn);
+#endif
 	page->Setting(&g_Config.bSwapStereoEyes).EnabledFunc([] { return g_Config.bStereoRendering; });
 	page->Setting(&g_Config.iStereoscopyDominantEye).EnabledFunc(stereoscopyOn);
 	page->Setting(&g_Config.fStereoscopySeparation).Format("%.2f").EnabledFunc(stereoscopyOn)

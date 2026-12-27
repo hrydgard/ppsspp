@@ -15,6 +15,9 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+#include "android/jni/DisplayXR.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -324,6 +327,14 @@ static std::string ReadShaderSrc(const Path &filename) {
 	return src;
 }
 
+// A DisplayXR atlas is window-sized. Safe areas and debugger dock bounds belong to the UI overlay.
+FRect GetPresentationFrame(StereoscopyMode mode, bool ignoreScreenInsets, const OutputParams &output) {
+	if (mode == StereoscopyMode::DISPLAY_XR) {
+		return {0.0f, 0.0f, (float)output.pixelWidth, (float)output.pixelHeight};
+	}
+	return GetScreenFrame(ignoreScreenInsets, output);
+}
+
 // Where each eye goes in the frame. Each eye is laid out in eyeFrame (at the origin) like a mono image is in the
 // whole frame, then drawn with the eye's viewport. The half modes squeeze each eye into half the frame, the full
 // ones keep its aspect ratio, so the two together are twice as wide (or tall) as the frame and get letterboxed.
@@ -348,6 +359,12 @@ void GetStereoscopyLayout(StereoscopyMode mode, const FRect frame, FRect *eyeFra
 		case StereoscopyMode::COLUMN_INTERLEAVED:
 			vp = frame;
 			break;
+		case StereoscopyMode::DISPLAY_XR: {
+			// Match the runtime's integer split, including an odd window width.
+			const float leftWidth = std::floor(halfW);
+			vp = {eye == 0 ? frame.x : frame.x + leftWidth, frame.y, eye == 0 ? leftWidth : frame.w - leftWidth, frame.h};
+			break;
+		}
 		case StereoscopyMode::HALF_SBS:
 		default:
 			vp = { frame.x + eye * halfW, frame.y, halfW, frame.h };
@@ -361,7 +378,11 @@ static bool StereoscopyInterleaved(StereoscopyMode mode) {
 }
 
 static bool StereoscopySideBySide(StereoscopyMode mode) {
-	return StereoscopyInterleaved(mode) || mode == StereoscopyMode::HALF_SBS || mode == StereoscopyMode::FULL_SBS;
+	return StereoscopyInterleaved(mode) || mode == StereoscopyMode::HALF_SBS || mode == StereoscopyMode::FULL_SBS
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+		|| mode == StereoscopyMode::DISPLAY_XR
+#endif
+		;
 }
 
 // With stereoscopy, post shaders run on both eyes composited side by side (or top and bottom), so their
@@ -451,7 +472,7 @@ bool PresentationCommon::UpdatePostShader(const DisplayLayoutConfig &config) {
 		if (stereoPostMode_ != StereoscopyMode::ANAGLYPH && usePreviousAtOutputResolution) {
 			// Both eyes' viewports together.
 			FRect eyeFrame, viewports[2];
-			GetStereoscopyLayout(stereoPostMode_, GetScreenFrame(config.bIgnoreScreenInsets, output), &eyeFrame, viewports);
+			GetStereoscopyLayout(stereoPostMode_, GetPresentationFrame(stereoPostMode_, config.bIgnoreScreenInsets, output), &eyeFrame, viewports);
 			w = (int)viewports[0].w;
 			h = (int)viewports[0].h;
 			ScaleForStereoComposite(&w, &h);
@@ -555,7 +576,7 @@ bool PresentationCommon::BuildPostShader(const DisplayLayoutConfig &config, cons
 			// If the current shader uses output res (not next), we will use output res for it.
 			const OutputParams output = GetOutput();
 			FRect rc;
-			FRect frame = GetScreenFrame(config.bIgnoreScreenInsets, output);
+			FRect frame = GetPresentationFrame(stereoPostMode_, config.bIgnoreScreenInsets, output);
 			FRect viewports[2];
 			if (stereoPostMode_ != StereoscopyMode::ANAGLYPH) {
 				GetStereoscopyLayout(stereoPostMode_, frame, &frame, viewports);
@@ -797,6 +818,7 @@ static void DoReleaseVector(std::vector<T *> &list) {
 }
 
 void PresentationCommon::DestroyDeviceObjects() {
+	displayXRCaptured_ = false;
 	DoRelease(texColor_);
 	DoRelease(texColorRBSwizzle_);
 	DoRelease(texColorStereo_);
@@ -858,10 +880,21 @@ bool StereoscopySupported(Draw::DrawContext *draw) {
 }
 
 bool StereoscopyEnabled(Draw::DrawContext *draw) {
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+	// Not whether it can weave right now: that's decided per frame, and changing this recreates the framebuffers.
+	if (DisplayXR_Selected() && !DisplayXR_Available()) {
+		return false;
+	}
+#endif
 	return g_Config.bStereoRendering && (!g_Config.iStereoscopyMode || !g_Config.bSkipBufferEffects) && StereoscopySupported(draw);
 }
 
 bool GetStereoscopyEyeViewports(const DisplayLayoutConfig &config, float pixelWidth, float pixelHeight, FRect viewports[2]) {
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+	if (DisplayXR_Selected()) {
+		return false;  // The service composites a full-window mono UI overlay.
+	}
+#endif
 	// The flag follows the setting on the next frame, so this matches how the game was drawn.
 	const StereoscopyMode mode = (StereoscopyMode)g_Config.iStereoscopyMode;
 	if (!UseStereoLayout() || mode == StereoscopyMode::ANAGLYPH || StereoscopyInterleaved(mode)) {
@@ -949,6 +982,7 @@ void PresentationCommon::UpdateUniforms(bool hasVideo) {
 }
 
 void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, OutputFlags flags, int uvRotation, float u0, float v0, float u1, float v1) {
+	displayXRCaptured_ = false;
 	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 
 	postShaderOutput_ = nullptr;
@@ -978,7 +1012,7 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	int pixelHeight = output.pixelHeight;
 
 	// These are the output coordinates.
-	FRect frame = GetScreenFrame(config.bIgnoreScreenInsets, output);
+	FRect frame = GetPresentationFrame(stereoscopyOutput_ ? (StereoscopyMode)g_Config.iStereoscopyMode : StereoscopyMode::ANAGLYPH, config.bIgnoreScreenInsets, output);
 	if (stereoscopyOutput_) {
 		GetStereoscopyLayout((StereoscopyMode)g_Config.iStereoscopyMode, frame, &frame, stereoViewports_);
 		pixelWidth = (int)frame.w;
@@ -1244,6 +1278,15 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 		performShaderPass(shaderInfo, postShaderFramebuffer, postShaderPipeline, postVertsOffset);
 	}
 
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+	// All framebuffer passes must precede ScreenManager's swapchain passes. Capture while still preparing
+	// the output; CopyToOutput then leaves the swapchain transparent for the mono UI overlay.
+	if (stereoscopyOutput_ && !hasOutputOverride_ && lang_ == GLSL_VULKAN &&
+		DisplayXR_Begin(draw_, output.pixelWidth, output.pixelHeight)) {
+		DrawOutput(config, true);
+		displayXRCaptured_ = true;
+	}
+#endif
 }
 
 // Uploads the active overlay image if it changed. Returns false if there's nothing to draw.
@@ -1399,7 +1442,13 @@ void PresentationCommon::CopyToLibretroVR() {
 #endif
 
 void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
+	if (!displayXRCaptured_) {
+		DrawOutput(config, false);
+	}
 	presentedThisFrame_ = true;
+}
+
+void PresentationCommon::DrawOutput(const DisplayLayoutConfig &config, bool displayXR) {
 #ifdef __LIBRETRO__
 	if (lang_ == GLSL_VULKAN && Libretro::VRActive()) {
 		CopyToLibretroVR();
@@ -1434,6 +1483,11 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 		return;
 	}
 
+	bool stereoOutput = stereoscopyOutput_;
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+	// Frames not captured during preparation use the left eye as ordinary mono output.
+	if (DisplayXR_Selected() && !displayXR) { stereoOutput = false; }
+#endif
 	if (drawOverlay && overlay.layer == OverlayLayer::Background) {
 		DrawOverlay(overlay, output);
 	}
@@ -1497,7 +1551,7 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 
 	CardboardSettings cardboardSettings;
 	GetCardboardSettings(config, output, &cardboardSettings);
-	if (stereoscopyOutput_) {
+	if (stereoOutput) {
 		const auto mode = (StereoscopyMode)g_Config.iStereoscopyMode;
 		const bool interleaved = StereoscopyInterleaved(mode);
 		if (interleaved) {
