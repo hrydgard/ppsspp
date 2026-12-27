@@ -3948,6 +3948,32 @@ bool TestComboSuppression() {
 	return true;
 }
 
+bool TestIOSOverlayShortcut() {
+	g_Config.Init();
+	const float oldThreshold = g_Config.fAnalogTriggerThreshold;
+	g_Config.fAnalogTriggerThreshold = Config::GetDefaultValueFloat(&g_Config.fAnalogTriggerThreshold);
+	KeyMap::ClearAllMappings();
+	KeyMap::SetDefaultKeyMap(KeyMap::DEFAULT_MAPPING_IOS_PAD, false);
+	TestControlListener listener;
+	ControlMapper mapper;
+	mapper.AddListener(&listener);
+
+	SendKey(&mapper, NKCODE_BUTTON_L1, true);
+	EXPECT_TRUE(listener.buttons & CTRL_LTRIGGER);
+	EXPECT_FALSE(listener.vkeyDown[VIRTKEY_TOGGLE_STEREOSCOPY_OVERLAY]);
+	AxisInput trigger{ DEVICE_ID_PAD_0, JOYSTICK_AXIS_LTRIGGER, 1.0f };
+	mapper.Axis(&trigger, 1);
+	EXPECT_TRUE(listener.vkeyDown[VIRTKEY_TOGGLE_STEREOSCOPY_OVERLAY]);
+	EXPECT_FALSE(listener.buttons & CTRL_LTRIGGER);
+	mapper.ReleaseAll();
+	g_Config.fAnalogTriggerThreshold = oldThreshold;
+	EXPECT_FALSE(listener.vkeyDown[VIRTKEY_TOGGLE_STEREOSCOPY_OVERLAY]);
+
+	mapper.RemoveListener(&listener);
+	KeyMap::ClearAllMappings();
+	return true;
+}
+
 // Saved mappings to axes a platform used to send by mistake load as the right ones. See #21871.
 bool TestLegacyAxisRemap() {
 	using KeyMap::MultiInputMapping;
@@ -5696,6 +5722,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(SmallDataConvert),
 	TEST_ITEM(InputMapping),
 	TEST_ITEM(ComboSuppression),
+	TEST_ITEM(IOSOverlayShortcut),
 	TEST_ITEM(LegacyAxisRemap),
 	TEST_ITEM(EscapeMenuString),
 	TEST_ITEM(VFS),

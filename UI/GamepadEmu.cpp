@@ -173,6 +173,7 @@ bool MultiTouchButton::Touch(const TouchInput &input) {
 	if (input.flags & TouchInputFlags::RELEASE_ALL) {
 		pointerDownMask_ = 0;
 		usedPointerMask = 0;
+		std::fill_n(primaryButton, TOUCH_MAX_POINTERS, nullptr);
 	}
 	return retval;
 }
@@ -1215,6 +1216,11 @@ bool GestureGamepad::Touch(const TouchInput &input) {
 
 	if (input.flags & TouchInputFlags::RELEASE_ALL) {
 		dragPointerId_ = -1;
+		if (haveDoubleTapped_ && ValidGestureKeyConfig(zone.iDoubleTapGesture)) {
+			controlMapper_->PSPKey(DEVICE_ID_TOUCH, GestureKey::keyList[zone.iDoubleTapGesture - 1], KeyInputFlags::UP);
+		}
+		haveDoubleTapped_ = false;
+		deltaX_ = deltaY_ = 0.0f;
 		if (analogStick_ != -1) {
 			__CtrlSetAnalogXY(analogStick_, 0, 0);
 			analogStick_ = -1;

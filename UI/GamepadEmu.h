@@ -368,6 +368,7 @@ namespace CustomKeyData {
 		{ ImageID::invalid(), VIRTKEY_PAUSE_NO_MENU },
 		{ ImageID::invalid(), VIRTKEY_TOGGLE_TILT },
 		{ ImageID("I_HOME"), CTRL_HOME },
+		{ ImageID::invalid(), VIRTKEY_TOGGLE_STEREOSCOPY_OVERLAY },
 		// IMPORTANT: Only add at the end!
 	};
 	static_assert(ARRAY_SIZE(g_customKeyList) <= 64, "Too many key for a uint64_t bit mask");
@@ -426,6 +427,7 @@ namespace GestureKey {
 		VIRTKEY_TOGGLE_DEBUGGER,
 		VIRTKEY_TOGGLE_TILT,
 		CTRL_HOME,
+		VIRTKEY_TOGGLE_STEREOSCOPY_OVERLAY,
 	};
 }
 

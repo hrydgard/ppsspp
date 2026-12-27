@@ -43,6 +43,7 @@
 #include "UI/DisplayLayoutScreen.h"
 #include "UI/MiscScreens.h"
 #include "UI/SettingsPage.h"
+#include "UI/StereoscopyOverlay.h"
 #include "UI/Settings/MainSettingsPages.h"
 
 static bool UsingHardwareTextureScaling() {
@@ -130,23 +131,6 @@ static void BuildSpeedHacksPage(SettingsPage *page) {
 		if (g_Config.iDepthRasterMode != 3)
 			depthRasterMode->HideChoice(3);
 	});
-}
-
-static bool StereoscopyAvailable(Draw::DrawContext *draw) {
-	return StereoscopySupported(draw) && !g_Config.bSkipBufferEffects;
-}
-
-static bool StereoscopyOn(Draw::DrawContext *draw) {
-	return StereoscopyAvailable(draw) && g_Config.bStereoRendering;
-}
-
-static bool StereoscopyUIDetectionOn(Draw::DrawContext *draw) {
-	return StereoscopyOn(draw) && g_Config.iStereoscopyUIDetectionMode != (int)StereoscopyUIDetection::OFF;
-}
-
-static bool StereoscopyUIThresholdOn(Draw::DrawContext *draw) {
-	const StereoscopyUIDetection detection = (StereoscopyUIDetection)g_Config.iStereoscopyUIDetectionMode;
-	return StereoscopyUIDetectionOn(draw) && detection == StereoscopyUIDetection::ADVANCED;
 }
 
 // Only linked to when multiview is supported.

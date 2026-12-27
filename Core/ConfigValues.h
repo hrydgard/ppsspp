@@ -358,6 +358,14 @@ enum class StereoscopyUIDetection : int {
 	ADVANCED,
 };
 
+// Where the in-game stereoscopy overlay goes, in each eye.
+enum class StereoscopyOverlayPosition : int {
+	LEFT,
+	RIGHT,
+	TOP,
+	BOTTOM,
+};
+
 enum class RemoteISOShareType : int {
 	RECENT,
 	LOCAL_FOLDER,

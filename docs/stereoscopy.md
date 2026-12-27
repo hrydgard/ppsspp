@@ -111,6 +111,36 @@ only bleed across the seam by their radius. The overlay and Cardboard VR are off
 Auto render resolution sizes each eye for its frame: the full modes halve it, the half modes don't (their eye
 is squeezed along one axis only, and keeps the full resolution along the other).
 
+## Settings overlay
+
+`UI/StereoscopyOverlay.cpp` changes the settings in game, without pausing it. It opens and closes with the
+`Stereoscopy overlay` hotkey (Emulator controls, Ctrl+Shift+F1 or L1+L2 on iOS, XInput and SDL pads) or Game
+Settings > Stereoscopy Overlay in the desktop menus. Press L1 first, since L2 alone pauses on XInput and SDL.
+On touchscreens, assign `Stereoscopy overlay` to a custom touch button or gesture and tap the × in the
+top right of the panel to close it. The hotkey
+keeps its default in a `controls.ini` from before it existed (`KeepsDefaultIfMissing` in `KeyMap.cpp`).
+
+- **Input.** The overlay takes the keys and axes mapped to the PSP's buttons (D-pad and left stick move and
+  change, the confirm button cycles a choice, Triangle restores the default, the cancel button closes), plus
+  the arrows, Enter and Escape. The control mapper still gets everything, as it has to see the hotkey, but
+  EmuScreen drops button presses, sticks and virtual keys other than the hotkey while it's open, in the
+  mapper's callbacks. Dropping them there rather than when queued vkeys are processed matters: Escape both
+  closes the overlay and maps to Pause, and the overlay is already closed by the time the queue runs.
+- **Convergence** changes by 0.1 per tap. Hold left or right to repeat every 80 ms after
+  a 350 ms delay. The step increases to 1 after 1.5 seconds and 10 after 3 seconds.
+  Release and tap again for fine adjustment at any value.
+- **Changes** apply right away (the mode posts `GPU_CONFIG_CHANGED`, the rest are uniforms). The config is
+  saved once, on close, if anything changed, to the game's ini when it has one. The header says which.
+- **Drawing.** The panel background is 25% transparent. It's laid out for the whole screen in UI units, then drawn once per eye with that eye's
+  viewport (`GetStereoscopyEyeViewports`), so the display's stretch of a half mode eye gives it the right
+  aspect. Both eyes get the same image, which puts it at screen depth regardless of the UI depth. Touches are
+  mapped back through the eye they land in. Without stereoscopy it's drawn once.
+- **Selection** stays in RAM across overlay closes and game changes until the emulator exits. A disabled
+  remembered row moves to the next enabled row. It is never saved to config. In interleaved modes the
+  panel is drawn once at full size, giving both eyes the same screen-depth image.
+- **Overlay position** is a global setting available only in the overlay. Left and right use
+  one column. Top and bottom use two columns. Everything scales down together if it doesn't fit.
+
 ## Testing
 
 Run StereoDepth and ShaderGenerators in PPSSPPUnitTest.
