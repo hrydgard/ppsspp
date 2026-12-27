@@ -58,9 +58,10 @@ void InputManager::InputThread() {
 				}
 			}
 		} else if (wasPolling) {
-			// Don't leave the motors running while unfocused.
+			// Don't leave the motors running or buttons held while unfocused.
 			for (const auto &device : devices_) {
 				device->StopRumble();
+				device->ReleaseInput();
 			}
 			wasPolling = false;
 		}

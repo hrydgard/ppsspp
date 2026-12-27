@@ -216,6 +216,7 @@ void DinputDevice::ReleaseAllKeys() {
 		key.keyCode = dpadCodes[i];
 		NativeKey(key);
 	}
+	lastPOV_[0] = LOWORD(JOY_POVCENTERED);
 
 	// Release axes
 	static const InputAxis axes[] = {
@@ -233,6 +234,12 @@ void DinputDevice::ReleaseAllKeys() {
 		axis.value = 0.0f;
 		NativeAxis(&axis, 1);
 	}
+	last_lX_ = 0;
+	last_lY_ = 0;
+	last_lZ_ = 0;
+	last_lRx_ = 0;
+	last_lRy_ = 0;
+	last_lRz_ = 0;
 }
 
 void SendNativeAxis(InputDeviceID deviceId, int value, int &lastValue, InputAxis axisId) {
@@ -416,6 +423,12 @@ DInputMetaDevice::DInputMetaDevice() {
 	numDinputDevices_ = DinputDevice::getNumPads();
 	for (size_t i = 0; i < numDinputDevices_; i++) {
 		devices_.push_back(std::make_unique<DinputDevice>(static_cast<int>(i)));
+	}
+}
+
+void DInputMetaDevice::ReleaseInput() {
+	for (const auto &device : devices_) {
+		device->ReleaseAllKeys();
 	}
 }
 

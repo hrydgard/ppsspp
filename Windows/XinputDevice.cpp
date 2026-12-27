@@ -205,7 +205,21 @@ int XinputDevice::UpdateState() {
 	return UPDATESTATE_NORMAL;
 }
 
+void XinputDevice::ReleaseInput() {
+	for (int i = 0; i < XUSER_MAX_COUNT; i++) {
+		if (padData_[i].connected) {
+			ReleaseAllKeys(i);
+		}
+	}
+}
+
 void XinputDevice::ReleaseAllKeys(int pad) {
+	// Otherwise buttons that are still held when we start reading the pad again aren't sent.
+	padData_[pad].prevButtons = 0;
+	for (float &value : padData_[pad].prevAxisValue) {
+		value = 0.0f;
+	}
+
 	for (int i = 0; i < ARRAY_SIZE(xinput_ctrl_map); i++) {
 		const auto &mapping = xinput_ctrl_map[i];
 		KeyInput key;

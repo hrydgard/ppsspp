@@ -30,7 +30,9 @@ public:
 
 	virtual void Init() {}
 	virtual void Shutdown() {}
-	virtual void StopRumble() {}  // Called when polling is paused.
+	// These two are called when polling is paused.
+	virtual void StopRumble() {}
+	virtual void ReleaseInput() {}  // Releases all held buttons and centers the axes.
 	virtual bool HasAccelerometer() const { return false; }
 
 	enum { UPDATESTATE_NORMAL = 0, UPDATESTATE_SKIP_PAD = 0x1234, UPDATESTATE_NO_SLEEP = 0x2345};
