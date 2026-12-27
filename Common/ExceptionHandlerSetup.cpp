@@ -187,6 +187,12 @@ void UninstallExceptionHandler() {
 
 #include <signal.h>
 
+// Darwin reports some faults (e.g. on PROT_NONE pages) as SIGBUS. On 32-bit ARM, misaligned accesses
+// raise it, from the instructions that need alignment (like VLDR).
+#if defined(__APPLE__) || PPSSPP_PLATFORM(ANDROID)
+#define HOOK_SIGBUS
+#endif
+
 static struct sigaction old_sa_segv;
 static struct sigaction old_sa_bus;
 
@@ -219,7 +225,6 @@ static void sigsegv_handler(int sig, siginfo_t* info, void* raw_context) {
 	}
 	ucontext_t* context = (ucontext_t*)raw_context;
 	int sicode = info->si_code;
-	// Darwin reports some faults (e.g. on PROT_NONE pages) as SIGBUS.
 	bool addressFault = sig == SIGSEGV ? (sicode == SEGV_MAPERR || sicode == SEGV_ACCERR) : (sicode == BUS_ADRERR || sicode == BUS_ADRALN);
 	if (!addressFault) {
 		// Not an address fault we can do anything with - an MTE, protection-key or shadow
@@ -273,7 +278,7 @@ void InstallExceptionHandler(BadAccessHandler badAccessHandler, bool logStackTra
 	sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
 	sigemptyset(&sa.sa_mask);
 	sigaction(SIGSEGV, &sa, &old_sa_segv);
-#ifdef __APPLE__
+#ifdef HOOK_SIGBUS
 	sigaction(SIGBUS, &sa, &old_sa_bus);
 #endif
 }
@@ -283,7 +288,7 @@ void UninstallExceptionHandler() {
 		return;
 	}
 	sigaction(SIGSEGV, &old_sa_segv, nullptr);
-#ifdef __APPLE__
+#ifdef HOOK_SIGBUS
 	sigaction(SIGBUS, &old_sa_bus, nullptr);
 #endif
 	INFO_LOG(Log::System, "Uninstalled exception handler");
