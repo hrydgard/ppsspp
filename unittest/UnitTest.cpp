@@ -159,6 +159,7 @@
 #endif
 #if defined(_WIN32) && !PPSSPP_PLATFORM(UWP)
 #include "Common/Render/Text/draw_text_win.h"
+#include "Windows/Hid/DualShock.h"
 #endif
 #include "Common/Net/HTTPClient.h"
 #include "Common/Net/HTTPServer.h"
@@ -5571,6 +5572,59 @@ static bool TestHTTPSplitHeaders() {
 	return true;
 }
 
+#if defined(_WIN32) && !PPSSPP_PLATFORM(UWP)
+static bool TestDualShockReports() {
+	// Left stick right, right stick up, DPAD right + cross, L1 + options, PS button and a frame
+	// counter, L2 half and R2 full.
+	static const u8 input[9] = {0xFF, 0x80, 0x80, 0x00, 0x22, 0x21, 0xFD, 0x80, 0xFF};
+	const u32 expectedButtons = PS_DPAD_RIGHT | PS_BTN_CROSS | PS_BTN_L1 | PS_BTN_OPTIONS | PS_BTN_PS_BUTTON;
+
+	struct Layout {
+		u8 header[3];
+		int headerSize;
+		int reportSize;
+	};
+	// USB, basic Bluetooth (as is, and padded to the longest report), and extended Bluetooth.
+	static const Layout layouts[] = {
+		{{0x01}, 1, 64},
+		{{0x01}, 1, 10},
+		{{0x01}, 1, 547},
+		{{0x11, 0xC0, 0x00}, 3, 547},
+	};
+	for (const Layout &layout : layouts) {
+		u8 data[547]{};
+		memcpy(data, layout.header, layout.headerSize);
+		memcpy(data + layout.headerSize, input, sizeof(input));
+		HIDControllerState state{};
+		EXPECT_TRUE(ParseDualShockReport(data, layout.reportSize, &state));
+		EXPECT_EQ_INT(state.stickAxes[HID_STICK_LX], 127);
+		EXPECT_EQ_INT(state.stickAxes[HID_STICK_LY], 0);
+		EXPECT_EQ_INT(state.stickAxes[HID_STICK_RX], 0);
+		EXPECT_EQ_INT(state.stickAxes[HID_STICK_RY], -128);
+		EXPECT_EQ_INT(state.triggerAxes[HID_TRIGGER_L2], 0x80);
+		EXPECT_EQ_INT(state.triggerAxes[HID_TRIGGER_R2], 0xFF);
+		EXPECT_EQ_HEX(state.buttons, expectedButtons);
+	}
+
+	// Reports without input data, unknown ones and short ones must leave the state alone.
+	u8 data[547]{};
+	HIDControllerState state{};
+	state.buttons = PS_BTN_CROSS;
+	data[0] = 0x11;
+	data[1] = 0x40;
+	EXPECT_FALSE(ParseDualShockReport(data, sizeof(data), &state));
+	data[1] = 0xC0;
+	EXPECT_FALSE(ParseDualShockReport(data, 11, &state));
+	data[0] = 0x05;
+	EXPECT_FALSE(ParseDualShockReport(data, sizeof(data), &state));
+	data[0] = 0x01;
+	EXPECT_FALSE(ParseDualShockReport(data, 3, &state));
+	EXPECT_FALSE(ParseDualShockReport(data, 0, &state));
+	EXPECT_EQ_HEX(state.buttons, (u32)PS_BTN_CROSS);
+	return true;
+}
+#endif
+
 TestItem availableTests[] = {
 #if PPSSPP_ARCH(ARM64) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
 	TEST_ITEM(Arm64Emitter),
@@ -5701,6 +5755,9 @@ TestItem availableTests[] = {
 	TEST_ITEM(StereoResamplerExcessDrop),
 	TEST_ITEM(IconCacheLoad),
 	TEST_ITEM(HTTPSplitHeaders),
+#if defined(_WIN32) && !PPSSPP_PLATFORM(UWP)
+	TEST_ITEM(DualShockReports),
+#endif
 };
 
 int main(int argc, const char *argv[]) {

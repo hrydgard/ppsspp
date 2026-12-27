@@ -53,19 +53,6 @@ struct DualshockOutputReport {
 };
 static_assert(sizeof(DualshockOutputReport) == 32);
 
-struct DualShockInputReport {
-	u8 lx;
-	u8 ly;
-	u8 rx;
-	u8 ry;
-	u8 buttons[3];  // note, starts at 5 so not aligned
-	u8 l2_analog;
-	u8 r2_analog;
-	u8 pad[2];
-	u8 battery;
-	// Then there's motion and all kinds of stuff.
-};
-
 static void FillDualShockOutputReport(DualshockOutputReport *report, bool lightsOn) {
 	report->reportId = 0x05;  // USB default
 	report->featureBits = (u8)(DS4FeatureBits::RUMBLE | DS4FeatureBits::LIGHTBAR | DS4FeatureBits::FLASH); // Flags: enable lightbar, rumble, etc.
@@ -111,49 +98,9 @@ bool ReadDualShockInput(HANDLE handle, HIDControllerState *state, int inReportSi
 		u32 error = GetLastError();
 		return false;
 	}
-	DualShockInputReport report{};
-	static_assert(sizeof(report) < sizeof(inputReport));
-	if (bytesRead < 14) {
+	if (!ParseDualShockReport(inputReport, bytesRead, state)) {
 		// Not a disconnect. Keep the previous state.
-		return true;
+		DEBUG_LOG(Log::System, "DS4: Ignoring report %02x, %d bytes", inputReport[0], (int)bytesRead);
 	}
-
-	// OK, check the first byte to figure out what we're dealing with here.
-	int offset = 1;
-	int reportId;
-	if (inputReport[0] == 0xA1) {
-		// 2-byte bluetooth frame
-		offset = 2;
-		reportId = inputReport[1];
-	} else {
-		offset = 1;
-		reportId = inputReport[0];
-	}
-	// const bool isBluetooth = (reportId == 0x11 || reportId == 0x31);
-
-	memcpy(&report, inputReport + offset, sizeof(report));
-
-	// Center the sticks.
-	state->stickAxes[HID_STICK_LX] = report.lx - 128;
-	state->stickAxes[HID_STICK_LY] = report.ly - 128;
-	state->stickAxes[HID_STICK_RX] = report.rx - 128;
-	state->stickAxes[HID_STICK_RY] = report.ry - 128;
-
-	// Copy over the triggers.
-	state->triggerAxes[HID_TRIGGER_L2] = report.l2_analog;
-	state->triggerAxes[HID_TRIGGER_R2] = report.r2_analog;
-
-	state->accValid = false;
-
-	u32 buttons{};
-	int frameCounter = report.buttons[2] >> 2;
-	report.buttons[2] &= 3;
-	memcpy(&buttons, &report.buttons[0], 3);
-
-	// Clear out and re-fill the DPAD, it works differently somehow
-	buttons &= ~0xF;
-	buttons |= DecodePSHatSwitch(report.buttons[0] & 0xF);
-
-	state->buttons = buttons;
 	return true;
 }
