@@ -15,6 +15,9 @@
     <ClCompile Include="..\Windows\CaptureDevice.cpp">
       <Filter>Windows</Filter>
     </ClCompile>
+    <ClCompile Include="..\Windows\Hid\DualSense.cpp">
+      <Filter>Windows</Filter>
+    </ClCompile>
     <ClCompile Include="..\Windows\Hid\DualShock.cpp">
       <Filter>Windows</Filter>
     </ClCompile>

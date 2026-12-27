@@ -31,6 +31,9 @@ struct HIDControllerState {
 	bool gyroValid = false;
 	float accelerometer[3];  // X, Y, Z
 	float gyro[3];
+
+	// How many more extended Bluetooth reports had a good CRC than a bad one (DualShock 4 only).
+	int validCRCs = 0;
 };
 
 struct ButtonInputMapping {
