@@ -3507,6 +3507,12 @@ static bool __CanExecuteCallbackNow(PSPThread *thread) {
 	return depth == 1;
 }
 
+// The exit callback runs whatever its thread is waiting for, even in a wait that can't be paused.
+// Losing the wait doesn't matter then, the game is about to end.
+static bool __KernelIsRunningExitCallback(SceUID cbId) {
+	return g_exitCallbackPending && cbId > 0 && cbId == (SceUID)registeredExitCbId;
+}
+
 // Takes ownership of afterAction.
 void __KernelCallAddress(PSPThread *thread, u32 entryPoint, PSPAction *afterAction, const u32 args[], int numargs, bool reschedAfter, SceUID cbId) {
 	if (!thread || thread->isStopped()) {
@@ -3537,7 +3543,7 @@ void __KernelCallAddress(PSPThread *thread, u32 entryPoint, PSPAction *afterActi
 			} else if (cbId > 0 && (thread->nt.status & THREADSTATUS_WAIT) != 0) {
 				if (waitTypeFuncs[thread->nt.waitType].beginFunc) {
 					waitTypeFuncs[thread->nt.waitType].beginFunc(after->threadID, thread->currentCallbackId);
-				} else {
+				} else if (!__KernelIsRunningExitCallback(cbId)) {
 					ERROR_LOG_REPORT(Log::HLE, "Missing begin/restore funcs for wait type %d (%s)", thread->nt.waitType, WaitTypeToString(thread->nt.waitType));
 				}
 			}
@@ -3663,6 +3669,9 @@ void __KernelReturnFromMipsCall(MIPSState *mips) {
 	u32 retVal = mips->r[MIPS_REG_V0];
 	DEBUG_LOG(Log::sceKernel, "__KernelReturnFromMipsCall(), returned %08x", retVal);
 
+	// Checked first, the action clears it.
+	const bool wasExitCallback = __KernelIsRunningExitCallback(call->cbId);
+
 	// TODO: Should also save/restore wait state here?
 	if (call->doAfter) {
 		g_inMipsCallReturn = true;
@@ -3699,7 +3708,7 @@ void __KernelReturnFromMipsCall(MIPSState *mips) {
 	if (cur->nt.waitType != WAITTYPE_NONE && (cur->nt.status & THREADSTATUS_WAIT) != 0 && call->cbId > 0) {
 		if (waitTypeFuncs[cur->nt.waitType].endFunc) {
 			waitTypeFuncs[cur->nt.waitType].endFunc(cur->GetUID(), cur->currentCallbackId);
-		} else {
+		} else if (!wasExitCallback) {
 			ERROR_LOG_REPORT(Log::HLE, "Missing begin/restore funcs for wait type %d (%s)", cur->nt.waitType, WaitTypeToString(cur->nt.waitType));
 		}
 	}
