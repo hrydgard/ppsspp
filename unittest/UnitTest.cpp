@@ -160,6 +160,7 @@
 #if defined(_WIN32) && !PPSSPP_PLATFORM(UWP)
 #include "Common/Render/Text/draw_text_win.h"
 #include "Windows/Hid/DualShock.h"
+#include "Windows/Hid/HidCommon.h"
 #endif
 #include "Common/Net/HTTPClient.h"
 #include "Common/Net/HTTPServer.h"
