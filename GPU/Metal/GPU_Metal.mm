@@ -128,6 +128,10 @@ void GPU_Metal::SaveCache(const Path &filename) {
 	if (!g_Config.bShaderCache || !filename.Valid() || !draw_) {
 		return;
 	}
+	// The same if nothing has been drawn since the shaders were cleared.
+	if (shaderManagerMetal_->GetNumVertexShaders() == 0 && shaderManagerMetal_->GetNumFragmentShaders() == 0) {
+		return;
+	}
 	Path tempFilename;
 	FILE *f = BeginShaderCacheSave(filename, &tempFilename);
 	if (!f) {

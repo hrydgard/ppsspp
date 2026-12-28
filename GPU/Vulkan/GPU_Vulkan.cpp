@@ -166,6 +166,15 @@ void GPU_Vulkan::SaveCache(const Path &filename) {
 		return;
 	}
 
+	// The fixed shaders the GPU compiled along the way.
+	g_spirvCache.SaveIfDirty();
+
+	if (shaderManagerVulkan_->GetNumVertexShaders() == 0 && shaderManagerVulkan_->GetNumFragmentShaders() == 0) {
+		// Happens if nothing has been drawn since the shaders were cleared. Keep the cache we have.
+		INFO_LOG(Log::G3D, "No shaders to save, leaving the Vulkan pipeline cache alone");
+		return;
+	}
+
 	Path tempFilename;
 	FILE *f = BeginShaderCacheSave(filename, &tempFilename);
 	if (!f)
@@ -178,9 +187,6 @@ void GPU_Vulkan::SaveCache(const Path &filename) {
 	} else {
 		ERROR_LOG(Log::G3D, "Failed to write the Vulkan pipeline cache");
 	}
-
-	// And the fixed shaders the GPU compiled along the way.
-	g_spirvCache.SaveIfDirty();
 }
 
 GPU_Vulkan::~GPU_Vulkan() {
