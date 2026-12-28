@@ -238,17 +238,22 @@ Path Recorder::WriteRecording() {
 	return filename;
 }
 
-static void GetVertDataSizes(int vcount, const void *indices, u32 &vbytes, u32 &ibytes) {
+// For an indexed draw, vbytes covers only the vertices from the lowest index used (lowerIndex) to the highest.
+static void GetVertDataSizes(int vcount, const void *indices, u32 &vbytes, u32 &ibytes, u32 &vertexSize, u32 &lowerIndex) {
 	VertexDecoder vdec;
 	VertexDecoderOptions opts{};
 	vdec.SetVertexType(gstate.vertType, opts);
+	vertexSize = vdec.VertexSize();
+	lowerIndex = 0;
 
 	if (indices) {
 		u16 lower = 0;
 		u16 upper = 0;
 		GetIndexBounds(indices, vcount, gstate.vertType, &lower, &upper);
 
-		vbytes = (upper + 1) * vdec.VertexSize();
+		// The bounds are the wrong way around if there are no indices.
+		lowerIndex = std::min(lower, upper);
+		vbytes = (upper - lowerIndex + 1) * vertexSize;
 		u32 idx = gstate.vertType & GE_VTYPE_IDX_MASK;
 		if (idx == GE_VTYPE_IDX_8BIT) {
 			ibytes = vcount * sizeof(u8);
@@ -258,7 +263,18 @@ static void GetVertDataSizes(int vcount, const void *indices, u32 &vbytes, u32 &
 			ibytes = vcount * sizeof(u32);
 		}
 	} else {
-		vbytes = vcount * vdec.VertexSize();
+		vbytes = vcount * vertexSize;
+	}
+}
+
+template <typename T>
+static void SubtractFromIndices(u8 *data, u32 bytes, u32 offset) {
+	for (u32 i = 0; i + sizeof(T) <= bytes; i += sizeof(T)) {
+		T value;
+		memcpy(&value, data + i, sizeof(T));
+		// The PSP ignores the upper 16 bits of 32-bit indices.
+		value = (T)((value & 0xFFFF) - offset);
+		memcpy(data + i, &value, sizeof(T));
 	}
 }
 
@@ -550,7 +566,7 @@ void Recorder::FlushPrimState(int vcount) {
 		return;
 	}
 
-	const void *verts = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+	const u8 *verts = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
 	const void *indices = nullptr;
 	if ((gstate.vertType & GE_VTYPE_IDX_MASK) != GE_VTYPE_IDX_NONE) {
 		if (!Memory::IsValidAddress(gstate_c.indexAddr)) {
@@ -562,7 +578,24 @@ void Recorder::FlushPrimState(int vcount) {
 
 	u32 ibytes = 0;
 	u32 vbytes = 0;
-	GetVertDataSizes(vcount, indices, vbytes, ibytes);
+	u32 vertexSize = 0;
+	u32 lowerIndex = 0;
+	GetVertDataSizes(vcount, indices, vbytes, ibytes, vertexSize, lowerIndex);
+
+	// Games can put a whole frame's vertices in one buffer and draw a few at a time with higher and higher
+	// indices. Saving that from the start for each draw adds up to gigabytes, so save only the part that's
+	// used, and make the indices relative to it.
+	std::vector<u8> rebasedIndices;
+	if (indices && ibytes > 0 && lowerIndex > 0) {
+		verts += lowerIndex * vertexSize;
+		rebasedIndices.assign((const u8 *)indices, (const u8 *)indices + ibytes);
+		switch (gstate.vertType & GE_VTYPE_IDX_MASK) {
+		case GE_VTYPE_IDX_8BIT: SubtractFromIndices<u8>(rebasedIndices.data(), ibytes, lowerIndex); break;
+		case GE_VTYPE_IDX_16BIT: SubtractFromIndices<u16>(rebasedIndices.data(), ibytes, lowerIndex); break;
+		case GE_VTYPE_IDX_32BIT: SubtractFromIndices<u32>(rebasedIndices.data(), ibytes, lowerIndex); break;
+		}
+		indices = rebasedIndices.data();
+	}
 
 	if (indices && ibytes > 0) {
 		EmitCommandWithRAM(CommandType::INDICES, indices, ibytes, 4);
