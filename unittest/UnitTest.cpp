@@ -642,6 +642,18 @@ bool TestUtf8() {
 	EXPECT_FALSE(AnyEmojiInString("\xE2\x98\x80 sun", 7));
 	EXPECT_FALSE(AnyEmojiInString("\xF0\xA0\x80\x80", 4));  // CJK extension B
 
+	// Search ignores case in Latin, Greek and Cyrillic text.
+	static const uint32_t casePairs[][2] = {
+		{ 'A', 'a' }, { 0xFF21, 'a' }, { 0xC9, 0xE9 }, { 0x141, 0x142 }, { 0x17D, 0x17E }, { 0x1EC6, 0x1EC7 },
+		{ 0x130, 'i' }, { 'I', 0x131 },  // Turkish dotted I and dotless i
+		{ 0x388, 0x3AD }, { 0x3A3, 0x3C3 }, { 0x3A3, 0x3C2 },  // Greek, with both small sigmas
+		{ 0x401, 0x451 }, { 0x42F, 0x44F },  // Cyrillic
+	};
+	for (const auto &pair : casePairs) {
+		EXPECT_TRUE(NormalizeForSearch(CodepointToUTF8(pair[0])) == NormalizeForSearch(CodepointToUTF8(pair[1])));
+	}
+	EXPECT_FALSE(NormalizeForSearch("\xC3\x97") == NormalizeForSearch("\xC3\xB7"));  // multiplication and division signs
+
 	return true;
 }
 
