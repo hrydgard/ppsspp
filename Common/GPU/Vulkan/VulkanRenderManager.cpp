@@ -162,14 +162,15 @@ bool VKRGraphicsPipeline::Create(VulkanContext *vulkan, VkRenderPass compatibleR
 		// Would really like to log more here, we could probably attach more info to desc.
 		//
 		// At least create a null placeholder to avoid creating over and over if something is broken.
-		pipeline[(size_t)rpType]->Post(VK_NULL_HANDLE);
+		// Post last, since this can be deleted after that.
 		ERROR_LOG(Log::G3D, "Failed creating graphics pipeline! VK_INCOMPLETE");
 		LogCreationFailure();
+		pipeline[(size_t)rpType]->Post(VK_NULL_HANDLE);
 		success = false;
 	} else if (result != VK_SUCCESS) {
-		pipeline[(size_t)rpType]->Post(VK_NULL_HANDLE);
 		ERROR_LOG(Log::G3D, "Failed creating graphics pipeline! result='%s'", VulkanResultToString(result));
 		LogCreationFailure();
+		pipeline[(size_t)rpType]->Post(VK_NULL_HANDLE);
 		success = false;
 	} else {
 		// Success!
