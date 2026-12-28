@@ -1466,6 +1466,10 @@ if(UNITTEST)
 		target_sources(PPSSPPUnitTest PRIVATE
 			Windows/CaptureDevice.cpp
 			Windows/CaptureDevice.h
+			Windows/Hid/DualShock.cpp
+			Windows/Hid/DualShock.h
+			Windows/Hid/HidCommon.cpp
+			Windows/Hid/HidCommon.h
 		)
 	endif()
 	target_link_libraries(PPSSPPUnitTest ${COCOA_LIBRARY} ${QUARTZ_CORE_LIBRARY} ${IOKIT_LIBRARY} ${CMAKE_THREAD_LIBS_INIT} Common Core)
@@ -1479,7 +1483,7 @@ if(UNITTEST)
 		target_link_libraries(PPSSPPUnitTest ${FONTCONFIG_LIB_TARGET})
 	endif()
 	if(WIN32)
-		target_link_libraries(PPSSPPUnitTest d2d1 dwrite d3d11 mfuuid comctl32)
+		target_link_libraries(PPSSPPUnitTest d2d1 dwrite d3d11 mfuuid comctl32 hid)
 	endif()
 	setup_target_project(PPSSPPUnitTest unittest)
 	add_test(arm64_emitter PPSSPPUnitTest Arm64Emitter)

@@ -13,8 +13,8 @@ enum PSDPadButton : u32 {
 enum PSHIDButton : u32 {
 	PS_BTN_SQUARE = 16,
 	PS_BTN_CROSS = 32,
-	PS_BTN_TRIANGLE = 64,
-	PS_BTN_CIRCLE = 128,
+	PS_BTN_CIRCLE = 64,
+	PS_BTN_TRIANGLE = 128,
 
 	PS_BTN_L1 = (1 << 8),
 	PS_BTN_R1 = (1 << 9),
@@ -44,6 +44,9 @@ inline u32 DecodePSHatSwitch(u8 dpad) {
 	}
 	return buttons;
 }
+
+// Returns false and leaves the state alone if the report has no input data we understand.
+bool ParseDualShockReport(const u8 *data, size_t size, HIDControllerState *state);
 
 bool InitializeDualShock(HANDLE handle, int outReportSize);
 bool ShutdownDualShock(HANDLE handle, int outReportSize);

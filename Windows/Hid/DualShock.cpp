@@ -1,3 +1,5 @@
+#include <cstring>
+
 #include "Windows/Hid/DualShock.h"
 #include "Windows/Hid/HidInputDevice.h"
 #include "Windows/Hid/HidCommon.h"
@@ -8,8 +10,8 @@ static const ButtonInputMapping g_psInputMappings[] = {
 	{PS_DPAD_LEFT, NKCODE_DPAD_LEFT},
 	{PS_DPAD_RIGHT, NKCODE_DPAD_RIGHT},
 	{PS_BTN_SQUARE, NKCODE_BUTTON_4},
-	{PS_BTN_TRIANGLE, NKCODE_BUTTON_3},
-	{PS_BTN_CIRCLE, NKCODE_BUTTON_1},
+	{PS_BTN_TRIANGLE, NKCODE_BUTTON_1},
+	{PS_BTN_CIRCLE, NKCODE_BUTTON_3},
 	{PS_BTN_CROSS, NKCODE_BUTTON_2},
 	{PS_BTN_PS_BUTTON, NKCODE_HOME},
 	{PS_BTN_SHARE, NKCODE_BUTTON_9},
@@ -61,9 +63,7 @@ struct DualShockInputReport {
 	u8 buttons[3];  // note, starts at 5 so not aligned
 	u8 l2_analog;
 	u8 r2_analog;
-	u8 pad[2];
-	u8 battery;
-	// Then there's motion and all kinds of stuff.
+	// The basic Bluetooth report ends here. The others have battery, motion and all kinds of stuff.
 };
 
 static void FillDualShockOutputReport(DualshockOutputReport *report, bool lightsOn) {
@@ -77,6 +77,56 @@ static void FillDualShockOutputReport(DualshockOutputReport *report, bool lights
 	report->lightbarRed = lightsOn ? LED_R : 0;
 	report->lightbarGreen = lightsOn ? LED_G : 0;
 	report->lightbarBlue = lightsOn ? LED_B : 0;
+}
+
+bool ParseDualShockReport(const u8 *data, size_t size, HIDControllerState *state) {
+	if (size < 1) {
+		return false;
+	}
+
+	size_t offset;
+	if (data[0] == 0x01) {
+		// USB, or the basic Bluetooth report.
+		offset = 1;
+	} else if (data[0] >= 0x11 && data[0] <= 0x19) {
+		// Extended Bluetooth reports. The pad switches to these when any program (Steam, for example)
+		// asks for it. There are two more header bytes, and the top bit of the first one says if there's
+		// input data. Same check as in SDL.
+		if (size < 2 || !(data[1] & 0x80)) {
+			return false;
+		}
+		offset = 3;
+	} else {
+		return false;
+	}
+
+	DualShockInputReport report;
+	if (size < offset + sizeof(report)) {
+		return false;
+	}
+	memcpy(&report, data + offset, sizeof(report));
+
+	// Center the sticks.
+	state->stickAxes[HID_STICK_LX] = report.lx - 128;
+	state->stickAxes[HID_STICK_LY] = report.ly - 128;
+	state->stickAxes[HID_STICK_RX] = report.rx - 128;
+	state->stickAxes[HID_STICK_RY] = report.ry - 128;
+
+	// Copy over the triggers.
+	state->triggerAxes[HID_TRIGGER_L2] = report.l2_analog;
+	state->triggerAxes[HID_TRIGGER_R2] = report.r2_analog;
+
+	state->accValid = false;
+
+	// The top 6 bits of the last byte are a frame counter.
+	u32 buttons = report.buttons[0] | (report.buttons[1] << 8) | ((report.buttons[2] & 3) << 16);
+
+	// Clear out and re-fill the DPAD, it's a hat switch.
+	buttons &= ~0xF;
+	buttons |= DecodePSHatSwitch(report.buttons[0] & 0xF);
+
+	state->buttons = buttons;
+	return true;
 }
 
 bool InitializeDualShock(HANDLE handle, int outReportSize) {
@@ -111,49 +161,9 @@ bool ReadDualShockInput(HANDLE handle, HIDControllerState *state, int inReportSi
 		u32 error = GetLastError();
 		return false;
 	}
-	DualShockInputReport report{};
-	static_assert(sizeof(report) < sizeof(inputReport));
-	if (bytesRead < 14) {
+	if (!ParseDualShockReport(inputReport, bytesRead, state)) {
 		// Not a disconnect. Keep the previous state.
-		return true;
+		DEBUG_LOG(Log::System, "DS4: Ignoring report %02x, %d bytes", inputReport[0], (int)bytesRead);
 	}
-
-	// OK, check the first byte to figure out what we're dealing with here.
-	int offset = 1;
-	int reportId;
-	if (inputReport[0] == 0xA1) {
-		// 2-byte bluetooth frame
-		offset = 2;
-		reportId = inputReport[1];
-	} else {
-		offset = 1;
-		reportId = inputReport[0];
-	}
-	// const bool isBluetooth = (reportId == 0x11 || reportId == 0x31);
-
-	memcpy(&report, inputReport + offset, sizeof(report));
-
-	// Center the sticks.
-	state->stickAxes[HID_STICK_LX] = report.lx - 128;
-	state->stickAxes[HID_STICK_LY] = report.ly - 128;
-	state->stickAxes[HID_STICK_RX] = report.rx - 128;
-	state->stickAxes[HID_STICK_RY] = report.ry - 128;
-
-	// Copy over the triggers.
-	state->triggerAxes[HID_TRIGGER_L2] = report.l2_analog;
-	state->triggerAxes[HID_TRIGGER_R2] = report.r2_analog;
-
-	state->accValid = false;
-
-	u32 buttons{};
-	int frameCounter = report.buttons[2] >> 2;
-	report.buttons[2] &= 3;
-	memcpy(&buttons, &report.buttons[0], 3);
-
-	// Clear out and re-fill the DPAD, it works differently somehow
-	buttons &= ~0xF;
-	buttons |= DecodePSHatSwitch(report.buttons[0] & 0xF);
-
-	state->buttons = buttons;
 	return true;
 }
