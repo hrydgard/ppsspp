@@ -321,7 +321,7 @@ std::u16string PSPOskDialog::CombinationKorean(bool isInput)
 					int tmp = GetIndex(KorVowel(), sw);
 					if(tmp != -1) {
 						int tmp2 = -1;
-						for(size_t j = 0; j < sizeof(kor_vowelCom) / 4; j+=3) {
+						for(size_t j = 0; j < ARRAY_SIZE(kor_vowelCom); j+=3) {
 							if(kor_vowelCom[j] == tmp && kor_vowelCom[j + 1] == i_value[1]) {
 								tmp2 = kor_vowelCom[j + 2];
 								break;
@@ -381,7 +381,7 @@ std::u16string PSPOskDialog::CombinationKorean(bool isInput)
 					int tmp = GetIndex(KorLCons(), sw);
 					if(tmp != -1) {
 						int tmp2 = -1;
-						for(size_t j = 0; j < sizeof(kor_lconsCom) / 4; j+=3) {
+						for(size_t j = 0; j < ARRAY_SIZE(kor_lconsCom); j+=3) {
 							if(kor_lconsCom[j] == tmp && kor_lconsCom[j + 1] == i_value[2]) {
 								tmp2 = kor_lconsCom[j + 2];
 								break;
@@ -392,7 +392,7 @@ std::u16string PSPOskDialog::CombinationKorean(bool isInput)
 								i_value[2] = tmp2;
 							}
 
-							u16 code = 0xAC00 + i_value[0] * 0x24C + tmp2 * 0x1C + i_value[2] + 1;
+							u16 code = 0xAC00 + i_value[0] * 0x24C + i_value[1] * 0x1C + tmp2 + 1;
 
 							string += code;
 						} else {
@@ -433,7 +433,7 @@ std::u16string PSPOskDialog::CombinationKorean(bool isInput)
 						} else {
 							if (inputChars.size() < FieldMaxLength()) {
 								int tmp2 = -1;
-								for(size_t j = 0; j < sizeof(kor_lconsSpr) / 4; j+=3) {
+								for(size_t j = 0; j < ARRAY_SIZE(kor_lconsSpr); j+=3) {
 									if(kor_lconsSpr[j] == i_value[2]) {
 										tmp2 = (int)j;
 										break;
@@ -594,7 +594,7 @@ void PSPOskDialog::RemoveKorean()
 	else if(i_level == 2)
 	{
 		int tmp = -1;
-		for(size_t i = 2; i < sizeof(kor_vowelCom) / 4; i+=3)
+		for(size_t i = 2; i < ARRAY_SIZE(kor_vowelCom); i+=3)
 		{
 			if(kor_vowelCom[i] == i_value[1])
 			{
@@ -618,7 +618,7 @@ void PSPOskDialog::RemoveKorean()
 	else if(i_level == 3)
 	{
 		int tmp = -1;
-		for(size_t i = 2; i < sizeof(kor_lconsCom) / 4; i+=3)
+		for(size_t i = 2; i < ARRAY_SIZE(kor_lconsCom); i+=3)
 		{
 			if(kor_lconsCom[i] == i_value[2])
 			{
@@ -1034,6 +1034,8 @@ int PSPOskDialog::Update(int animSpeed) {
 	} else if (IsButtonPressed(CTRL_START)) {
 		StartFade(false);
 	} else if (IsButtonPressed(CTRL_SQUARE) && inputChars.size() < FieldMaxLength()) {
+		// End the Korean syllable being typed, or the next letter could replace the space.
+		i_level = 0;
 		// Use a regular space if the current keyboard isn't Japanese nor full-width English
 		if (currentKeyboardLanguage != OSK_LANGUAGE_JAPANESE && currentKeyboardLanguage != OSK_LANGUAGE_ENGLISH_FW)
 			inputChars += u" ";
