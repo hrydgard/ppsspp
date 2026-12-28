@@ -728,7 +728,7 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 	const bool isPSPGame = FileTypeSupportsCRC(info_->fileType) || info_->fileType == IdentifiedFileType::PSP_DISC_DIRECTORY;
 	if (isPSPGame && !isHomebrew_ && !info_->id.empty()) {
 		const std::string url = "https://report.ppsspp.org/release/" + info_->id;
-		links->Add(new Choice(ga->T("Game info"), ImageID("I_LINK_OUT")))->OnClick.Add([url](UI::EventParams &e) {
+		links->Add(new Choice(ga->T("Compatibility reports"), ImageID("I_LINK_OUT")))->OnClick.Add([url](UI::EventParams &e) {
 			System_LaunchUrl(LaunchUrlType::BROWSER_URL, url);
 		});
 	}
