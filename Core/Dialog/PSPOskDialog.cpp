@@ -1034,6 +1034,8 @@ int PSPOskDialog::Update(int animSpeed) {
 	} else if (IsButtonPressed(CTRL_START)) {
 		StartFade(false);
 	} else if (IsButtonPressed(CTRL_SQUARE) && inputChars.size() < FieldMaxLength()) {
+		// End the Korean syllable being typed, or the next letter could replace the space.
+		i_level = 0;
 		// Use a regular space if the current keyboard isn't Japanese nor full-width English
 		if (currentKeyboardLanguage != OSK_LANGUAGE_JAPANESE && currentKeyboardLanguage != OSK_LANGUAGE_ENGLISH_FW)
 			inputChars += u" ";
