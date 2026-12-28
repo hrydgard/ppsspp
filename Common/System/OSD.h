@@ -47,6 +47,13 @@ enum class OSDMessageFlags {
 };
 ENUM_CLASS_BITOPS(OSDMessageFlags);
 
+// Which position setting a message follows.
+enum class OSDPlacement {
+	FromType = 0,
+	AchievementUnlocked,
+	AchievementStatus,
+};
+
 // Data holder for on-screen messages.
 class OnScreenDisplay {
 public:
@@ -59,7 +66,7 @@ public:
 	void Show(OSDType type, std::string_view text, std::string_view text2, float duration_s = 0.0f, const char *id = nullptr) {
 		Show(type, text, text2, "", duration_s, id);
 	}
-	void Show(OSDType type, std::string_view text, std::string_view text2, std::string_view icon, float duration_s = 0.0f, const char *id = nullptr);
+	void Show(OSDType type, std::string_view text, std::string_view text2, std::string_view icon, float duration_s = 0.0f, const char *id = nullptr, OSDPlacement placement = OSDPlacement::FromType);
 
 	void ShowOnOff(std::string_view message, bool on, float duration_s = 0.0f);
 	void CancelById(std::string_view id);  // Deletes the message immediately with no animation.
@@ -108,6 +115,7 @@ public:
 		int numericID;
 		std::string id;
 		OSDMessageFlags flags;
+		OSDPlacement placement;
 
 		std::function<void()> clickCallback;
 		std::function<void()> cancelCallback;  // Progress bars only.

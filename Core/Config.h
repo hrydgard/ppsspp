@@ -799,6 +799,7 @@ public:
 	int iAchievementsProgressPos;
 	int iAchievementsChallengePos;
 	int iAchievementsUnlockedPos;
+	int iAchievementsStatusPos;
 
 	// Customizations
 	std::string sAchievementsUnlockAudioFile;

@@ -713,14 +713,34 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 	auto di = GetI18NCategory(I18NCat::DIALOG);
 	auto ga = GetI18NCategory(I18NCat::GAME);
 
+	// The groups are only added if something ends up in them.
+	auto addGroup = [parent](ChoiceGroup *group) {
+		if (group->GetNumSubviews() > 0) {
+			parent->Add(group);
+		} else {
+			delete group;
+		}
+	};
+
+	ChoiceGroup *links = new ChoiceGroup();
+
+	// The report site only has PSP games.
+	const bool isPSPGame = FileTypeSupportsCRC(info_->fileType) || info_->fileType == IdentifiedFileType::PSP_DISC_DIRECTORY;
+	if (isPSPGame && !isHomebrew_ && !info_->id.empty()) {
+		const std::string url = "https://report.ppsspp.org/release/" + info_->id;
+		links->Add(new Choice(ga->T("Compatibility reports"), ImageID("I_LINK_OUT")))->OnClick.Add([url](UI::EventParams &e) {
+			System_LaunchUrl(LaunchUrlType::BROWSER_URL, url);
+		});
+	}
+
 	if (System_GetPropertyBool(SYSPROP_CAN_SHOW_FILE)) {
-		parent->Add(new Choice(di->T("Show in folder"), ImageID("I_FOLDER")))->OnClick.Add([this](UI::EventParams &e) {
+		links->Add(new Choice(di->T("Show in folder"), ImageID("I_FOLDER")))->OnClick.Add([this](UI::EventParams &e) {
 			System_ShowFileInFolder(gamePath_);
 		});
 	}
 
 	if (System_GetPropertyBool(SYSPROP_HAS_DEEP_LINKS)) {
-		Choice *btnCopyDeepLink = parent->Add(new Choice(di->T("Copy deep link"), ImageID("I_FILE_COPY")));
+		Choice *btnCopyDeepLink = links->Add(new Choice(di->T("Copy deep link"), ImageID("I_FILE_COPY")));
 		btnCopyDeepLink->OnClick.Add([this](UI::EventParams &e) {
 			auto di = GetI18NCategory(I18NCat::DIALOG);
 			const std::string deepLink = gamePath_.ToString();
@@ -730,7 +750,8 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 		});
 	}
 
-	// The groups are only added if something ends up in them.
+	addGroup(links);
+
 	ChoiceGroup *saveOptions = new ChoiceGroup();
 
 	if (info_->saveDataSize || info_->installDataSize) {
@@ -754,19 +775,17 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 		Choice *btnDeleteUpdate = saveOptions->Add(new Choice(ga->T("Delete game update"), ImageID("I_TRASHCAN")));
 		btnDeleteUpdate->OnClick.Handle(this, &GameScreen::OnDeleteGameUpdate);
 	}
-	if (saveOptions->GetNumSubviews() > 0) {
-		parent->Add(saveOptions);
-	} else {
-		delete saveOptions;
-	}
+	addGroup(saveOptions);
+
+	ChoiceGroup *systemOptions = new ChoiceGroup();
 
 	if (info_->pic1.texture) {
-		Choice *btnSetBackground = parent->Add(new Choice(ga->T("Use background as UI background"), ImageID("I_DISPLAY")));
+		Choice *btnSetBackground = systemOptions->Add(new Choice(ga->T("Use background as UI background"), ImageID("I_DISPLAY")));
 		btnSetBackground->OnClick.Handle(this, &GameScreen::OnSetBackground);
 	}
 
 	if ((knownFlags_ & GameInfoFlags::PARAM_SFO) && System_GetPropertyBool(SYSPROP_CAN_CREATE_SHORTCUT)) {
-		parent->Add(new Choice(ga->T("Create Shortcut"), ImageID("I_SHORTCUT")))->OnClick.Add([this](UI::EventParams &e) {
+		systemOptions->Add(new Choice(ga->T("Create Shortcut"), ImageID("I_SHORTCUT")))->OnClick.Add([this](UI::EventParams &e) {
 			GameInfoFlags hasFlags;
 			std::shared_ptr<GameInfo> info_ = g_gameInfoCache->GetInfo(NULL, gamePath_, GameInfoFlags::PARAM_SFO, &hasFlags);
 			if (hasFlags & GameInfoFlags::PARAM_SFO) {
@@ -777,7 +796,7 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 	}
 	// TODO: This is synchronous, bad!
 	if (!inGame_ && g_recentFiles.ContainsFile(gamePath_.ToString())) {
-		Choice *removeButton = parent->Add(new Choice(ga->T("Remove From Recent"), ImageID("I_UNPIN")));
+		Choice *removeButton = systemOptions->Add(new Choice(ga->T("Remove From Recent"), ImageID("I_UNPIN")));
 		removeButton->OnClick.Add([this](UI::EventParams &e) {
 			g_recentFiles.Remove(gamePath_.ToString());
 			System_PostUIMessage(UIMessage::GAME_SELECTED, "");
@@ -790,12 +809,14 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 	// Not while a game is running, though - installing wipes the NAND the running game has mounted.
 	if (!inGame_ && (knownFlags_ & GameInfoFlags::BUNDLED_UPDATE_INFO) && info_->bundledUpdate.present) {
 		auto iz = GetI18NCategory(I18NCat::INSTALLZIP);
-		Choice *btnInstallFirmware = parent->Add(new Choice(iz->T("Install PSP firmware update"), ImageID("I_FOLDER_UPLOAD")));
+		Choice *btnInstallFirmware = systemOptions->Add(new Choice(iz->T("Install PSP firmware update"), ImageID("I_FOLDER_UPLOAD")));
 		const BundledUpdateInfo update = info_->bundledUpdate;
 		btnInstallFirmware->OnClick.Add([this, update](UI::EventParams &e) {
 			screenManager()->push(new InstallUpdateScreen(gamePath_, update.title, update.archiveSize));
 		});
 	}
+
+	addGroup(systemOptions);
 
 	ChoiceGroup *gameHandling = new ChoiceGroup();
 
@@ -821,11 +842,7 @@ void GameScreen::CreateContextMenu(UI::ViewGroup *parent) {
 		Choice *deleteChoice = gameHandling->Add(new Choice(ga->T("Delete Game"), ImageID("I_WARNING")));
 		deleteChoice->OnClick.Handle(this, &GameScreen::OnDeleteGame);
 	}
-	if (gameHandling->GetNumSubviews() > 0) {
-		parent->Add(gameHandling);
-	} else {
-		delete gameHandling;
-	}
+	addGroup(gameHandling);
 }
 
 void GameScreen::OnDeleteGameUpdate(UI::EventParams &e) {

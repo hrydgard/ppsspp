@@ -78,7 +78,7 @@ void OnScreenDisplay::CancelEntry(size_t index, double now) {
 	callback();
 }
 
-void OnScreenDisplay::Show(OSDType type, std::string_view text, std::string_view text2, std::string_view icon, float duration_s, const char *id) {
+void OnScreenDisplay::Show(OSDType type, std::string_view text, std::string_view text2, std::string_view icon, float duration_s, const char *id, OSDPlacement placement) {
 	if (text.empty() && type != OSDType::STATUS_ICON) {
 		// The user hacked the translation files to get rid of the message. Let's reward the dedication
 		// by skipping it entirely.
@@ -120,6 +120,7 @@ void OnScreenDisplay::Show(OSDType type, std::string_view text, std::string_view
 				msg.text2 = text2;
 				msg.type = type;
 				msg.iconName = icon;
+				msg.placement = placement;
 				// Move to top (should we? maybe not?)
 				entries_.erase(iter);
 				entries_.insert(entries_.begin(), msg);
@@ -135,6 +136,7 @@ void OnScreenDisplay::Show(OSDType type, std::string_view text, std::string_view
 	msg.startTime = now;
 	msg.endTime = now + duration_s;
 	msg.type = type;
+	msg.placement = placement;
 	if (id) {
 		msg.id = id;
 	}
