@@ -1245,6 +1245,11 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 			// it fails. Seen on a GE8320 (Galaxy A21) in Colin McRae Rally and Sega Rally, which lost the passes they draw
 			// over the ground. Copying depth is exact. The BXM-8-256 doesn't have this either.
 			bugs_.Infest(Bugs::RASTER_DEPTH_COPY_INEXACT);
+			// The same bug as on Adreno and Mali: a shader that discards, drawn without depth writes, sometimes writes
+			// stencil for discarded fragments anyway, in small blocks that change from run to run. Seen on a GE8320
+			// (Galaxy A21, driver 1.13) in Tales of Phantasia, whose color-keyed background tiles got holes. The
+			// BXM-8-256 renders it right.
+			bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_PVR);
 		}
 	}
 

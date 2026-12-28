@@ -432,9 +432,14 @@ void ComputeFragmentShaderID(FShaderID *id_out, const ComputedPipelineState &pip
 		// Single pass stereo isn't in the ID: it's a use flag, and changing those clears all shaders.
 
 		if (g_Config.bVendorBugChecksEnabled) {
-			if (bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO) || bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI)) {
+			if (bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO) || bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI) || bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_PVR)) {
 				// On Adreno, the workaround is safe, so we do simple checks.
 				bool stencilWithoutDepth = (!gstate.isDepthTestEnabled() || !gstate.isDepthWriteEnabled()) && !IsStencilTestOutputDisabled();
+				if (stencilWithoutDepth && bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_PVR)) {
+					// Writing gl_FragDepth costs PowerVR its hidden surface removal (Wipeout Pulse got 64% slower),
+					// so only where the shader can discard.
+					stencilWithoutDepth = (id.AlphaTest() || id.ColorTest()) && !id.Bit(FS_BIT_TEST_DISCARD_TO_ZERO);
+				}
 				if (stencilWithoutDepth) {
 					id.SetBit(FS_BIT_NO_DEPTH_CANNOT_DISCARD_STENCIL, stencilWithoutDepth);
 				}
