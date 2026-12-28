@@ -182,6 +182,14 @@ void OnScreenMessagesView::Draw(UIContext &dc) {
 	typeEdges[(size_t)OSDType::STATUS_ICON] = ScreenEdgePosition::TOP_LEFT;
 	typeEdges[(size_t)OSDType::PROGRESS_BAR] = ScreenEdgePosition::TOP_CENTER;  // These only function at the top currently, needs fixing.
 
+	auto entryEdge = [&typeEdges](const OnScreenDisplay::Entry &entry) {
+		switch (entry.placement) {
+		case OSDPlacement::AchievementUnlocked: return (ScreenEdgePosition)g_Config.iAchievementsUnlockedPos;
+		case OSDPlacement::AchievementStatus: return (ScreenEdgePosition)g_Config.iAchievementsStatusPos;
+		default: return typeEdges[(size_t)entry.type];
+		}
+	};
+
 	dc.SetFontScale(1.0f, 1.0f);
 
 	// Indexed by the enum ScreenEdgePosition.
@@ -192,7 +200,7 @@ void OnScreenMessagesView::Draw(UIContext &dc) {
 		const auto &entry = entries[i];
 		auto &measuredEntry = measuredEntries[i];
 
-		ScreenEdgePosition pos = typeEdges[(size_t)entry.type];
+		ScreenEdgePosition pos = entryEdge(entry);
 		if (pos == ScreenEdgePosition::VALUE_COUNT || pos == (ScreenEdgePosition)-1) {
 			// NONE.
 			continue;
@@ -311,7 +319,7 @@ void OnScreenMessagesView::Draw(UIContext &dc) {
 		// Then, loop through the entries and those belonging here, get rendered here.
 		for (size_t j = 0; j < (size_t)entries.size(); j++) {
 			auto &entry = entries[j];
-			if (typeEdges[(size_t)entry.type] != (ScreenEdgePosition)i) {  // yes, i
+			if (entryEdge(entry) != (ScreenEdgePosition)i) {  // yes, i
 				continue;
 			}
 			auto &measuredEntry = measuredEntries[j];
