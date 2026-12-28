@@ -429,9 +429,11 @@ void EmuScreen::ProcessGameBoot(const Path &filename) {
 	_dbg_assert_(loadingViewVisible_);
 	_dbg_assert_(loadingViewColor_);
 
-	if (gameBoot_ && gameBoot_->IsPlaying()) {
-		showLoadingViewAfterGameBoot_ = true;
-	} else {
+	// A PSP just has a black screen while it loads, so leave it at that when the XMB starts a game (or
+	// comes back from one), and after the intro.
+	const bool fromVSH = launchedFromVSH_ || !vshmainArgs_.empty();
+	const bool introPlaying = gameBoot_ && gameBoot_->IsPlaying();
+	if (!fromVSH && !introPlaying) {
 		ShowLoadingView();
 	}
 
@@ -1626,13 +1628,6 @@ void EmuScreen::update() {
 
 	if (gameBoot_) {
 		gameBoot_->Update();
-	}
-	// The intro ended or was skipped: if the game is still loading, say so.
-	if (showLoadingViewAfterGameBoot_ && !(gameBoot_ && gameBoot_->IsPlaying())) {
-		showLoadingViewAfterGameBoot_ = false;
-		if (bootPending_) {
-			ShowLoadingView();
-		}
 	}
 
 	// The HOME button's quit screen.
