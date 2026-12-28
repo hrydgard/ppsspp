@@ -855,6 +855,32 @@ bool Rename(const Path &srcFilename, const Path &destFilename) {
 #endif
 }
 
+bool RenameReplace(const Path &srcFilename, const Path &destFilename) {
+	if (srcFilename.Type() != destFilename.Type()) {
+		return false;
+	}
+#if !defined(HAVE_LIBRETRO_VFS) && !PPSSPP_PLATFORM(UWP)
+	if (srcFilename.Type() == PathType::NATIVE) {
+#if defined(_WIN32) && defined(UNICODE)
+		INFO_LOG(Log::IO, "RenameReplace: %s --> %s", srcFilename.c_str(), destFilename.c_str());
+		if (MoveFileExW(srcFilename.ToWString().c_str(), destFilename.ToWString().c_str(), MOVEFILE_REPLACE_EXISTING)) {
+			return true;
+		}
+		ERROR_LOG(Log::IO, "RenameReplace: failed %s --> %s: %s",
+			srcFilename.c_str(), destFilename.c_str(), GetLastErrorMsg().c_str());
+		return false;
+#elif !defined(_WIN32)
+		// POSIX rename() replaces the destination.
+		return Rename(srcFilename, destFilename);
+#endif
+	}
+#endif
+	if (!Exists(srcFilename) || (Exists(destFilename) && !Delete(destFilename))) {
+		return false;
+	}
+	return Rename(srcFilename, destFilename);
+}
+
 // copies file srcFilename to destFilename, returns true on success
 bool Copy(const Path &srcFilename, const Path &destFilename) {
 	if (LOG_IO) {

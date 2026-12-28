@@ -38,8 +38,7 @@ FILE *BeginShaderCacheSave(const Path &filename, Path *tempFilename) {
 bool FinishShaderCacheSave(FILE *f, bool ok, const Path &tempFilename, const Path &filename) {
 	ok = fclose(f) == 0 && ok;
 	ok = ok && AppendShaderCacheChecksum(tempFilename);
-	// Rename doesn't replace an existing file on Windows or for content URIs.
-	ok = ok && (File::Rename(tempFilename, filename) || (File::Delete(filename) && File::Rename(tempFilename, filename)));
+	ok = ok && File::RenameReplace(tempFilename, filename);
 	if (!ok) {
 		File::Delete(tempFilename);
 	}

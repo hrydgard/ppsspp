@@ -2031,8 +2031,7 @@ void SPIRVCache::SaveIfDirty() {
 	}
 	bool ok = Write(f);
 	ok = fclose(f) == 0 && ok;
-	// Rename doesn't replace an existing file on Windows or for content URIs.
-	ok = ok && (File::Rename(tempPath, path) || (File::Delete(path) && File::Rename(tempPath, path)));
+	ok = ok && File::RenameReplace(tempPath, path);
 	if (!ok) {
 		ERROR_LOG(Log::G3D, "Failed to write the SPIR-V cache, disk full?");
 		File::Delete(tempPath);
