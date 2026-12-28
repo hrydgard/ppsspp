@@ -109,6 +109,10 @@ bool DeleteDirRecursively(const Path &directory);
 // so you might have to fall back to copy/delete.
 bool Rename(const Path &srcFilename, const Path &destFilename);
 
+// Like Rename, but replaces destFilename if it already exists, on all platforms. This is a single
+// operation where the platform has one, otherwise destFilename is deleted first.
+bool RenameReplace(const Path &srcFilename, const Path &destFilename);
+
 // copies file srcFilename to destFilename, returns true on success 
 bool Copy(const Path &srcFilename, const Path &destFilename);
 

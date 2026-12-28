@@ -5631,6 +5631,35 @@ static bool TestDualShockReports() {
 }
 #endif
 
+static bool TestRenameReplace() {
+	const Path src("unittest_rename_src.tmp");
+	const Path dest("unittest_rename_dest.tmp");
+	File::Delete(src, true);
+	File::Delete(dest, true);
+
+	std::string data;
+	// No destination yet.
+	EXPECT_TRUE(File::WriteStringToFile(false, "first", src));
+	EXPECT_TRUE(File::RenameReplace(src, dest));
+	EXPECT_FALSE(File::Exists(src));
+	EXPECT_TRUE(File::ReadBinaryFileToString(dest, &data));
+	EXPECT_EQ_STR(data, std::string("first"));
+
+	// Replacing an existing, longer file.
+	EXPECT_TRUE(File::WriteStringToFile(false, "2nd", src));
+	EXPECT_TRUE(File::RenameReplace(src, dest));
+	EXPECT_FALSE(File::Exists(src));
+	EXPECT_TRUE(File::ReadBinaryFileToString(dest, &data));
+	EXPECT_EQ_STR(data, std::string("2nd"));
+
+	// A missing source leaves the destination alone.
+	EXPECT_FALSE(File::RenameReplace(src, dest));
+	EXPECT_TRUE(File::Exists(dest));
+
+	EXPECT_TRUE(File::Delete(dest));
+	return true;
+}
+
 TestItem availableTests[] = {
 #if PPSSPP_ARCH(ARM64) || PPSSPP_ARCH(AMD64) || PPSSPP_ARCH(X86)
 	TEST_ITEM(Arm64Emitter),
@@ -5765,6 +5794,7 @@ TestItem availableTests[] = {
 #if defined(_WIN32) && !PPSSPP_PLATFORM(UWP)
 	TEST_ITEM(DualShockReports),
 #endif
+	TEST_ITEM(RenameReplace),
 };
 
 int main(int argc, const char *argv[]) {
