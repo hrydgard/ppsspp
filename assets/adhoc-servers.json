@@ -58,15 +58,26 @@
 			"icon": "/favicon.ico"
 		},
 		{
-			"name": "Saya Akan Lawan! (beta)",
+			"name": "SayaAkanLawan! (beta)",
 			"host": "sayaakanlawan.my.id",
-			"discord": "",
+			"discord": "https://discord.com/invite/8PnnMb3BRH",
 			"web": "http://sayaakanlawan.my.id",
 			"location": "Indonesia",
 			"location-emoji": "🇮🇩",
 			"description": "For players looking to play any games",
 			"data_mode": "AemuPostoffice",
 			"status_data_json": "http://sayaakanlawan.my.id/data.json"
+		},
+		{
+			"name": "Tekken.SayaAkanLawan! (beta)",
+			"host": "tekken.sayaakanlawan.my.id",
+			"discord": "https://discord.com/invite/8PnnMb3BRH",
+			"web": "http://tekken.sayaakanlawan.my.id",
+			"location": "Indonesia",
+			"location-emoji": "🇮🇩",
+			"description": "For TEKKEN games ONLY",
+			"data_mode": "AemuPostoffice",
+			"status_data_json": "http://tekken.sayaakanlawan.my.id/data.json"
 		},
 		{
 			"name": "PGOWESZ GAMING",
