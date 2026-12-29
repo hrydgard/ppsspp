@@ -876,6 +876,30 @@ static DrawnBounds ScissorBounds() {
 	return DrawnBounds{ gstate.getScissorX1(), gstate.getScissorY1(), gstate.getScissorX2() + 1, gstate.getScissorY2() + 1 };
 }
 
+// Whether the PRIM commands from cmd on can be merged into a non-indexed draw with these clip flags (see
+// ExtendNonIndexedPrim): whether their vertices, which are consecutive from gstate_c.vertexAddr, need the same flags.
+// Sets runEnd to the end of them.
+static bool CanMergePrims(DrawEngineCommon *drawEngine, const u32_le *cmd, const u32_le *stall, const VertexDecoder *decoder, u32 vertexType, ClipInfoFlags flags, const u32_le **runEnd) {
+	const u32 maxVerts = Memory::MaxSizeAtAddress(gstate_c.vertexAddr) / decoder->VertexSize();
+	u32 vertexCount = 0;
+	while (cmd < stall) {
+		const u32 data = *cmd;
+		const u32 count = data & 0xFFFF;
+		if ((data >> 24) != GE_CMD_PRIM || !IsTrianglePrim(static_cast<GEPrimitiveType>((data >> 16) & 7)) || vertexCount + count > maxVerts) {
+			break;
+		}
+		vertexCount += count;
+		cmd++;
+	}
+	*runEnd = cmd;
+	if (vertexCount == 0) {
+		return true;
+	}
+	ClipInfoFlags runFlags{};
+	const void *verts = Memory::GetPointerUnchecked(gstate_c.vertexAddr);
+	return drawEngine->TestBoundingBoxFast(gstate_c.cullMatrix, verts, nullptr, (int)vertexCount, decoder, vertexType, &runFlags, drawEngine->CpuCullSupported()) && runFlags == flags;
+}
+
 void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// This drives all drawing. All other state we just buffer up, then we apply it only
 	// when it's time to draw. As most PSP games set state redundantly ALL THE TIME, this is a huge optimization.
@@ -1116,6 +1140,10 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	// between each prim, we just change the triangle winding right here to still be able to join draw calls.
 	constexpr uint32_t vtypeCheckMask = ~GE_VTYPE_WEIGHTCOUNT_MASK;
 
+	// With both clip and cull distances, the GPU clips and culls the merged prims whatever their flags are.
+	const bool testMergedPrims = !gstate_c.Use(GPU_USE_CLIP_DISTANCE) || !gstate_c.Use(GPU_USE_CULL_DISTANCE) || PSP_CoreParameter().compat.flags().CorrectCullAfterClip;
+	const u32_le *dontMergeBefore = src;
+
 	if (readsFramebufferPerDraw) {
 		drawEngineCommon_->Flush();
 	}
@@ -1124,6 +1152,13 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 
 	while (src < stall) {
 		uint32_t data = *src;
+		// Prims that need other clip flags than the draw before them are submitted one by one.
+		if (canExtend && src >= dontMergeBefore && (data >> 24) == GE_CMD_PRIM && testMergedPrims && !PASSES_CULLING) {
+			const u32_le *runEnd = src;
+			if (!CanMergePrims(drawEngineCommon_, src, stall, decoder, vertexType, flags, &runEnd)) {
+				dontMergeBefore = runEnd;
+			}
+		}
 		switch (data >> 24) {
 		case GE_CMD_PRIM:
 		{
@@ -1134,10 +1169,10 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 
 			u32 count = data & 0xFFFF;
 			bool clockwise = !gstate.isCullEnabled() || gstate.getCullMode() == cullMode;
-			if (canExtend) {
+			if (canExtend && src >= dontMergeBefore) {
 				// Non-indexed draws can be cheaply merged if vertexAddr hasn't changed, that means the vertices
-				// are consecutive in memory. We also ignore culling here which is not ideal: the merged draws take
-				// the first one's flags, so one crossing a Z plane after one that doesn't isn't clipped on the CPU.
+				// are consecutive in memory. We also ignore culling here, which is not ideal. The merged draws take
+				// the first one's flags, which testMergedPrims checks where it matters.
 				_dbg_assert_((vertexType & GE_VTYPE_IDX_MASK) == GE_VTYPE_IDX_NONE);
 				const int maxVerts = Memory::MaxSizeAtAddress(gstate_c.vertexAddr) / decoder->VertexSize();
 				int commandsExecuted = drawEngineCommon_->ExtendNonIndexedPrim(src, stall, decoder, vertTypeID, clockwise, &bytesRead, isTriangle, flags, maxVerts);
@@ -1164,7 +1199,8 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 			}
 
 			bool passCulling = onePassed || PASSES_CULLING;
-			ClipInfoFlags flags{};
+			// The prims merged into this one take these too.
+			flags = {};
 			if (passCulling) {
 				flags = DrawEngineCommon::UncheckedClipInfoFlags();
 			}
