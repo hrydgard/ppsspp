@@ -481,6 +481,8 @@ void BuildGraphicsSettings(SettingsPage *page) {
 	if (System_GetPropertyBool(SYSPROP_CAN_READ_BATTERY_PERCENTAGE)) {
 		addStatusFlag(ShowStatusFlags::BATTERY_PERCENT, "Show Battery %");
 	}
+	addStatusFlag(ShowStatusFlags::TIME, "Show Time");
+
 	page->Custom({ I18NCat::DEVELOPER, "Debug overlay" }, [host](UI::ViewGroup *parent) -> UI::View * {
 		AddOverlayList(parent, host->PageScreenManager());
 		return parent->GetViewByIndex(parent->GetNumSubviews() - 1);

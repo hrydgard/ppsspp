@@ -39,6 +39,10 @@
 // For std::max
 #include <algorithm>
 
+// For debug overlay time
+#include <time.h>
+#include <Core/HLE/sceUtility.h>
+
 static void DrawDebugStats(UIContext *ctx, const Bounds &bounds) {
 	FontID ubuntu24("UBUNTU24");
 
@@ -625,6 +629,23 @@ void DrawFPS(UIContext *ctx, const Bounds &bounds) {
 			if (percentage >= 0) {
 				w.F(" Battery: %d%%", percentage);
 			}
+		}
+	}
+	if (g_Config.iShowStatusFlags & (int)ShowStatusFlags::TIME) {
+		time_t now = time(NULL);
+		struct tm local_now;
+		localtime_r(&now, &local_now);
+
+		char time_buf[128];
+		const char *time_format = "%H:%M";
+		if (g_Config.iTimeFormat == PSP_SYSTEMPARAM_TIME_FORMAT_12HR){
+			time_format = "%l:%M %p";
+		}
+
+		int format_result = strftime(time_buf, sizeof(time_buf), time_format, &local_now);
+
+		if (format_result > 0) {
+			w.F(" %s", time_buf);
 		}
 	}
 
