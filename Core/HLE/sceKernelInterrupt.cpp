@@ -24,6 +24,7 @@
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Common/Serialize/SerializeList.h"
 #include "Common/Serialize/SerializeMap.h"
+#include "Core/Core.h"
 #include "Core/MemMapHelpers.h"
 #include "Core/Reporting.h"
 #include "Core/HLE/HLE.h"
@@ -497,6 +498,14 @@ void __KernelReturnFromInterrupt(MIPSState *mips)
 	VERBOSE_LOG(Log::sceIntc, "Left interrupt handler at %08x", mips->pc);
 
 	hleSkipDeadbeef();
+
+	if (pendingInterrupts.empty()) {
+		// The game jumped here by itself.
+		ERROR_LOG_REPORT(Log::sceIntc, "Interrupt return with no interrupt running (inInterrupt: %d)", (int)inInterrupt);
+		Core_ExecException(mips->pc, mips->pc, ExecExceptionType::JUMP);
+		hleNoLogVoid();
+		return;
+	}
 
 	// This is what we just ran.
 	PendingInterrupt pend = pendingInterrupts.front();
