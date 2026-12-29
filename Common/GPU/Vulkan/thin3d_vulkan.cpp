@@ -1198,7 +1198,7 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		bugs_.Infest(Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI);
 
 		// This started in driver 31 or 32, fixed in 40 - let's add a check once confirmed.
-		if (majorVersion >= 32) {
+		if (!isOldVersion && majorVersion >= 32) {
 			bugs_.Infest(Bugs::MALI_CONSTANT_LOAD_BUG);  // See issue #15661
 		}
 
