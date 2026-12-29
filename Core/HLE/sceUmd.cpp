@@ -583,7 +583,7 @@ void __UmdEject() {
 }
 
 Path __UmdGetPath() {
-	if (!UMDInserted) {
+	if (!__UmdIsInserted()) {
 		return Path();
 	}
 	if (!g_umdPath.empty()) {
