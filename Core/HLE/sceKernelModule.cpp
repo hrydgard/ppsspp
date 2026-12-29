@@ -1151,6 +1151,7 @@ static void RedirectLoadExecVSHExport(const FuncSymbolExport &func) {
 		u32 nid;
 	} redirects[] = {
 		{ 0x120, 0xD8320A28 },  // sceKernelLoadExecVSHDisc
+		{ 0x123, 0xF9CFCF2F },  // PSN games on the memory stick
 		{ 0x141, 0xD940C83C },  // sceKernelLoadExecVSHMs2
 		{ 0x143, 0x00745486 },  // sceKernelLoadExecVSHMs4 (PS1 games before 6.00)
 		{ 0x144, 0x7CABED9B },  // sceKernelLoadExecVSHMs5 (PS1 games from 6.00)
@@ -3166,14 +3167,19 @@ static bool RebootFromVSHInto(const std::string &filename) {
 	};
 
 	const Path disc = __UmdGetPath();
+	// These run from their own image, not from the disc in the drive.
+	const auto bootMemstickImage = [&disc](const Path &image) {
+		BootRequest request;
+		request.fileToStart = image;
+		request.launchedFromVSH = VSHLaunch{ PSP_CoreParameter().fileToStart, g_vshmainArgs, disc };
+		PSP_RequestBoot(request);
+	};
+
 	const Path listedImage = pspFileSystem.GetDiscImage(filename);
 	Path hostPath;
 	if (!listedImage.empty()) {
 		// A disc image that we put in the game list, see DiscImageMemstickFileSystem.
-		BootRequest request;
-		request.fileToStart = listedImage;
-		request.launchedFromVSH = VSHLaunch{ PSP_CoreParameter().fileToStart, g_vshmainArgs, disc };
-		PSP_RequestBoot(request);
+		bootMemstickImage(listedImage);
 		return true;
 	} else if (filename == "disc0:/PSP_GAME/SYSDIR/EBOOT.BIN" || filename == "disc0:/PSP_GAME/SYSDIR/BOOT.BIN") {
 		if (isExecutable("disc0:/PSP_GAME/SYSDIR/EBOOT.BIN") || isExecutable("disc0:/PSP_GAME/SYSDIR/BOOT.BIN")) {
@@ -3186,10 +3192,7 @@ static bool RebootFromVSHInto(const std::string &filename) {
 		if (!File::Exists(hostPath)) {
 			return false;
 		}
-		BootRequest request;
-		request.fileToStart = hostPath;
-		request.launchedFromVSH = VSHLaunch{ PSP_CoreParameter().fileToStart, g_vshmainArgs, disc };
-		PSP_RequestBoot(request);
+		bootMemstickImage(hostPath);
 		return true;
 	} else if (startsWith(filename, "ms0:/PSP/GAME") && endsWithNoCase(filename, "/EBOOT.PBP")) {
 		hostPath = GetSysDirectory(DIRECTORY_MEMSTICK_ROOT) / filename.substr(strlen("ms0:/"));
@@ -3197,8 +3200,15 @@ static bool RebootFromVSHInto(const std::string &filename) {
 			WARN_LOG(Log::sceModule, "No %s for %s, starting it in place", hostPath.c_str(), filename.c_str());
 			return false;
 		}
+		std::unique_ptr<FileLoader> loader(ConstructFileLoader(hostPath));
+		std::string errorString;
+		const bool isPSNGame = Identify_File(loader.get(), &errorString) == IdentifiedFileType::PSP_ISO_NP;
 		// Boot the game's folder, like the game browser does, so Recents gets the folder.
 		hostPath = hostPath.NavigateUp();
+		if (isPSNGame) {
+			bootMemstickImage(hostPath);
+			return true;
+		}
 	}
 	if (hostPath.empty()) {
 		return false;

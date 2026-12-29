@@ -1840,9 +1840,13 @@ namespace Libretro {
       else if (!DiscInDrive().empty())
          boot.fileToStart = DiscInDrive();
       boot.ApplyTo(coreParam);
-      // The disc waits in the XMB.
-      if (IsXMB(boot.fileToStart) && !boot.mountIso.empty())
-         coreParam->umdAutoboot = false;
+      if (IsXMB(boot.fileToStart)) {
+         // The disc waits in the XMB.
+         if (!boot.mountIso.empty())
+            coreParam->umdAutoboot = false;
+         // Without this folder, the XMB says there are no games, also when there are disc images to list.
+         File::CreateFullPath(GetSysDirectory(DIRECTORY_GAME));
+      }
    }
 
    // The XMB starting a game, or a game going back to it. Only starts the boot, retro_run() finishes it.
@@ -1920,10 +1924,6 @@ bool retro_load_game(const struct retro_game_info *game) {
    g_discIndex               = 0;
    g_discEjected             = false;
    ApplyColdBoot(&coreParam);
-
-   // Without this folder, the XMB says there are no games, also when there are disc images to list.
-   if (IsXMB(coreParam.fileToStart))
-      File::CreateFullPath(GetSysDirectory(DIRECTORY_GAME));
 
    // TODO: OpenGL goes black when inited with software rendering,
    // therefore start without, set back after init, and reset.
@@ -2243,9 +2243,15 @@ struct StateTrailer {
 
 // Like in the standalone app, see IsVSHSession() in SaveState.cpp.
 static bool CanUseSavestates() {
-   if (!IsXMB(PSP_CoreParameter().fileToStart))
+   static bool warned = false;
+   if (!IsXMB(PSP_CoreParameter().fileToStart)) {
+      warned = false;
       return true;
-   WARN_LOG(Log::SaveState, "Save states are not available in the XMB");
+   }
+   // Rewind tries to save every frame.
+   if (!warned)
+      WARN_LOG(Log::SaveState, "Save states are not available in the XMB");
+   warned = true;
    return false;
 }
 
