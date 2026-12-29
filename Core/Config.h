@@ -640,6 +640,7 @@ public:
 	std::string sMACAddress;
 	// The Fuse ID of the PSP a game patch was installed on (12 hex digits), to decrypt it with.
 	std::string sFuseID;
+	bool bRtcActualSystemClock; // offer actual host time through sceRtc HLE APIs, requires compat.ini white listing under the same name
 
 	int iLanguage;
 	int iTimeFormat;

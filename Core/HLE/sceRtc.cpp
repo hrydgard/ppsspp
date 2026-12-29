@@ -36,7 +36,9 @@
 #include "Core/MIPS/MIPS.h"
 #include "Core/Reporting.h"
 #include "Core/CoreTiming.h"
+#include "Core/System.h"
 #include "Core/MemMapHelpers.h"
+#include "Core/Config.h"
 
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceRtc.h"
@@ -166,6 +168,8 @@ void __RtcDoState(PointerWrap &p)
 	Do(p, rtcBaseTime);
 	// Update the precalc, pointless to savestate this as it's just based on the other value.
 	RtcUpdateBaseTicks();
+
+	__RtcRebaseToSystemClock();
 }
 
 void __RtcTimeOfDay(PSPTimeval *tv)
@@ -335,6 +339,27 @@ bool __RtcGetCurrentLocalTime(ScePspDateTime *t) {
 	__RtcTmToPspTime(*t, local);
 	t->microsecond = tv.tv_usec;
 	return true;
+}
+
+void __RtcRebaseToSystemClock() {
+	if (!PSP_CoreParameter().compat.flags().RtcActualSystemClock || !g_Config.bRtcActualSystemClock) {
+		return;
+	}
+
+	INFO_LOG(Log::sceRtc, "rebasing RTC to system clock");
+
+	timeval tv;
+	gettimeofday(&tv, NULL);
+	rtcBaseTime.tv_sec = tv.tv_sec;
+	rtcBaseTime.tv_usec = 0;
+
+	s64 rewind_sec = CoreTiming::GetGlobalTimeUs() / 1000000;
+	if (rtcBaseTime.tv_sec >= rewind_sec) {
+		rtcBaseTime.tv_sec -= rewind_sec;
+	}
+
+	// Precalculate the current time in microseconds (rtcMagicOffset is offset to 1970.)
+	RtcUpdateBaseTicks();
 }
 
 static u32 sceRtcGetCurrentClockLocalTime(u32 pspTimePtr) {

@@ -72,6 +72,7 @@ using namespace std::placeholders;
 #include "Core/HLE/sceNet.h"
 #include "Core/HLE/sceDisplay.h"
 #include "Core/HLE/sceNetAdhoc.h"
+#include "Core/HLE/sceRtc.h"
 #include "Core/Debugger/SymbolMap.h"
 #include "Core/RetroAchievements.h"
 #include "Core/SaveState.h"
@@ -1918,6 +1919,22 @@ ScreenRenderFlags EmuScreen::PreRender(ScreenRenderMode mode) {
 	skipBufferEffects_ = g_Config.bSkipBufferEffects && PSP_CoreParameter().gpuCore != GPUCORE_SOFTWARE;
 	UpdateGameOutput();
 	if (!skipBufferEffects_ && PSP_IsInited()) {
+		if (ShouldRunEmulation(mode)) {
+			if (!emulationRanLastRender_) {
+				__RtcRebaseToSystemClock();
+			}
+			emulationRanLastRender_ = true;
+		} else {
+			emulationRanLastRender_ = false;
+		}
+		if (PSP_CoreParameter().fastForward || PSP_CoreParameter().fpsLimit != FPSLimit::NORMAL) {
+			lastRenderCustomSpeed_ = true;
+		} else {
+			if (lastRenderCustomSpeed_) {
+				__RtcRebaseToSystemClock();
+			}
+			lastRenderCustomSpeed_ = false;
+		}
 		if (ShouldRunEmulation(mode)) {
 			// We need to run emulation here, and perform all the normal render passes.
 			return RunEmulation(false);
