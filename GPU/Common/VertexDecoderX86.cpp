@@ -1260,6 +1260,8 @@ void VertexDecoderJitCache::Jit_PosS16Through() {
 	}
 }
 
+alignas(16) static const float max65535[4] = { 65535.0f, 65535.0f, 65535.0f, 65535.0f, };
+
 void VertexDecoderJitCache::Jit_PosFloatThrough() {
 	PXOR(fpScratchReg2, R(fpScratchReg2));
 	if (cpu_info.Mode64bit) {
@@ -1274,16 +1276,17 @@ void VertexDecoderJitCache::Jit_PosFloatThrough() {
 		MOV(32, MDisp(dstReg, dec_->decFmt.posoff + 4), R(tempReg2));
 	}
 
-	CVTTPS2DQ(fpScratchReg, R(fpScratchReg));
-	// Use pack to saturate to 0,65535.
-	if (cpu_info.bSSE4_1) {
-		PACKUSDW(fpScratchReg, R(fpScratchReg));
+	// Clamp before converting to an integer: anything from 2^31 up converts to 0x80000000, which is negative.
+	// MAXSS returns the second operand for NaN, so that becomes 0.
+	MAXSS(fpScratchReg, R(fpScratchReg2));
+	if (RipAccessible(&max65535)) {
+		MINSS(fpScratchReg, M(&max65535));  // rip accessible
 	} else {
-		PSLLD(fpScratchReg, 16);
-		PSRAD(fpScratchReg, 16);
-		PACKSSDW(fpScratchReg, R(fpScratchReg));
+		MOV(PTRBITS, R(tempReg1), ImmPtr(&max65535));
+		MINSS(fpScratchReg, MatR(tempReg1));
 	}
-	PUNPCKLWD(fpScratchReg, R(fpScratchReg2));
+	// Depth is an integer in through mode - truncate, like Step_PosFloatThrough.
+	CVTTPS2DQ(fpScratchReg, R(fpScratchReg));
 	CVTDQ2PS(fpScratchReg, R(fpScratchReg));
 
 	MOVSS(MDisp(dstReg, dec_->decFmt.posoff + 8), fpScratchReg);
