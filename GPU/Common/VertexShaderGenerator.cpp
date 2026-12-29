@@ -433,6 +433,10 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		WRITE(p, "uniform highp vec2 u_fogcoef;\n");
 		*uniformMask |= DIRTY_FOGCOEF;
 
+		if (compat.gles || compat.glslVersionNumber >= 120) {
+			WRITE(p, "invariant gl_Position;\n");
+		}
+
 		WRITE(p, "%s%s %s vec4 v_color0;\n", shading, compat.varying_vs, colorPrecision);
 		if (lmode) {
 			WRITE(p, "%s%s %s vec3 v_color1;\n", shading, compat.varying_vs, colorPrecision);
@@ -513,6 +517,10 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 
 	WRITE(p, "  bool zClipped = false;\n");
 
+	// So that passes over the same surface with different shaders get the same depth. In GLSL, gl_Position is
+	// declared invariant above.
+	const char *precise = compat.shaderLanguage == HLSL_D3D11 ? "precise " : "";
+
 	if (!useHWTransform) {
 		// Simple pass-through of vertex data to fragment shader
 		if (texCoordInVec3) {
@@ -527,7 +535,7 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 		WRITE(p, "  %sv_fogdepth = %s;\n", compat.vsOutPrefix, screenLinearVaryings ? "vec2(fog, 1.0)" : "fog");
 
 		// If non-through, the viewport has already been applied here.
-		WRITE(p, "  vec4 outPos = position;\n");
+		WRITE(p, "  %svec4 outPos = position;\n", precise);
 
 		if (fsMinmaxDiscard) {
 			WRITE(p, "  %sv_zw = vec2(outPos.z * outPos.w, outPos.w);\n", compat.vsOutPrefix);
@@ -558,14 +566,14 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 
 		// Final view and projection transforms.
 		if (gstate_c.Use(GPU_USE_VIRTUAL_REALITY)) {
-			WRITE(p, "  vec4 outPos = mul(u_proj_lens, viewPos);\n");
+			WRITE(p, "  %svec4 outPos = mul(u_proj_lens, viewPos);\n", precise);
 			WRITE(p, "  vec4 orgPos = mul(u_proj, viewPos);\n");
 			// Preserve game depth before clipping and viewport conversion. The VR lens
 			// changes XY, but depth must still agree with through-mode draws and clears,
 			// and go through the viewport's Z scale (often negative on the PSP).
 			WRITE(p, "  outPos.z = orgPos.z * (outPos.w / orgPos.w);\n");
 		} else {
-			WRITE(p, "  vec4 outPos = mul(u_proj, viewPos);\n");
+			WRITE(p, "  %svec4 outPos = mul(u_proj, viewPos);\n", precise);
 		}
 
 		// We're in clip space, so here we check for clipping. We check if the actual hardware will clip.
