@@ -473,6 +473,29 @@ void ConvertUTF8ToJavaModifiedUTF8(std::string *output, std::string_view input) 
 	output->resize(out_idx);
 }
 
+// Covers the languages we have translations for. towlower() only does ASCII, since we set the "C" locale.
+static uint32_t LowercaseForSearch(uint32_t c) {
+	if (c == 0x130 || c == 0x131) {
+		return 'i';  // Turkish dotted I and dotless i. We don't know the language, so all four match.
+	}
+	// First and last capital, the step between them, and the distance to the small letter.
+	static const uint16_t ranges[][4] = {
+		{ 'A', 'Z', 1, 0x20 }, { 0xC0, 0xD6, 1, 0x20 }, { 0xD8, 0xDE, 1, 0x20 },  // ASCII, Latin-1
+		{ 0x100, 0x136, 2, 1 }, { 0x139, 0x147, 2, 1 }, { 0x14A, 0x176, 2, 1 }, { 0x179, 0x17D, 2, 1 },  // Latin Extended-A
+		{ 0x18F, 0x18F, 1, 0xCA }, { 0x218, 0x21A, 2, 1 },  // Azerbaijani, Romanian
+		{ 0x1A0, 0x1A0, 1, 1 }, { 0x1AF, 0x1AF, 1, 1 }, { 0x1EA0, 0x1EFE, 2, 1 },  // Vietnamese
+		{ 0x386, 0x386, 1, 0x26 }, { 0x388, 0x38A, 1, 0x25 }, { 0x38C, 0x38C, 1, 0x40 }, { 0x38E, 0x38F, 1, 0x3F },  // Greek with accents
+		{ 0x391, 0x3AB, 1, 0x20 }, { 0x3C2, 0x3C2, 1, 1 },  // Greek, final sigma
+		{ 0x400, 0x40F, 1, 0x50 }, { 0x410, 0x42F, 1, 0x20 }, { 0x490, 0x490, 1, 1 },  // Cyrillic
+	};
+	for (const auto &range : ranges) {
+		if (c >= range[0] && c <= range[1]) {
+			return (c - range[0]) % range[2] == 0 ? c + range[3] : c;
+		}
+	}
+	return c;
+}
+
 std::string NormalizeForSearch(std::string_view input) {
 	std::string result;
 	// Pre-allocating input size is a good heuristic, though the
@@ -502,12 +525,10 @@ std::string NormalizeForSearch(std::string_view input) {
 			codepoint = 0x20;
 		}
 
-		// 2. Lowercase (Basic Latin range)
+		// 2. Lowercase
 		// We do this after the wide-to-ascii conversion to catch characters
 		// that were originally wide uppercase (e.g., 'Ａ' -> 'A' -> 'a').
-		if (codepoint >= 'A' && codepoint <= 'Z') {
-			codepoint += ('a' - 'A');
-		}
+		codepoint = LowercaseForSearch(codepoint);
 
 		// 3. Re-encode back to UTF-8
 		int bytes_written = u8_wc_toutf8(buffer, codepoint);
