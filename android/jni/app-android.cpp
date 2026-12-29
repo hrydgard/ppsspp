@@ -103,6 +103,7 @@ struct JNIEnv {};
 #include "Core/CmdLine.h"
 #include "Core/Config.h"
 #include "Core/ConfigValues.h"
+#include "Core/ControlMapper.h"
 #include "Core/Loaders.h"
 #include "Core/KeyMap.h"
 #include "Core/Util/RecentFiles.h"
@@ -988,6 +989,8 @@ extern "C" void Java_org_ppsspp_ppsspp_NativeApp_resume(JNIEnv *, jclass) {
 extern "C" void Java_org_ppsspp_ppsspp_NativeApp_pause(JNIEnv *, jclass) {
 	INFO_LOG(Log::System, "NativeApp.pause() - begin");
 	AndroidAudio_Pause(g_audioState);
+	// The Java side has released what the input devices held. This gets the rest, like mapped mouse buttons.
+	g_controlMapper.ReleaseAll();
 	INFO_LOG(Log::System, "NativeApp.pause() - end");
 }
 

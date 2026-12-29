@@ -186,6 +186,9 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 	// Actually this is not entirely true, see the code.
 	private final ArrayList<InputDeviceState> inputPlayers = new ArrayList<>();
 
+	// The devices that were connected at the last onStop. Null before that.
+	private int[] inputDeviceIdsAtStop;
+
 	// The open input boxes. There can be two, if a game's OSK pops up over a UI one.
 	private final ArrayList<AlertDialog> inputDialogs = new ArrayList<>();
 	private NativeSurfaceManager surfaceManager = null;
@@ -946,51 +949,103 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 				@Override
 				public void onInputDeviceAdded(int deviceId) {
 					Log.i(TAG, "onInputDeviceAdded");
-					InputDevice device = InputDevice.getDevice(deviceId);
-					if (device == null) {
-						Log.i(TAG, "BAD: Invalid device id");
-						return;
-					}
-
-					for (InputDeviceState input : inputPlayers) {
-						if (input.getDevice().getId() == deviceId) {
-							Log.i(TAG, "Unexpected: Device already registered");
-							return;
-						}
-					}
-
-					// None was found, just add and return it.
-					InputDeviceState state = new InputDeviceState(device, true);
-					inputPlayers.add(state);
-					Log.i(TAG, "Input player registered on connect: desc = " + device.getDescriptor());
+					addInputDevice(deviceId);
 				}
 
 				@Override
 				public void onInputDeviceRemoved(int deviceId) {
 					Log.i(TAG, "onInputDeviceRemoved");
-
-					// Find and remove the device.
-					for (int i = 0; i < inputPlayers.size(); i++) {
-						InputDeviceState state = inputPlayers.get(i);
-						if (state.getDevice().getId() == deviceId) {
-							Log.i(TAG, "Input device removed: " + state.getDevice().getName());
-
-							// Notifies the native side, and releases whatever the device was holding down.
-							state.Disconnect();
-							inputPlayers.remove(i);
-							break;
-						}
-					}
+					removeInputDevice(deviceId);
 				}
 
 				@Override
 				public void onInputDeviceChanged(int deviceId) {
-					// Should rescan device capabilities. We ignore this for now, I don't see any scenario
-					// where this is relevant.
+					InputDevice device = InputDevice.getDevice(deviceId);
+					if (device == null) {
+						return;
+					}
+					for (InputDeviceState input : inputPlayers) {
+						if (input.getDevice().getId() == deviceId) {
+							input.updateDevice(device);
+							return;
+						}
+					}
 				}
 			};
 
 		Log.i(TAG, "onCreate end");
+	}
+
+	private void addInputDevice(int deviceId) {
+		InputDevice device = InputDevice.getDevice(deviceId);
+		if (device == null) {
+			Log.i(TAG, "BAD: Invalid device id");
+			return;
+		}
+
+		for (InputDeviceState input : inputPlayers) {
+			if (input.getDevice().getId() == deviceId) {
+				Log.i(TAG, "Unexpected: Device already registered");
+				return;
+			}
+		}
+
+		// None was found, just add it.
+		InputDeviceState state = new InputDeviceState(device, true);
+		inputPlayers.add(state);
+		Log.i(TAG, "Input player registered on connect: desc = " + device.getDescriptor());
+	}
+
+	private void removeInputDevice(int deviceId) {
+		for (int i = 0; i < inputPlayers.size(); i++) {
+			InputDeviceState state = inputPlayers.get(i);
+			if (state.getDevice().getId() == deviceId) {
+				Log.i(TAG, "Input device removed: " + state.getDevice().getName());
+
+				// Notifies the native side, and releases whatever the device was holding down.
+				state.Disconnect();
+				inputPlayers.remove(i);
+				break;
+			}
+		}
+	}
+
+	private static boolean containsId(int[] ids, int id) {
+		for (int i : ids) {
+			if (i == id) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// The input device listener isn't registered while we're stopped, so catch up on what it missed.
+	// A controller that disconnected and came back has a new ID, so it's both removed and added.
+	private void syncInputDevicesAfterStop() {
+		if (inputDeviceIdsAtStop == null) {
+			return;
+		}
+		final int[] ids = InputDevice.getDeviceIds();
+		for (InputDeviceState input : new ArrayList<>(inputPlayers)) {
+			final int id = input.getDevice().getId();
+			if (!containsId(ids, id)) {
+				removeInputDevice(id);
+			}
+		}
+		for (int id : ids) {
+			if (!containsId(inputDeviceIdsAtStop, id)) {
+				addInputDevice(id);
+			}
+		}
+		inputDeviceIdsAtStop = null;
+	}
+
+	// When we lose focus, are stopped or the render loop goes away, the real releases might not reach the
+	// native side.
+	private void releaseAllInput() {
+		for (InputDeviceState input : inputPlayers) {
+			input.releaseAll();
+		}
 	}
 
 	@Override
@@ -1002,6 +1057,8 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		}
 		if (hasFocus) {
 			rehideAttempts = 0;
+		} else {
+			releaseAllInput();
 		}
 		updateSustainedPerformanceMode();
 		updateSystemUiVisibility();
@@ -1303,6 +1360,8 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 				return;
 			}
 			Log.i(TAG, "Activity #" + activityNumber + ": stopping the render loop");
+			// The native side ignores input without a render loop.
+			releaseAllInput();
 			requestExitRenderLoop();
 			renderLoopRunning = false;
 		}
@@ -1411,6 +1470,7 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 
 		InputManager inputManager = (InputManager)getSystemService(Context.INPUT_SERVICE);
 		inputManager.registerInputDeviceListener(inputDeviceListener, null);
+		syncInputDevicesAfterStop();
 
 		if (checkCurrent("showing the game on a second display")) {
 			// For the message on the TV while we're in the menus, "In menus on <the name>".
@@ -1438,6 +1498,8 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 
 		InputManager inputManager = (InputManager)getSystemService(Context.INPUT_SERVICE);
 		inputManager.unregisterInputDeviceListener(inputDeviceListener);
+		inputDeviceIdsAtStop = InputDevice.getDeviceIds();
+		releaseAllInput();
 
 		// Before the render thread stops, so it can let go of the second display's surface.
 		DisplayManager displayManager = (DisplayManager)getSystemService(Context.DISPLAY_SERVICE);
@@ -1602,6 +1664,8 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		final int id = device.getId();
 		for (InputDeviceState input : inputPlayers) {
 			if (input.getDevice().getId() == id) {
+				// The listener doesn't hear about changes while we're stopped, so check here too.
+				input.updateDevice(device);
 				return input;
 			}
 		}

@@ -13,17 +13,20 @@ import java.util.HashSet;
 public class InputDeviceState {
 	private static final String TAG = "InputDeviceState";
 
-	private final int deviceId;
+	// MotionEvent stores its axes in a 64-bit mask, so axis IDs are always below this.
+	private static final int MAX_AXES = 64;
 
-	private final InputDevice mDevice;
-	private final int[] mAxes;
-	private final float[] mAxisPrevValue;
+	// These three are replaced by updateDevice.
+	private int deviceId;
+	private InputDevice mDevice;
+	private int sources;
+
+	// The last value sent for each axis, indexed by axis ID.
+	private final float[] mAxisPrevValue = new float[MAX_AXES];
 
 	// Buffers for the native calls.
-	private final int[] mAxisIds;
-	private final float[] mValues;
-
-	private final int sources;
+	private final int[] mAxisIds = new int[MAX_AXES];
+	private final float[] mValues = new float[MAX_AXES];
 
 	private final Set<Integer> pressedKeys = new HashSet<>();
 
@@ -99,7 +102,7 @@ public class InputDeviceState {
 		if ((sources & InputDevice.SOURCE_BLUETOOTH_STYLUS) == InputDevice.SOURCE_BLUETOOTH_STYLUS) {
 			str.append("BLUETOOTH_STYLUS ");
 		}
-		str.append("\n");
+		str.append("\n  axes: ").append(mDevice.getMotionRanges().size()).append("\n");
 		return str.toString();
 	}
 
@@ -109,41 +112,63 @@ public class InputDeviceState {
 				(source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
 	}
 
-	public InputDeviceState(InputDevice device, boolean fromConnectedNotification) {
-		sources = device.getSources();
+	private static int classifyDevice(InputDevice device) {
+		final int sources = device.getSources();
 		// First, anything that's a gamepad is a gamepad, even if it has a keyboard or pointer.
 		// We also don't bother supporting multiple gamepads, we send them all to PAD0.
 		if ((sources & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) {
-			this.deviceId = NativeApp.DEVICE_ID_PAD_0;
+			return NativeApp.DEVICE_ID_PAD_0;
 		} else if ((sources & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD && device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
-			this.deviceId = NativeApp.DEVICE_ID_KEYBOARD;
+			return NativeApp.DEVICE_ID_KEYBOARD;
 		} else if (inputSourceIsJoystick(sources)) {
-			this.deviceId = NativeApp.DEVICE_ID_PAD_0;
+			return NativeApp.DEVICE_ID_PAD_0;
 		} else if ((sources & InputDevice.SOURCE_CLASS_POINTER) == InputDevice.SOURCE_CLASS_POINTER) {
-			this.deviceId = NativeApp.DEVICE_ID_MOUSE;
+			return NativeApp.DEVICE_ID_MOUSE;
 		} else {
 			// Built-in device buttons like Back etc.
-			this.deviceId = NativeApp.DEVICE_ID_DEFAULT;
+			return NativeApp.DEVICE_ID_DEFAULT;
 		}
+	}
 
+	public InputDeviceState(InputDevice device, boolean fromConnectedNotification) {
 		mDevice = device;
-		final int numAxes = device.getMotionRanges().size();
+		sources = device.getSources();
+		deviceId = classifyDevice(device);
 
-		mAxes = new int[numAxes];
-		mAxisPrevValue = new float[numAxes];
-		mAxisIds = new int[numAxes];
-		mValues = new float[numAxes];
-
-		int i = 0;
-		for (MotionRange range : device.getMotionRanges()) {
-			mAxes[i++] = range.getAxis();
-		}
-
-		Log.i(TAG, "Registering input device with " + numAxes + " axes: " + device.getName());
+		Log.i(TAG, "Registering input device with " + device.getMotionRanges().size() + " axes: " + device.getName());
 		logAdvanced(device);
-		if (deviceId == NativeApp.DEVICE_ID_PAD_0 && fromConnectedNotification) {
-			NativeApp.sendMessageFromJava("inputDeviceConnectedID", String.valueOf(this.deviceId));
-			NativeApp.sendMessageFromJava("inputDeviceConnected", device.getName());
+		if (fromConnectedNotification) {
+			notifyConnected();
+		}
+	}
+
+	private void notifyConnected() {
+		if (deviceId == NativeApp.DEVICE_ID_PAD_0) {
+			NativeApp.sendMessageFromJava("inputDeviceConnectedID", String.valueOf(deviceId));
+			NativeApp.sendMessageFromJava("inputDeviceConnected", mDevice.getName());
+		}
+	}
+
+	// Android replaces the InputDevice object when the device changes. A controller can consist of several
+	// kernel devices that Android merges into one, so its sources and axes can grow after it was added.
+	public void updateDevice(InputDevice device) {
+		if (device == mDevice) {
+			return;
+		}
+		Log.i(TAG, "Input device changed, now has " + device.getMotionRanges().size() + " axes: " + device.getName());
+		logAdvanced(device);
+
+		final int newDeviceId = classifyDevice(device);
+		final boolean reclassified = newDeviceId != deviceId;
+		if (reclassified) {
+			// Release what's held under the old ID, later events will use the new one.
+			Disconnect();
+		}
+		mDevice = device;
+		sources = device.getSources();
+		deviceId = newDeviceId;
+		if (reclassified) {
+			notifyConnected();
 		}
 	}
 
@@ -151,15 +176,32 @@ public class InputDeviceState {
 		if (deviceId == NativeApp.DEVICE_ID_PAD_0) {
 			NativeApp.sendMessageFromJava("inputDeviceDisconnectedID", String.valueOf(this.deviceId));
 		}
-		// Also reset all the buttons and axes.
+		releaseAll();
+	}
+
+	// Releases all the buttons and axes. Also called when the app loses input focus, since we don't get to see
+	// the real releases then.
+	public void releaseAll() {
 		for (int value : pressedKeys) {
 			NativeApp.keyUp(deviceId, value);
 		}
 		pressedKeys.clear();
-		for (int i = 0; i < mAxes.length; i++) {
-			mValues[i] = 0.0f;
+		releaseAxes();
+	}
+
+	private void releaseAxes() {
+		int count = 0;
+		for (int axisId = 0; axisId < MAX_AXES; axisId++) {
+			if (mAxisPrevValue[axisId] != 0.0f) {
+				mAxisIds[count] = axisId;
+				mValues[count] = 0.0f;
+				count++;
+				mAxisPrevValue[axisId] = 0.0f;
+			}
 		}
-		NativeApp.joystickAxis(deviceId, mAxes, mValues, mAxes.length);
+		if (count > 0) {
+			NativeApp.joystickAxis(deviceId, mAxisIds, mValues, count);
+		}
 	}
 
 	// This is called from dispatchKeyEvent.
@@ -201,15 +243,25 @@ public class InputDeviceState {
 			Log.i(TAG, "Not a joystick event: source = " + event.getSource());
 			return;
 		}
+		if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+			// Sent if an axis is held when we lose focus. It has the held values, not zeros.
+			releaseAxes();
+			return;
+		}
+		// Don't cache the list of axes, it can change (see updateDevice). getMotionRanges() just returns a list
+		// that the InputDevice already has. An axis can be listed more than once, for different sources.
 		int count = 0;
-		for (int i = 0; i < mAxes.length; i++) {
-			int axisId = mAxes[i];
+		for (MotionRange range : mDevice.getMotionRanges()) {
+			int axisId = range.getAxis();
+			if (axisId < 0 || axisId >= MAX_AXES || count >= MAX_AXES) {
+				continue;
+			}
 			float value = event.getAxisValue(axisId);
-			if (value != mAxisPrevValue[i]) {
+			if (value != mAxisPrevValue[axisId]) {
 				mAxisIds[count] = axisId;
 				mValues[count] = value;
 				count++;
-				mAxisPrevValue[i] = value;
+				mAxisPrevValue[axisId] = value;
 			}
 		}
 		NativeApp.joystickAxis(deviceId, mAxisIds, mValues, count);
