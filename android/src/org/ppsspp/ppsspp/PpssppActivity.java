@@ -985,8 +985,16 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 
 				@Override
 				public void onInputDeviceChanged(int deviceId) {
-					// Should rescan device capabilities. We ignore this for now, I don't see any scenario
-					// where this is relevant.
+					InputDevice device = InputDevice.getDevice(deviceId);
+					if (device == null) {
+						return;
+					}
+					for (InputDeviceState input : inputPlayers) {
+						if (input.getDevice().getId() == deviceId) {
+							input.updateDevice(device);
+							return;
+						}
+					}
 				}
 			};
 
@@ -1602,6 +1610,8 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		final int id = device.getId();
 		for (InputDeviceState input : inputPlayers) {
 			if (input.getDevice().getId() == id) {
+				// The listener doesn't hear about changes while we're stopped, so check here too.
+				input.updateDevice(device);
 				return input;
 			}
 		}
