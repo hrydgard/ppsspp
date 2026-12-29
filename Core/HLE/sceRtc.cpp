@@ -36,8 +36,8 @@
 #include "Core/MIPS/MIPS.h"
 #include "Core/Reporting.h"
 #include "Core/CoreTiming.h"
+#include "Core/System.h"
 #include "Core/MemMapHelpers.h"
-#include "Core/Config.h"
 
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceRtc.h"
@@ -168,7 +168,7 @@ void __RtcDoState(PointerWrap &p)
 	// Update the precalc, pointless to savestate this as it's just based on the other value.
 	RtcUpdateBaseTicks();
 
-	if (g_Config.bRtcActualSystemClock) {
+	if (PSP_CoreParameter().compat.flags().RtcActualSystemClock) {
 		__RtcRebaseToSystemClock();
 	}
 }

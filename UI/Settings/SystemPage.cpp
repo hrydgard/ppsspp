@@ -260,7 +260,6 @@ void BuildSystemSettings(SettingsPage *page, SystemPageState *state) {
 		});
 	}
 	page->Setting(&g_Config.iIOTimingMethod);
-	page->Setting(&g_Config.bRtcActualSystemClock);
 
 	page->Header("Cheats");
 	page->Setting(&g_Config.bEnableCheats);

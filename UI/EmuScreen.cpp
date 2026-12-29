@@ -1920,7 +1920,7 @@ ScreenRenderFlags EmuScreen::PreRender(ScreenRenderMode mode) {
 	UpdateGameOutput();
 	if (!skipBufferEffects_ && PSP_IsInited()) {
 		if (ShouldRunEmulation(mode)) {
-			if (!emulationRanLastRender_ && g_Config.bRtcActualSystemClock) {
+			if (!emulationRanLastRender_ && PSP_CoreParameter().compat.flags().RtcActualSystemClock) {
 				__RtcRebaseToSystemClock();
 			}
 			emulationRanLastRender_ = true;
@@ -1930,7 +1930,7 @@ ScreenRenderFlags EmuScreen::PreRender(ScreenRenderMode mode) {
 		if (PSP_CoreParameter().fastForward || PSP_CoreParameter().fpsLimit != FPSLimit::NORMAL) {
 			lastRenderCustomSpeed_ = true;
 		} else {
-			if (lastRenderCustomSpeed_ && g_Config.bRtcActualSystemClock) {
+			if (lastRenderCustomSpeed_ && PSP_CoreParameter().compat.flags().RtcActualSystemClock) {
 				__RtcRebaseToSystemClock();
 			}
 			lastRenderCustomSpeed_ = false;
