@@ -1151,6 +1151,7 @@ static void RedirectLoadExecVSHExport(const FuncSymbolExport &func) {
 		u32 nid;
 	} redirects[] = {
 		{ 0x120, 0xD8320A28 },  // sceKernelLoadExecVSHDisc
+		{ 0x123, 0xF9CFCF2F },  // PSN games on the memory stick
 		{ 0x141, 0xD940C83C },  // sceKernelLoadExecVSHMs2
 		{ 0x143, 0x00745486 },  // sceKernelLoadExecVSHMs4 (PS1 games before 6.00)
 		{ 0x144, 0x7CABED9B },  // sceKernelLoadExecVSHMs5 (PS1 games from 6.00)
