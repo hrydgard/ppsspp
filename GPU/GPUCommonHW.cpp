@@ -1153,7 +1153,7 @@ void GPUCommonHW::Execute_Prim(u32 op, u32 diff) {
 	while (src < stall) {
 		uint32_t data = *src;
 		// Prims that need other clip flags than the draw before them are submitted one by one.
-		if (canExtend && src >= dontMergeBefore && (data >> 24) == GE_CMD_PRIM && testMergedPrims && !PASSES_CULLING) {
+		if (testMergedPrims && canExtend && src >= dontMergeBefore && (data >> 24) == GE_CMD_PRIM && !PASSES_CULLING) {
 			const u32_le *runEnd = src;
 			if (!CanMergePrims(drawEngineCommon_, src, stall, decoder, vertexType, flags, &runEnd)) {
 				dontMergeBefore = runEnd;

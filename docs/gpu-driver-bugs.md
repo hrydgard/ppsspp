@@ -59,7 +59,15 @@ out to be wrong:
   exactly as the 840 does without it. The 630 doesn't have it. No 7xx phone was available, so it gets the
   workaround too; it's cheap, as only stencil draws without depth writes get it. These GPUs report Qualcomm chip
   IDs as device IDs (0x44050a31 on the 840, 0x36334330 on the X1-85), so this goes by the model in the name.
-  The X1-85 renders the Hitman Reborn HUD right without `ADRENO_DISCARD_DEPTH_REJECTED`.- Vulkan Turnip (Mesa's driver for Adreno) gets none of the Qualcomm workarounds. It's detected by driver ID
+  The X1-85 renders the Hitman Reborn HUD right without `ADRENO_DISCARD_DEPTH_REJECTED`.
+- Adreno 5xx on Vulkan: with `NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO`, the shader writes `gl_FragCoord.z` to
+  `gl_FragDepth`. On an Adreno 506 (Redmi Note 4, Android 7.0) that's a 24-bit depth step below what the rasterizer
+  writes on about 8% of the pixels, and exact on the rest (tried with EQUAL and LEQUAL tests), so passes over the same
+  surface failed GEQUAL in stripes: Naruto Shippuden: Ultimate Ninja Impact, Dissidia 012, LEGO Harry Potter, LEGO
+  Pirates of the Caribbean and Wipeout Pulse. The shader now adds a step for GEQUAL and LESS. EQUAL can't be fixed that
+  way. The 7xx, 8xx and X get the same: harmless on an 840, unchecked on the others. The workaround is also only for shaders that discard, as it turns
+  off early depth testing: with both changes, Naruto at 3x on the 506 ran about 11% faster.
+- Vulkan Turnip (Mesa's driver for Adreno) gets none of the Qualcomm workarounds. It's detected by driver ID
   (`VK_DRIVER_ID_MESA_TURNIP`), since many builds don't say Turnip in the name ("Adreno 830 (git-62ac221a33)/unknown",
   "PurpleVK-public Adreno 740").
 - Vulkan PowerVR: `EQUAL_DEPTH_TEST_BROKEN` and `RASTER_DEPTH_COPY_INEXACT` on Rogue only (seen on GE8320). A
@@ -78,16 +86,6 @@ is still there, in `VulkanQueueRunner`, which checks the driver version (0xaa9c4
 (marked dead in `thin3d.h`), as they still show which GPUs had the bug.
 
 ## Known, not worked around
-
-**Adreno 5xx on Vulkan: z-fighting on coplanar draws.** Depth interpolated per pixel differs slightly from
-other GPUs, so a surface drawn again over itself with GEQUAL (or LEQUAL) fails on some rows or pixels. Seen on
-a Redmi Note 4 (Adreno 506, Android 7.0) in Dissidia 012 (the arena floor), LEGO Harry Potter: Years 1-4,
-LEGO Pirates of the Caribbean (the ground through the water), Naruto Shippuden: Ultimate Ninja Impact and
-Wipeout Pulse (the ship select screen), all badly. The Adreno 630 doesn't do it. Rounding depth to 16 bits per
-vertex doesn't help; rounding it per pixel (`GPU_ROUND_FRAGMENT_DEPTH_TO_16BIT`) fixes all of them, but writing
-fragment depth turns off early-Z, which is too expensive to turn on before a release. If it's done later, it
-should go through a per-game list like `OldAdrenoPixelDepthRoundingGL` (#16015), which already lists Naruto.
-That GL flag only applies on Android 8 and later; the Redmi has the problem on Vulkan on Android 7.0.
 
 **The fallback for dual-source blending isn't exact.** 23 dumps render differently without dual-source
 blending (found by rendering every dump on the host with and without `--disable-gpu-features=dual-source-blend`):
