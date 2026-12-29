@@ -508,6 +508,7 @@ const KeyMap_IntStrPair psp_button_names[] = {
 #endif
 	{VIRTKEY_TOGGLE_DEBUGGER, "Toggle Debugger"},
 	{VIRTKEY_TOGGLE_TILT, "Toggle tilt control"},
+	{VIRTKEY_TILT_HOLD, "Tilt control (hold)"},
 
 	{VIRTKEY_OPENCHAT, "OpenChat" },
 

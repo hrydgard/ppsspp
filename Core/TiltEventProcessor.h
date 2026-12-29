@@ -9,6 +9,12 @@ namespace TiltEventProcessor {
 void ProcessTilt(bool landscape, const float calibrationAngle, float x, float y, float z, bool invertX, bool invertY, float xSensitivity, float ySensitivity);
 void ResetTiltEvents();
 
+// While held, tilt is active even if it's disabled in the config, and is centered on the angle the device
+// had when the hold started. The configured calibration isn't changed.
+void SetTiltHold(bool hold);
+// Releases the buttons and the stick that tilt is currently controlling.
+void ReleaseTilt();
+
 // Steadies the gravity vector by integrating gyroscope rates, and only slowly pulling the result toward the
 // accelerometer. Both use the same device axes. Rates are in rad/s, the timestamp in seconds.
 // ProcessGyro returns false until there's an accelerometer reading to start from.
