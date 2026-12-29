@@ -389,13 +389,16 @@ static bool TestVertexFloatThrough() {
 	return !dec.HasFailed();
 }
 
-// Depth is truncated and clamped to 16 bits. Class of Heroes 2 draws its damage numbers at 2^32.
+// Depth is truncated and clamped to 16 bits, like in gpu/depth/transformprecision. Class of Heroes 2 draws
+// its damage numbers at 2^32.
 static bool TestVertexFloatThroughDepth() {
-	static const struct { float z, expected; } cases[] = {
+	const float nan = std::copysign(NAN, 1.0f);
+	const struct { float z, expected; } cases[] = {
 		{ 0.0f, 0.0f }, { 0.75f, 0.0f }, { 4095.75f, 4095.0f }, { 32768.0f, 32768.0f },
 		{ 65535.0f, 65535.0f }, { 65535.5f, 65535.0f }, { 65536.0f, 65535.0f }, { 100000.0f, 65535.0f },
 		{ 2147483648.0f, 65535.0f }, { 4294967296.0f, 65535.0f }, { INFINITY, 65535.0f },
-		{ -1.0f, 0.0f }, { -100000.0f, 0.0f }, { -4294967296.0f, 0.0f }, { -INFINITY, 0.0f }, { NAN, 0.0f },
+		{ -1.0f, 0.0f }, { -100000.0f, 0.0f }, { -4294967296.0f, 0.0f }, { -INFINITY, 0.0f },
+		{ nan, 65535.0f }, { -nan, 0.0f }, { -0.0f, 0.0f },
 	};
 
 	bool success = true;

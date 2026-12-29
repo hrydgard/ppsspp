@@ -837,13 +837,16 @@ void VertexDecoderJitCache::Jit_PosFloatThrough() {
 	// Start by copying 8 bytes, then handle Z separately to clamp it.
 	LW(tempReg1, srcReg, dec_->posoff + 0);
 	LW(tempReg2, srcReg, dec_->posoff + 4);
-	FL(32, fpSrc[2], srcReg, dec_->posoff + 8);
 	SW(tempReg1, dstReg, dec_->decFmt.posoff + 0);
 	SW(tempReg2, dstReg, dec_->decFmt.posoff + 4);
 
-	// Load the constant zero and clamp.  Maybe could static alloc zero, but fairly cheap...
-	FMV(FMv::W, FMv::X, fpScratchReg1, R_ZERO);
-	FMAX(32, fpSrc[2], fpSrc[2], fpScratchReg1);
+	// Zero if the sign bit is set (also for NaN).
+	LW(tempReg1, srcReg, dec_->posoff + 8);
+	SRAIW(scratchReg, tempReg1, 31);
+	NOT(scratchReg, scratchReg);
+	AND(tempReg1, tempReg1, scratchReg);
+	FMV(FMv::W, FMv::X, fpSrc[2], tempReg1);
+	// Returns the other operand for NaN.
 	FMIN(32, fpSrc[2], fpSrc[2], const65535Reg);
 	// Depth is an integer in through mode - truncate, like Step_PosFloatThrough.
 	FCVT(FConv::W, FConv::S, scratchReg, fpSrc[2], Round::TOZERO);

@@ -991,16 +991,18 @@ void VertexDecoderJitCache::Jit_PosFloatThrough() {
 	// Start by copying 8 bytes, then handle Z separately to clamp it.
 	LD_W(tempReg1, srcReg, dec_->posoff + 0);
 	LD_W(tempReg2, srcReg, dec_->posoff + 4);
-	FLD_S(fpSrc[2], srcReg, dec_->posoff + 8);
 	ST_W(tempReg1, dstReg, dec_->decFmt.posoff + 0);
 	ST_W(tempReg2, dstReg, dec_->decFmt.posoff + 4);
 
-	// Load the constant zero and clamp.
-	MOVGR2FR_W(fpScratchReg, R_ZERO);
+	// Zero if the sign bit is set (also for NaN).
+	LD_W(tempReg1, srcReg, dec_->posoff + 8);
+	SRAI_W(scratchReg, tempReg1, 31);
+	ANDN(tempReg1, tempReg1, scratchReg);
+	MOVGR2FR_W(fpSrc[2], tempReg1);
 	// Is it worth a seperate reg?
 	LI(scratchReg, const65535);
 	MOVGR2FR_W(fpScratchReg2, scratchReg);
-	FMAX_S(fpSrc[2], fpSrc[2], fpScratchReg);
+	// Returns the other operand for NaN.
 	FMIN_S(fpSrc[2], fpSrc[2], fpScratchReg2);
 	// Depth is an integer in through mode - truncate, like Step_PosFloatThrough.
 	FTINTRZ_W_S(fpSrc[2], fpSrc[2]);

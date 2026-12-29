@@ -942,9 +942,14 @@ void VertexDecoder::Step_PosFloatThrough(const VertexDecoder *dec, const u8 *ptr
 	float *v = (float *)(decoded + dec->decFmt.posoff);
 	const float *fv = (const float *)(ptr + dec->posoff);
 	memcpy(v, fv, 8);
-	// Depth is an integer in through mode: truncate, and clamp to 16 bits (NaN becomes 0).
+	// Depth is an integer in through mode: truncate, and clamp to 16 bits. NaN goes by its sign, like infinity
+	// (gpu/depth/transformprecision). The JITs do the same: zero if the sign bit is set, then the minimum.
 	const float z = fv[2];
-	v[2] = z >= 65535.0f ? 65535.0f : (z > 0.0f ? (float)(int)z : 0.0f);
+	if (std::signbit(z)) {
+		v[2] = 0.0f;
+	} else {
+		v[2] = z < 65535.0f ? (float)(int)z : 65535.0f;
+	}
 }
 
 void VertexDecoder::Step_PosS8Morph(const VertexDecoder *dec, const u8 *ptr, u8 *decoded) {
