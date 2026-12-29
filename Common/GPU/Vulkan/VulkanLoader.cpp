@@ -678,6 +678,13 @@ bool VulkanMayBeAvailable() {
 		{
 			// Check with the device blacklist.
 			bool blacklisted = false;
+#if PPSSPP_PLATFORM(ANDROID)
+			// Some phones only have a software renderer for Vulkan (SwiftShader on the Poco C40, which has a
+			// Mali-G52), but a real OpenGL driver.
+			if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) {
+				blacklisted = true;
+			}
+#endif
 #if PPSSPP_PLATFORM(MAC)
 			for (size_t i = 0; i < ARRAY_SIZE(g_gpuNameBlacklist); i++) {
 				if (startsWith(hwDeviceName, g_gpuNameBlacklist[i].deviceNamePrefix)) {
