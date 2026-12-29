@@ -389,6 +389,34 @@ static bool TestVertexFloatThrough() {
 	return !dec.HasFailed();
 }
 
+// Depth is truncated and clamped to 16 bits, like in gpu/depth/transformprecision. Class of Heroes 2 draws
+// its damage numbers at 2^32.
+static bool TestVertexFloatThroughDepth() {
+	const float nan = std::copysign(NAN, 1.0f);
+	const struct { float z, expected; } cases[] = {
+		{ 0.0f, 0.0f }, { 0.75f, 0.0f }, { 4095.75f, 4095.0f }, { 32768.0f, 32768.0f },
+		{ 65535.0f, 65535.0f }, { 65535.5f, 65535.0f }, { 65536.0f, 65535.0f }, { 100000.0f, 65535.0f },
+		{ 2147483648.0f, 65535.0f }, { 4294967296.0f, 65535.0f }, { INFINITY, 65535.0f },
+		{ -1.0f, 0.0f }, { -100000.0f, 0.0f }, { -4294967296.0f, 0.0f }, { -INFINITY, 0.0f },
+		{ nan, 65535.0f }, { -nan, 0.0f }, { -0.0f, 0.0f },
+	};
+
+	bool success = true;
+	for (const auto &c : cases) {
+		VertexDecoderTestHarness dec;
+		dec.AddFloat(1.0f, 0.5f, c.z);
+		for (int jit = 0; jit <= 1; ++jit) {
+			dec.Execute(GE_VTYPE_POS_FLOAT | GE_VTYPE_THROUGH, 1, jit == 1);
+			dec.AssertFloat("TestVertexFloatThroughDepth-Pos", 1.0f, 0.5f, c.expected);
+		}
+		if (dec.HasFailed()) {
+			printf("TestVertexFloatThroughDepth: failed for z = %f\n", c.z);
+			success = false;
+		}
+	}
+	return success;
+}
+
 static bool TestVertexColor8888() {
 	VertexDecoderTestHarness dec;
 	int vtype = GE_VTYPE_POS_FLOAT | GE_VTYPE_COL_8888;
@@ -1092,6 +1120,7 @@ static VertexTestFunc vertdecTestFuncs[] = {
 	&TestVertex8Through,
 	&TestVertex16Through,
 	&TestVertexFloatThrough,
+	&TestVertexFloatThroughDepth,
 
 	&TestVertexColor8888,
 	&TestVertexColor4444,

@@ -58,6 +58,7 @@ static const ARM64Reg fpScratchReg2 = S5;
 static const ARM64Reg fpScratchReg3 = S6;
 static const ARM64Reg fpScratchReg4 = S7;
 
+static const ARM64Reg neonScratchRegS = S2;
 static const ARM64Reg neonScratchRegD = D2;
 static const ARM64Reg neonScratchRegQ = Q2;
 static const ARM64Reg neonScratchReg2D = D3;
@@ -655,8 +656,6 @@ void VertexDecoderJitCache::Jit_PosS16Through() {
 }
 
 void VertexDecoderJitCache::Jit_PosFloatThrough() {
-	// TODO: Should probably clean out infs just like in Jit_PosFloat...
-
 	// Instead of just copying 12 bytes, we copy 8 and clamp Z.
 	if ((dec_->posoff & 7) == 0 && (dec_->decFmt.posoff & 7) == 0) {
 		LDR(INDEX_UNSIGNED, EncodeRegTo64(tempReg1), srcReg, dec_->posoff);
@@ -666,11 +665,16 @@ void VertexDecoderJitCache::Jit_PosFloatThrough() {
 		STP(INDEX_SIGNED, tempReg1, tempReg2, dstReg, dec_->decFmt.posoff);
 	}
 
-	fp.LDUR(32, neonScratchRegD, srcReg, dec_->posoff + 8);
+	LDUR(tempReg1, srcReg, dec_->posoff + 8);
+	// Zero if the sign bit is set (also for NaN).
+	BIC(tempReg1, tempReg1, tempReg1, ArithOption(tempReg1, ST_ASR, 31));
+	// The bits of non-negative floats compare like integers, with NaN above infinity.
+	MOVI2R(tempReg2, 0x477FFF00);  // 65535.0f
+	CMP(tempReg1, tempReg2);
+	CSEL(tempReg1, tempReg1, tempReg2, CC_LT);
+	fp.FMOV(neonScratchRegS, tempReg1);
+	// Depth is an integer in through mode - truncate, like Step_PosFloatThrough.
 	fp.FCVTZU(32, neonScratchRegD, neonScratchRegD);
-	// Narrow to 16 bit, saturating meanwhile.
-	fp.UQXTN(16, neonScratchRegD, neonScratchRegD);
-	fp.UXTL(16, neonScratchRegD, neonScratchRegD);
 	fp.UCVTF(32, neonScratchRegD, neonScratchRegD);
 	fp.STUR(32, neonScratchRegD, dstReg, dec_->decFmt.posoff + 8);
 }
