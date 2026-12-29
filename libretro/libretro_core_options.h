@@ -308,6 +308,16 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "psp_2000_3000"
    },
    {
+      "ppsspp_start_in_xmb",
+      "Start in the XMB",
+      NULL,
+      "Start the PSP's own menu with the game's disc in the drive, instead of the game. Needs installed firmware. Core restart required.",
+      NULL,
+      "system",
+      BOOL_OPTIONS,
+      "disabled"
+   },
+   {
       "ppsspp_backend",
       "Backend",
       NULL,
