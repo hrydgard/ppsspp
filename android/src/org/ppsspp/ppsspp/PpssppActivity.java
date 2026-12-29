@@ -713,13 +713,14 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		if (mSurfaceView != null) {
 			ViewCompat.requestApplyInsets(mSurfaceView);
 		}
+		checkSystemBarsLegacy();
 
 		surfaceManager.updateDisplayMeasurements();
 	}
 
 	// Before Android 11, the bars are hidden with view flags, and the system can show them again while we still
-	// want them hidden (reported on an Xperia XZ1 on Android 9 at startup, where toggling the setting off and on
-	// fixed it). Swipes don't come here: with IMMERSIVE_STICKY they don't change the flags.
+	// want them hidden. Swipes don't come here: with IMMERSIVE_STICKY they don't change the flags.
+	// This only gets changes, so checkSystemBarsLegacy handles a request to hide them that had no effect.
 	@SuppressWarnings("deprecation")
 	private void watchSystemBarsLegacy() {
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -727,18 +728,25 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 		}
 		final View decorView = getWindow().getDecorView();
 		decorView.setOnSystemUiVisibilityChangeListener(visibility -> {
+			Log.i(TAG, "System bar visibility changed: " + Integer.toHexString(visibility));
 			reportedSystemUiVisibility = visibility;
-			if (hiddenBarsShown() == 0) {
-				return;
+			if (hiddenBarsShown() != 0) {
+				checkSystemBarsLegacy();
 			}
-			if (rehideAttempts >= MAX_REHIDE_ATTEMPTS) {
-				Log.w(TAG, "System bars shown again (visibility " + Integer.toHexString(visibility) + "), giving up hiding them");
-				return;
-			}
-			Log.i(TAG, "System bars we hid are shown (visibility " + Integer.toHexString(visibility) + "), hiding them again");
-			decorView.removeCallbacks(rehideSystemBars);
-			decorView.postDelayed(rehideSystemBars, 500);
 		});
+	}
+
+	// Checks in a while that the bars we want hidden are, and hides them again if not. Needed after each time we
+	// hide them, since the listener isn't called if they just stay visible.
+	private void checkSystemBarsLegacy() {
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+			return;
+		}
+		View decorView = getWindow().getDecorView();
+		decorView.removeCallbacks(rehideSystemBars);
+		if (statusBarsHidden || navigationBarsHidden) {
+			decorView.postDelayed(rehideSystemBars, 500);
+		}
 	}
 
 	// The flags of the bars we want hidden that the system last reported as shown.
@@ -751,14 +759,19 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 	@SuppressWarnings("deprecation")
 	private void rehideSystemBars() {
 		if (isDestroyed() || !hasWindowFocus()) {
-			// onWindowFocusChanged applies them when we get focus back.
+			// onWindowFocusChanged makes this check again when we get focus back.
 			return;
 		}
 		// Hidden again since (by a focus change, or our own clear-and-set below).
 		if (hiddenBarsShown() == 0) {
 			return;
 		}
+		if (rehideAttempts >= MAX_REHIDE_ATTEMPTS) {
+			Log.w(TAG, "System bars still shown (visibility " + Integer.toHexString(reportedSystemUiVisibility) + "), giving up hiding them");
+			return;
+		}
 		rehideAttempts++;
+		Log.i(TAG, "System bars we hid are shown (visibility " + Integer.toHexString(reportedSystemUiVisibility) + "), hiding them again");
 		View decorView = getWindow().getDecorView();
 		int hideFlags = (navigationBarsHidden ? View.SYSTEM_UI_FLAG_HIDE_NAVIGATION : 0) | (statusBarsHidden ? View.SYSTEM_UI_FLAG_FULLSCREEN : 0);
 		int flags = decorView.getSystemUiVisibility();
@@ -1602,9 +1615,17 @@ public class PpssppActivity extends AppCompatActivity implements SensorEventList
 			return;
 		}
 		// The surface size change that comes with it is what actually updates the native side.
-		// This re-measures the display, so the density check below sees the new value.
 		rehideAttempts = 0;
-		updateSystemUiVisibility(newConfig.orientation);
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+			// This re-measures the display, so the density check below sees the new value.
+			updateSystemUiVisibility(newConfig.orientation);
+		} else {
+			// This can be called in the middle of the window's layout (ViewRootImpl.performTraversals), and the view
+			// flags that hide the bars don't reach the system if they change then. The bars stayed visible when
+			// starting with the screen locked to landscape from a launcher in portrait.
+			new Handler(Looper.getMainLooper()).post(updateSystemUiVisibilityRunnable);
+			surfaceManager.updateDisplayMeasurements();
+		}
 		// A density change doesn't resize the surface, so it needs separate handling.
 		surfaceManager.densityChanged();
 	}
