@@ -469,6 +469,8 @@ static constexpr ConfigSetting generalSettings[] = {
 	ConfigSetting("CompressSymbols", SETTING(g_Config, bCompressSymbols), true, CfgFlag::DEFAULT),
 	ConfigSetting("CacheFullIsoInRam", SETTING(g_Config, bCacheFullIsoInRam), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::SYSTEM, "Cache full ISO in RAM"),
+	ConfigSetting("RtcActualSystemClock", SETTING(g_Config, bRtcActualSystemClock), false, CfgFlag::PER_GAME)
+		.Label(I18NCat::SYSTEM, "Use real time for RTC even when savestates have been used"),
 	ConfigSetting("AutoUpgradeFirmware", SETTING(g_Config, bAutoUpgradeFirmware), true, CfgFlag::DEFAULT),
 	ConfigSetting("LaunchXmbAtStartup", SETTING(g_Config, bLaunchXmbAtStartup), false, CfgFlag::DEFAULT)
 		.Label(I18NCat::SYSTEM, "Launch XMB at startup"),

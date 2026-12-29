@@ -38,6 +38,7 @@
 #include "Core/CoreTiming.h"
 #include "Core/System.h"
 #include "Core/MemMapHelpers.h"
+#include "Core/Config.h"
 
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/sceRtc.h"
@@ -168,9 +169,7 @@ void __RtcDoState(PointerWrap &p)
 	// Update the precalc, pointless to savestate this as it's just based on the other value.
 	RtcUpdateBaseTicks();
 
-	if (PSP_CoreParameter().compat.flags().RtcActualSystemClock) {
-		__RtcRebaseToSystemClock();
-	}
+	__RtcRebaseToSystemClock();
 }
 
 void __RtcTimeOfDay(PSPTimeval *tv)
@@ -343,6 +342,10 @@ bool __RtcGetCurrentLocalTime(ScePspDateTime *t) {
 }
 
 void __RtcRebaseToSystemClock() {
+	if (!PSP_CoreParameter().compat.flags().RtcActualSystemClock || !g_Config.bRtcActualSystemClock) {
+		return;
+	}
+
 	INFO_LOG(Log::sceRtc, "rebasing RTC to system clock");
 
 	timeval tv;
