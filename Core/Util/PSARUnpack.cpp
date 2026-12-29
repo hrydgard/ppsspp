@@ -1478,13 +1478,27 @@ bool InstalledFirmwareHasFile(std::string_view flash0Path) {
 	return !path.empty() && File::Exists(path);
 }
 
-bool InstalledFirmwareRunsPS1Discs() {
-	// The POPS managers PopsBoot knows for converted EBOOTs: 3.95 to 6.61. A version in between that it
-	// doesn't know fails the boot with a message saying so.
+std::string PS1FirmwareVersionError() {
+	auto er = GetI18NCategory(I18NCat::ERRORS);
+	return std::string(er->T("PS1FirmwareVersion", "So far, PS1 games only run with firmware 6.00 to 6.61 (converted ones also with 3.95 to 5.55), and a different version is installed. Install one of those from an official PSP update file in Settings > System > PSP firmware (XMB)."));
+}
+
+std::string PS1FirmwareProblem() {
 	InstalledFirmwareInfo info;
 	ReadInstalledFirmwareInfo(g_Config.nandRootDirectory, &info, false);
 	const int version = FirmwareVersionToInt(info.version);
-	return version >= 395 && version <= 661 && InstalledFirmwareHasFile("kd/popsman.prx");
+	const bool hasPopsman = InstalledFirmwareHasFile("kd/popsman.prx");
+	if (version == 0 && !hasPopsman) {
+		// Nothing, or only a partial install like the fonts.
+		auto er = GetI18NCategory(I18NCat::ERRORS);
+		return std::string(er->T("PS1NoFirmware", "PS1 games need the PS1 emulator in the PSP's firmware, and no firmware is installed. Install firmware 6.00 to 6.61 from an official PSP update file in Settings > System > PSP firmware (XMB). Starting a PSP game whose disc has an updater on it also installs its firmware."));
+	}
+	// Firmware before 3.00 has no POPS manager. 3.93's has the same code as 3.95's in the places PopsBoot
+	// checks, but hangs. Without a version.txt, those checks decide.
+	if (!hasPopsman || (version != 0 && (version < 395 || version > 661))) {
+		return PS1FirmwareVersionError();
+	}
+	return std::string();
 }
 
 Path GetUmdVideoVSHPath() {
