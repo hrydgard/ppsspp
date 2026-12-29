@@ -176,11 +176,20 @@ public class InputDeviceState {
 		if (deviceId == NativeApp.DEVICE_ID_PAD_0) {
 			NativeApp.sendMessageFromJava("inputDeviceDisconnectedID", String.valueOf(this.deviceId));
 		}
-		// Also reset all the buttons and axes.
+		releaseAll();
+	}
+
+	// Releases all the buttons and axes. Also called when the app loses input focus, since we don't get to see
+	// the real releases then.
+	public void releaseAll() {
 		for (int value : pressedKeys) {
 			NativeApp.keyUp(deviceId, value);
 		}
 		pressedKeys.clear();
+		releaseAxes();
+	}
+
+	private void releaseAxes() {
 		int count = 0;
 		for (int axisId = 0; axisId < MAX_AXES; axisId++) {
 			if (mAxisPrevValue[axisId] != 0.0f) {
@@ -190,7 +199,9 @@ public class InputDeviceState {
 				mAxisPrevValue[axisId] = 0.0f;
 			}
 		}
-		NativeApp.joystickAxis(deviceId, mAxisIds, mValues, count);
+		if (count > 0) {
+			NativeApp.joystickAxis(deviceId, mAxisIds, mValues, count);
+		}
 	}
 
 	// This is called from dispatchKeyEvent.
@@ -230,6 +241,11 @@ public class InputDeviceState {
 	public void onJoystickMotion(MotionEvent event) {
 		if (!inputSourceIsJoystick(event.getSource())) {
 			Log.i(TAG, "Not a joystick event: source = " + event.getSource());
+			return;
+		}
+		if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+			// Sent if an axis is held when we lose focus. It has the held values, not zeros.
+			releaseAxes();
 			return;
 		}
 		// Don't cache the list of axes, it can change (see updateDevice). getMotionRanges() just returns a list
