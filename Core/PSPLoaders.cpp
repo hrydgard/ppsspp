@@ -539,7 +539,7 @@ bool Load_PSP_ISO(FileLoader *fileLoader, std::string *error_string) {
 	if (!pspFileSystem.GetFileInfo(bootpath).exists) {
 		// Can't tell for sure if it's PS1 or PS2, but doesn't much matter.
 		if (pspFileSystem.GetFileInfo("disc0:/SYSTEM.CNF;1").exists || pspFileSystem.GetFileInfo("disc0:/PSX.EXE;1").exists) {
-			*error_string = "PPSSPP plays PSP games, not PlayStation 1 or 2 games.";
+			*error_string = "This is a PlayStation 1 or 2 disc, not a PSP game.";
 		} else if (pspFileSystem.GetFileInfo("disc0:/UMD_VIDEO/PLAYLIST.UMD").exists) {
 			*error_string = std::string("UMD Video plays in the XMB, which needs PSP firmware ") + UMD_VIDEO_MIN_FIRMWARE + " or later.";
 		} else if (pspFileSystem.GetFileInfo("disc0:/UMD_AUDIO/PLAYLIST.UMD").exists) {
@@ -758,9 +758,9 @@ bool Load_PSP_ELF_PBP(FileLoader *fileLoader, std::string_view discId, bool load
 // A PS1 EBOOT, run by the firmware's POPS manager, which loads its PS1 emulator for the game.
 bool Load_PSP_POPS(FileLoader *fileLoader, std::string *error_string) {
 	static const char *const popsmanPath = "flash0:/kd/popsman.prx";
-	if (!pspFileSystem.GetFileInfo(popsmanPath).exists) {
-		auto er = GetI18NCategory(I18NCat::ERRORS);
-		*error_string = er->T("PS1NoFirmware", "PS1 games need the PS1 emulator in the PSP's firmware, and no firmware is installed. Install firmware 6.00 to 6.61 from an official PSP update file in Settings > System > PSP firmware (XMB). Starting a PSP game whose disc has an updater on it also installs its firmware.");
+	const std::string firmwareProblem = PS1FirmwareProblem();
+	if (!firmwareProblem.empty()) {
+		*error_string = firmwareProblem;
 		return false;
 	}
 

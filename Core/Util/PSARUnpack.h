@@ -226,8 +226,11 @@ std::string GetVSHTitle(const Path &path, std::string *version = nullptr);
 // The XMB's game ID. Its version (DISC_VERSION) is the firmware's.
 extern const char *const VSH_DISC_ID;
 
-// Whether the installed firmware's POPS can run a PS1 disc image, as the converted EBOOT made from it.
-bool InstalledFirmwareRunsPS1Discs();
+// Why the installed firmware can't run PS1 games, for the user. Empty if it has a PS1 emulator we can run,
+// though 3.95 to 5.55 only run disc images and converted EBOOTs.
+std::string PS1FirmwareProblem();
+// The message for a firmware of the wrong version.
+std::string PS1FirmwareVersionError();
 
 // Installs a firmware into the NAND directory. Two firmwares can't be merged - a file the new one
 // doesn't have would linger and still get loaded - so this replaces rather than overlays.

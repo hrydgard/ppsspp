@@ -23,10 +23,14 @@
 #include "libchdr/cdrom.h"
 #include "libchdr/chd.h"
 
+#include "ppsspp_config.h"
+
+#include "Common/Data/Text/I18n.h"
 #include "Common/File/DirListing.h"
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
 #include "Common/Swap.h"
+#include "Core/Config.h"
 #include "Core/ELF/ParamSFO.h"
 #include "Core/FileLoaders/PS1EbootFileLoader.h"
 #include "Core/FileSystems/BlockDevices.h"
@@ -409,6 +413,23 @@ s64 PS1EbootFileLoader::SourceFilesSize() {
 	return size;
 }
 
+// The sheet names a file we can't open.
+static std::string MissingFileError(const Path &file, const Path &sheet) {
+	auto er = GetI18NCategory(I18NCat::ERRORS);
+	std::string error = ApplySafeSubstitutions(er->T("PS1DiscFileMissing", "%1 is missing. It has to be in the same folder as %2."), file.GetFilename(), sheet.GetFilename());
+#if PPSSPP_PLATFORM(IOS)
+	const bool pickedAlone = !sheet.StartsWith(g_Config.memStickDirectory);
+#else
+	const bool pickedAlone = sheet.Type() == PathType::CONTENT_URI;
+#endif
+	if (pickedAlone) {
+		// The system's file picker only gives access to the file that was picked.
+		error += "\n\n";
+		error += er->T("PS1DiscFileNoAccess", "If it is there, PPSSPP may not have access to it. Put all the disc's files in a folder PPSSPP shows in its game list, and start the game from there. A CHD file has the whole disc in one file.");
+	}
+	return error;
+}
+
 int PS1EbootFileLoader::AddFile(const Path &path) {
 	FileLoader *loader = ConstructFileLoader(path);
 	if (!loader || !loader->Exists()) {
@@ -482,7 +503,7 @@ bool PS1EbootFileLoader::ParseMds(const Path &mdsPath, const std::string &data) 
 			const Path mdf = startsWith(name, "*") ? mdsPath.WithReplacedExtension(name.size() > 1 ? name.substr(1) : ".mdf") : mdsPath.NavigateUp() / name;
 			file = AddFile(mdf);
 			if (file < 0) {
-				error_ = "Missing " + mdf.GetFilename();
+				error_ = MissingFileError(mdf, mdsPath);
 				return false;
 			}
 		}
@@ -697,7 +718,7 @@ bool PS1EbootFileLoader::ParseCue(const Path &cuePath, const std::string &text) 
 				}
 			}
 			if (file < 0 || cueFiles.size() != 1) {
-				error_ = "Missing file in cue sheet: " + cueFile.path.GetFilename();
+				error_ = MissingFileError(cueFile.path, cuePath);
 				return false;
 			}
 		}
@@ -739,7 +760,7 @@ bool PS1EbootFileLoader::ParseCue(const Path &cuePath, const std::string &text) 
 bool PS1EbootFileLoader::ParseCcd(const Path &ccdPath, const std::string &text) {
 	const int file = AddFile(ccdPath.WithReplacedExtension(".img"));
 	if (file < 0) {
-		error_ = "Missing " + ccdPath.WithReplacedExtension(".img").GetFilename();
+		error_ = MissingFileError(ccdPath.WithReplacedExtension(".img"), ccdPath);
 		return false;
 	}
 	AddExtent(0, (u32)(files_[file]->FileSize() / SECTOR_SIZE), file, 0, SECTOR_SIZE);

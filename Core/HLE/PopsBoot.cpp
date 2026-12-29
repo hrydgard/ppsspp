@@ -28,7 +28,6 @@
 #include "ext/libkirk/amctrl.h"
 
 #include "Common/Serialize/Serializer.h"
-#include "Common/Data/Text/I18n.h"
 #include "Common/Serialize/SerializeFuncs.h"
 #include "Core/CoreTiming.h"
 #include "Core/Debugger/MemBlockInfo.h"
@@ -52,6 +51,7 @@
 #include "Core/MemMapHelpers.h"
 #include "Core/Screenshot.h"
 #include "Core/System.h"
+#include "Core/Util/PSARUnpack.h"
 #include "GPU/GPU.h"
 #include "GPU/GPUCommon.h"
 
@@ -614,8 +614,7 @@ static void PatchElfCheck(u32 base, u32 size) {
 
 bool __PopsBootStartInit(FileLoader *pbp, const std::string &gamePath, std::string *error) {
 	if (!FindPopsManLayout(IsConvertedPBP(pbp))) {
-		auto er = GetI18NCategory(I18NCat::ERRORS);
-		*error = er->T("PS1FirmwareVersion", "So far, PS1 games only run with firmware 6.00 to 6.61 (converted ones also with 3.95 to 5.55), and a different version is installed. Install one of those from an official PSP update file in Settings > System > PSP firmware (XMB).");
+		*error = PS1FirmwareVersionError();
 		return false;
 	}
 	const u32 base = PopsManBase();

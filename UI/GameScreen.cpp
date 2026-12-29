@@ -248,7 +248,7 @@ static bool FileTypeHasIcon(IdentifiedFileType fileType) {
 	}
 }
 
-static bool FileTypeIsPlayable(IdentifiedFileType fileType, bool firmwareRunsPS1Discs) {
+static bool FileTypeIsPlayable(IdentifiedFileType fileType) {
 	switch (fileType) {
 	case IdentifiedFileType::ERROR_IDENTIFYING:
 	case IdentifiedFileType::UNKNOWN:
@@ -262,9 +262,6 @@ static bool FileTypeIsPlayable(IdentifiedFileType fileType, bool firmwareRunsPS1
 	case IdentifiedFileType::PSP_UMD_VIDEO_ISO:
 		// Reverse logic.
 		return false;
-	case IdentifiedFileType::PSX_ISO:
-		// Through the firmware's POPS.
-		return firmwareRunsPS1Discs;
 	default:
 		return true;
 	}
@@ -289,7 +286,7 @@ void GameScreen::StartLookups() {
 		if (fileType == IdentifiedFileType::PSP_UMD_VIDEO_ISO) {
 			result.umdVideoVSHPath = GetUmdVideoVSHPath();
 		} else if (fileType == IdentifiedFileType::PSX_ISO) {
-			result.firmwareRunsPS1Discs = InstalledFirmwareRunsPS1Discs();
+			result.ps1FirmwareProblem = PS1FirmwareProblem();
 		}
 		// Everything above is published by this store.
 		task->done = true;
@@ -425,6 +422,11 @@ void GameScreen::CreateContentViews(UI::ViewGroup *parent) {
 		leftColumn->Add(new Choice(di->T("More info"), ImageID("I_LINK_OUT_QUESTION"), new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT)))->OnClick.Add([](UI::EventParams &e) {
 			System_LaunchUrl(LaunchUrlType::BROWSER_URL, "https://www.ppsspp.org/docs/reference/umd-video/");
 		});
+	}
+
+	// There's no Play button then, so say why.
+	if (!lookups_.ps1FirmwareProblem.empty()) {
+		leftColumn->Add(new NoticeView(NoticeLevel::INFO, lookups_.ps1FirmwareProblem, ""));
 	}
 
 	if ((knownFlags_ & GameInfoFlags::UNCOMPRESSED_SIZE) && (knownFlags_ & GameInfoFlags::SIZE)) {
@@ -621,7 +623,7 @@ void GameScreen::CreateSettingsViews(UI::ViewGroup *rightColumn, bool inPopup) {
 
 	// UMD Video plays in the XMB, with the disc in the drive.
 	const Path vshPath = info_->fileType == IdentifiedFileType::PSP_UMD_VIDEO_ISO ? lookups_.umdVideoVSHPath : Path();
-	if (!inGame_ && (FileTypeIsPlayable(info_->fileType, lookups_.firmwareRunsPS1Discs) || !vshPath.empty())) {
+	if (!inGame_ && ((FileTypeIsPlayable(info_->fileType) && lookups_.ps1FirmwareProblem.empty()) || !vshPath.empty())) {
 		Choice *play = rightColumnItems->Add(new ChoiceGroup())->Add(new Choice(ga->T("Play"), ImageID("I_PLAY")));
 		play->OnClick.Add([this, vshPath](UI::EventParams &e) {
 			if (vshPath.empty()) {

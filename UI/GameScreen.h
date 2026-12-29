@@ -80,7 +80,7 @@ private:
 		InstalledGameUpdate installedUpdate;
 		std::vector<HLEPlugins::PluginInfo> plugins;
 		Path umdVideoVSHPath;
-		bool firmwareRunsPS1Discs = false;
+		std::string ps1FirmwareProblem;  // Empty if there is none, only looked up for PS1 discs.
 	};
 	struct LookupTask {
 		std::atomic<bool> done{};

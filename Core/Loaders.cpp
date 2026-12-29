@@ -340,6 +340,11 @@ FileLoader *ResolveFileLoaderTarget(FileLoader *fileLoader, IdentifiedFileType *
 			zipLoader->Initialize(zipFileInfo.isoFileIndex);
 			// Re-identify the file.
 			*fileType = Identify_File(zipLoader, errorString);
+			if (*fileType == IdentifiedFileType::PSX_ISO) {
+				// PS1EbootFileLoader opens the disc's files by their paths.
+				auto er = GetI18NCategory(I18NCat::ERRORS);
+				*errorString = er->T("PS1DiscInZip", "PS1 disc images can't be played from inside a ZIP file. Install or extract it first.");
+			}
 			return zipLoader;
 		}
 		default:

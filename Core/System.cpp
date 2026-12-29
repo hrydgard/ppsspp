@@ -297,18 +297,11 @@ static void GetBootError(IdentifiedFileType type, std::string *errorString) {
 
 	case IdentifiedFileType::ARCHIVE_7Z: *errorString = "7z file detected (Require 7-Zip)"; break;
 	case IdentifiedFileType::PSP_PKG: *errorString = "PKG game updates need to be installed, not booted."; break;
-	case IdentifiedFileType::PSX_ISO:
-		// It only gets here if it couldn't be made into an EBOOT, which says why.
-		if (errorString->empty()) {
-			*errorString = "PSX game image detected.";
-		}
-		break;
 	case IdentifiedFileType::PS2_ISO:  *errorString = "PS2 game image detected."; break;
 	case IdentifiedFileType::PS3_ISO:  *errorString = "PS2 game image detected."; break;
 	case IdentifiedFileType::NORMAL_DIRECTORY: *errorString = "Just a directory."; break;
 	case IdentifiedFileType::PPSSPP_SAVESTATE: *errorString = "This is a saved state, not a game."; break;
 	case IdentifiedFileType::PSP_SAVEDATA_DIRECTORY: *errorString = "This is save data, not a game."; break;
-	case IdentifiedFileType::PSP_PS1_PBP: *errorString = "PS1 EBOOTs are not supported by PPSSPP."; break;
 	case IdentifiedFileType::PSP_UMD_VIDEO_ISO: *errorString = std::string("UMD Video plays in the XMB, which needs PSP firmware ") + UMD_VIDEO_MIN_FIRMWARE + " or later."; break;
 	case IdentifiedFileType::UNKNOWN_BIN:
 	case IdentifiedFileType::UNKNOWN_ELF:
@@ -537,12 +530,14 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 		break;
 	case IdentifiedFileType::PSP_PS1_PBP:
 		if (!Memory::CanCreateMESpace()) {
-			// The firmware's PS1 emulator plays its sound on the ME, which 32-bit's masked memory has no room for.
+			// The firmware's PS1 emulator plays its sound on the ME, which most masked memory has no room for.
 			auto er = GetI18NCategory(I18NCat::ERRORS);
 #if PPSSPP_PLATFORM(UWP)
 			*errorString = er->T("PS1NotSupportedXbox", "PS1 games can't run on Xbox yet.");
-#else
+#elif PPSSPP_ARCH(32BIT)
 			*errorString = er->T("PS1NotSupported32Bit", "PS1 games need a 64-bit version of PPSSPP, and this one is 32-bit.");
+#else
+			*errorString = er->T("PS1NoMediaEngine", "PS1 games need the PSP's Media Engine, which PPSSPP can't emulate on this platform yet.");
 #endif
 			return false;
 		}
@@ -666,9 +661,10 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	MMIO::Init();
 	const bool pops = type == IdentifiedFileType::PSP_PS1_PBP;
 	if (MeCore::Wanted(homebrew, pops) && !MeCore::Init() && pops) {
-		// The firmware's PS1 emulator plays its sound on the ME.
+		// The firmware's PS1 emulator plays its sound on the ME. The platform can have one (checked above),
+		// so mapping its memory failed.
 		auto er = GetI18NCategory(I18NCat::ERRORS);
-		*errorString = er->T("PS1NoMediaEngine", "PS1 games need the PSP's Media Engine, which PPSSPP can't emulate on this platform yet.");
+		*errorString = er->T("Failed initializing CPU/Memory", "Failed initializing CPU or memory");
 		return false;
 	}
 
@@ -990,7 +986,8 @@ bool PSP_InitStart(const CoreParameter &coreParam) {
 			g_CoreParameter.fileToStart.clear();
 			*errorString = g_CoreParameter.errorString;
 			if (errorString->empty()) {
-				*errorString = "Failed initializing CPU/Memory";
+				auto er = GetI18NCategory(I18NCat::ERRORS);
+				*errorString = er->T("Failed initializing CPU/Memory", "Failed initializing CPU or memory");
 			}
 			g_loaderFailed = true;
 			g_loaderDone = true;
