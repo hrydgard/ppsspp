@@ -1098,8 +1098,9 @@ bool NPDRMDemoBlockDevice::ReadBlock(int blockNumber, u8 *outPtr, bool uncached)
 
 	// blockNumber comes from the caller (ultimately from guest-controlled reads, e.g.
 	// via /sce_lbn.../_size... on a raw sector open) and isn't otherwise guaranteed to be
-	// within table_'s bounds, so bounds-check it before indexing.
-	if (block < 0 || (u32)block >= numBlocks_) {
+	// within table_'s bounds, so bounds-check it before indexing. A small negative
+	// blockNumber still gives block 0, with a negative lba.
+	if (blockNumber < 0 || (u32)block >= numBlocks_) {
 		return false;
 	}
 
