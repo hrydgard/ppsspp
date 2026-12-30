@@ -616,7 +616,6 @@ private:
 			(bugs_.Has(Bugs::ADRENO_PIPELINE_CREATE_RACE) && System_GetPropertyBool(SYSPROP_IS_HEADLESS));
 	}
 
-	VkPipelineCache pipelineCache_ = VK_NULL_HANDLE;
 	AutoRef<VKFramebuffer> curFramebuffer_;
 
 	VkDevice device_;
@@ -1319,10 +1318,6 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		bindings[1 + i] = BindingType::COMBINED_IMAGE_SAMPLER;
 	}
 	pipelineLayout_ = renderManager_.CreatePipelineLayout(bindings, ARRAY_SIZE(bindings), "thin3d_layout");
-
-	VkPipelineCacheCreateInfo pc{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
-	VkResult res = vkCreatePipelineCache(vulkan_->GetDevice(), &pc, nullptr, &pipelineCache_);
-	_assert_(VK_SUCCESS == res);
 }
 
 VKContext::~VKContext() {
@@ -1332,7 +1327,6 @@ VKContext::~VKContext() {
 	push_->Destroy();
 	delete push_;
 	renderManager_.DestroyPipelineLayout(pipelineLayout_);
-	vulkan_->Delete().QueueDeletePipelineCache(pipelineCache_);
 }
 
 void VKContext::BeginFrame(DebugFlags debugFlags) {
