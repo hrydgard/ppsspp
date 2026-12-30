@@ -531,7 +531,8 @@ static bool CanUseSaveStates(bool isSaveAction) {
 
     for (auto [flag, title] : { std::pair{ ShowStatusFlags::FPS_COUNTER, DesktopUI("Show FPS Counter") },
                                 std::pair{ ShowStatusFlags::SPEED_COUNTER, graphics("Show Speed") },
-                                std::pair{ ShowStatusFlags::BATTERY_PERCENT, graphics("Show Battery %") } }) {
+                                std::pair{ ShowStatusFlags::BATTERY_PERCENT, graphics("Show Battery %") },
+                                std::pair{ ShowStatusFlags::TIME, graphics("Show Time") } }) {
         const int mask = (int)flag;
         [self addItem:title to:menu action:^{
             g_Config.iShowStatusFlags ^= mask;
