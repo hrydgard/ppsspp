@@ -476,11 +476,14 @@ void BuildGraphicsSettings(SettingsPage *page) {
 			return parent->Add(new BitCheckBox(&g_Config.iShowStatusFlags, (int)flag, T(I18NCat::GRAPHICS, text)));
 		});
 	};
-	addStatusFlag(ShowStatusFlags::FPS_COUNTER, "Show FPS Counter");
-	addStatusFlag(ShowStatusFlags::SPEED_COUNTER, "Show Speed");
+	addStatusFlag(ShowStatusFlags::FPS_COUNTER, "FPS Counter");
+	addStatusFlag(ShowStatusFlags::SPEED_COUNTER, "Speed");
 	if (System_GetPropertyBool(SYSPROP_CAN_READ_BATTERY_PERCENTAGE)) {
-		addStatusFlag(ShowStatusFlags::BATTERY_PERCENT, "Show Battery %");
+		addStatusFlag(ShowStatusFlags::BATTERY_PERCENT, "Battery %");
 	}
+	addStatusFlag(ShowStatusFlags::TIME, "Time");
+
+	page->Header();
 	page->Custom({ I18NCat::DEVELOPER, "Debug overlay" }, [host](UI::ViewGroup *parent) -> UI::View * {
 		AddOverlayList(parent, host->PageScreenManager());
 		return parent->GetViewByIndex(parent->GetNumSubviews() - 1);

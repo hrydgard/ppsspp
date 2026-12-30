@@ -3,6 +3,7 @@
 #include "Common/System/System.h"
 #include "Common/Data/Text/I18n.h"
 #include "Common/CPUDetect.h"
+#include "Common/File/FileUtil.h"  // for localtime_r on Windows
 #include "Common/StringUtils.h"
 #include "Common/Data/Text/StringWriter.h"
 #include "Common/Data/Text/Parsers.h"
@@ -14,6 +15,7 @@
 #include "Core/HLE/sceSas.h"
 #include "Core/HLE/sceKernel.h"
 #include "Core/HLE/scePower.h"
+#include "Core/HLE/sceUtility.h"
 #include "Core/HLE/Plugins.h"
 #include "Core/ControlMapper.h"
 #include "Core/Config.h"
@@ -38,6 +40,7 @@
 
 // For std::max
 #include <algorithm>
+#include <ctime>
 
 static void DrawDebugStats(UIContext *ctx, const Bounds &bounds) {
 	FontID ubuntu24("UBUNTU24");
@@ -625,6 +628,18 @@ void DrawFPS(UIContext *ctx, const Bounds &bounds) {
 			if (percentage >= 0) {
 				w.F(" Battery: %d%%", percentage);
 			}
+		}
+	}
+	if (g_Config.iShowStatusFlags & (int)ShowStatusFlags::TIME) {
+		const time_t now = time(nullptr);
+		struct tm localNow{};
+		localtime_r(&now, &localNow);
+		// Not strftime: %l isn't portable, and Windows treats unknown formats as a fatal error.
+		if (g_Config.iTimeFormat == PSP_SYSTEMPARAM_TIME_FORMAT_12HR) {
+			const int hour = localNow.tm_hour % 12;
+			w.F(" %d:%02d %s", hour == 0 ? 12 : hour, localNow.tm_min, localNow.tm_hour >= 12 ? "PM" : "AM");
+		} else {
+			w.F(" %02d:%02d", localNow.tm_hour, localNow.tm_min);
 		}
 	}
 
