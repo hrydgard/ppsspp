@@ -397,7 +397,7 @@ public:
 		DrawContext::CureBug(bug);
 		// The render manager and the context keep their own copies of these.
 		renderManager_.SetSampleShadingBroken(bugs_.Has(Bugs::ADRENO_SAMPLE_SHADING_BROKEN));
-		vulkan_->SetSerializeShaderCompiles(ShouldSerializeShaderCompiles());
+		vulkan_->SetShaderCompileStrategy(ChooseShaderCompileStrategy());
 	}
 	void Wait() override {
 		vkDeviceWaitIdle(vulkan_->GetDevice());
@@ -609,11 +609,27 @@ private:
 	int curIBufferOffset_ = 0;
 
 	VKRPipelineLayout *pipelineLayout_ = nullptr;
-	// The Adreno bug hasn't been reported from the app, and the lock makes pipelines take longer to be ready, so
-	// only headless works around it, to get the same image from every run.
-	bool ShouldSerializeShaderCompiles() const {
-		return bugs_.Has(Bugs::PVR_SHADER_COMPILE_RACE) ||
-			(bugs_.Has(Bugs::ADRENO_PIPELINE_CREATE_RACE) && System_GetPropertyBool(SYSPROP_IS_HEADLESS));
+	ShaderCompileStrategy ChooseShaderCompileStrategy() const {
+		if (bugs_.Has(Bugs::PVR_SHADER_COMPILE_RACE)) {
+			return ShaderCompileStrategy::ONE_AT_A_TIME;
+		}
+		// This bug hasn't been reported from the app, and the lock makes pipelines take longer to be ready, so
+		// only headless works around it, to get the same image from every run.
+		if (bugs_.Has(Bugs::ADRENO_PIPELINE_CREATE_RACE) && System_GetPropertyBool(SYSPROP_IS_HEADLESS)) {
+			return ShaderCompileStrategy::ONE_AT_A_TIME;
+		}
+		if (bugs_.Has(Bugs::ADRENO_PIPELINE_CACHE_RACE)) {
+			return ShaderCompileStrategy::SEPARATE_CACHES;
+		}
+#if PPSSPP_PLATFORM(MAC)
+		// MoltenVK serializes MSL compiles of pipelines that share a VkPipelineCache (its "retrieve shader
+		// library from the cache" time drops from 142ms to 11ms average without one), and all the cache saves
+		// it is SPIR-V to MSL conversion, under a millisecond. On a cold Wipeout Pure start (no shader caches,
+		// Metal's included), rendering blocked on pipelines for 1.2s instead of 2.9s, longest stall 0.3s instead of 1s.
+		return ShaderCompileStrategy::NO_CACHE;
+#else
+		return ShaderCompileStrategy::SHARED_CACHE;
+#endif
 	}
 
 	AutoRef<VKFramebuffer> curFramebuffer_;
@@ -1164,6 +1180,12 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		if (!turnip && adrenoModel >= 600 && adrenoModel < 700 && deviceProps.driverVersion >= 0x801EA000) {
 			bugs_.Infest(Bugs::ADRENO_PIPELINE_CREATE_RACE);
 		}
+		// Pipeline compiles look up and add shaders in the VkPipelineCache without taking its lock. If another thread
+		// is just adding the same shader, vkCreateGraphicsPipelines reads a null pointer. Seen on an Adreno 630 with
+		// driver 0x8019F000, a handful of times in several hundred cold starts. Driver 0x801EA000 (Adreno 615) takes the lock.
+		if (!turnip && deviceProps.driverVersion < 0x801EA000) {
+			bugs_.Infest(Bugs::ADRENO_PIPELINE_CACHE_RACE);
+		}
 		// Color write mask not masking write in certain scenarios with a depth test, see #10421.
 		// Also, unblended draws after blended ones turn blocks black where they fail the depth test, see #23412.
 		// Known still present on driver 0x8019F000 (Adreno 630) and Adreno 5xx (possibly more.)
@@ -1297,7 +1319,7 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 	}
 
 	renderManager_.SetSampleShadingBroken(bugs_.Has(Bugs::ADRENO_SAMPLE_SHADING_BROKEN));
-	vulkan_->SetSerializeShaderCompiles(ShouldSerializeShaderCompiles());
+	vulkan_->SetShaderCompileStrategy(ChooseShaderCompileStrategy());
 
 	// Vulkan can support this through input attachments and various extensions, but not worth
 	// the trouble.

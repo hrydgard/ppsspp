@@ -110,6 +110,6 @@ public:
 
 private:
 	DenseHashMap<VulkanPipelineKey, VulkanPipeline *> pipelines_;
-	VkPipelineCache pipelineCache_ = VK_NULL_HANDLE;
+	VKRPipelineCache *pipelineCache_ = nullptr;
 	VulkanContext *vulkan_;
 };

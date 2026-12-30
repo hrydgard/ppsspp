@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <queue>
 
@@ -75,13 +76,41 @@ struct BoundingRect {
 	}
 };
 
+// The VkPipelineCache to use for each pipeline compile, according to the ShaderCompileStrategy.
+// Creates more of them as needed with SEPARATE_CACHES, otherwise there's at most one.
+class VKRPipelineCache {
+public:
+	explicit VKRPipelineCache(VulkanContext *vulkan) : vulkan_(vulkan) {}
+
+	// Call Release with the result when the compile is done. Can return VK_NULL_HANDLE, which is fine to compile with.
+	VkPipelineCache Acquire(VkShaderModule vs, VkShaderModule fs);
+	void Release(VkPipelineCache cache);
+
+	// Queue the pipelines that use it for deletion first. That way their compiles are done before this goes away.
+	void QueueForDeletion();
+
+private:
+	~VKRPipelineCache() = default;
+
+	struct Entry {
+		VkPipelineCache cache;
+		int users;
+		// What has been compiled with this cache. Only used to pick a good one, so stale handles are harmless.
+		std::set<VkShaderModule> shaders;
+	};
+
+	VulkanContext *vulkan_;
+	std::mutex mutex_;
+	std::vector<Entry> entries_;
+};
+
 // All the data needed to create a graphics pipeline.
 // TODO: Compress this down greatly.
 class VKRGraphicsPipelineDesc : public Draw::RefCountedObject {
 public:
 	VKRGraphicsPipelineDesc() : Draw::RefCountedObject("VKRGraphicsPipelineDesc") {}
 
-	VkPipelineCache pipelineCache = VK_NULL_HANDLE;
+	VKRPipelineCache *pipelineCache = nullptr;  // Not owned. Can be null.
 	VkPipelineColorBlendStateCreateInfo cbs{ VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
 	VkPipelineColorBlendAttachmentState blend0{};
 	VkPipelineDepthStencilStateCreateInfo dss{ VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };

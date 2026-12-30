@@ -31,6 +31,66 @@ using namespace PPSSPP_VK;
 // See BindFramebufferAsRenderTarget.
 static const size_t MAX_STEPS_PER_SUBMIT = 1000;
 
+VkPipelineCache VKRPipelineCache::Acquire(VkShaderModule vs, VkShaderModule fs) {
+	const ShaderCompileStrategy strategy = vulkan_->GetShaderCompileStrategy();
+	if (strategy == ShaderCompileStrategy::NO_CACHE) {
+		return VK_NULL_HANDLE;
+	}
+	const bool separate = strategy == ShaderCompileStrategy::SEPARATE_CACHES;
+
+	std::lock_guard<std::mutex> guard(mutex_);
+	Entry *best = nullptr;
+	int bestScore = -1;
+	for (Entry &entry : entries_) {
+		if (separate && entry.users > 0) {
+			continue;
+		}
+		// Prefer a cache that already has our shaders. Fragment shaders usually take longer to compile.
+		const int score = (entry.shaders.count(fs) ? 2 : 0) + (entry.shaders.count(vs) ? 1 : 0);
+		if (score > bestScore) {
+			best = &entry;
+			bestScore = score;
+		}
+	}
+	if (!best) {
+		VkPipelineCacheCreateInfo pc{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
+		VkPipelineCache cache = VK_NULL_HANDLE;
+		VkResult res = vkCreatePipelineCache(vulkan_->GetDevice(), &pc, nullptr, &cache);
+		if (res != VK_SUCCESS) {
+			WARN_LOG(Log::G3D, "vkCreatePipelineCache failed (%s), compiling without", VulkanResultToString(res));
+			return VK_NULL_HANDLE;
+		}
+		entries_.push_back(Entry{ cache });
+		best = &entries_.back();
+	}
+	best->users++;
+	if (separate) {
+		best->shaders.insert(vs);
+		best->shaders.insert(fs);
+	}
+	return best->cache;
+}
+
+void VKRPipelineCache::Release(VkPipelineCache cache) {
+	std::lock_guard<std::mutex> guard(mutex_);
+	for (Entry &entry : entries_) {
+		if (entry.cache == cache) {
+			entry.users--;
+			break;
+		}
+	}
+}
+
+void VKRPipelineCache::QueueForDeletion() {
+	vulkan_->Delete().QueueCallback([this](VulkanContext *vulkan) {
+		for (Entry &entry : entries_) {
+			_dbg_assert_(entry.users == 0);
+			vkDestroyPipelineCache(vulkan->GetDevice(), entry.cache, nullptr);
+		}
+		delete this;
+	});
+}
+
 // renderPass is an example of the "compatibility class" or RenderPassType type.
 bool VKRGraphicsPipeline::Create(VulkanContext *vulkan, VkRenderPass compatibleRenderPass, RenderPassType rpType, VkSampleCountFlagBits sampleCount, double scheduleTime, int countToCompile) {
 	PROFILE_THIS_SCOPE("pipeline_create");
@@ -134,12 +194,16 @@ bool VKRGraphicsPipeline::Create(VulkanContext *vulkan, VkRenderPass compatibleR
 	pipe.basePipelineIndex = 0;
 	pipe.subpass = 0;
 
+	VkPipelineCache pipelineCache = desc->pipelineCache ? desc->pipelineCache->Acquire(vs, fs) : VK_NULL_HANDLE;
 	std::unique_lock<std::mutex> compileLock = vulkan->LockShaderCompile();
 	double start = time_now_d();
 	VkPipeline vkpipeline;
-	VkResult result = vkCreateGraphicsPipelines(vulkan->GetDevice(), desc->pipelineCache, 1, &pipe, nullptr, &vkpipeline);
+	VkResult result = vkCreateGraphicsPipelines(vulkan->GetDevice(), pipelineCache, 1, &pipe, nullptr, &vkpipeline);
 	if (compileLock.owns_lock()) {
 		compileLock.unlock();
+	}
+	if (pipelineCache != VK_NULL_HANDLE) {
+		desc->pipelineCache->Release(pipelineCache);
 	}
 
 	double now = time_now_d();
@@ -859,7 +923,7 @@ void VulkanRenderManager::CompileThreadFunc() {
 		// I don't think PowerVR cares though, it doesn't seem to reuse information between the compiles,
 		// so we might want a different splitting algorithm there.
 		// If they can't compile in parallel anyway, use a single task, to not block a lot of worker threads.
-		const bool singleTask = vulkan_->SerializeShaderCompiles();
+		const bool singleTask = vulkan_->GetShaderCompileStrategy() == ShaderCompileStrategy::ONE_AT_A_TIME;
 		for (auto &entry : toCompile) {
 			switch (entry.type) {
 			case CompileQueueEntry::Type::GRAPHICS:

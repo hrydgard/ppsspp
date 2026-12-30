@@ -37,8 +37,10 @@ PipelineManagerVulkan::~PipelineManagerVulkan() {
 	});
 
 	Clear();
-	if (pipelineCache_ != VK_NULL_HANDLE)
-		vulkan_->Delete().QueueDeletePipelineCache(pipelineCache_);
+	if (pipelineCache_) {
+		pipelineCache_->QueueForDeletion();
+		pipelineCache_ = nullptr;
+	}
 	vulkan_ = nullptr;
 }
 
@@ -64,8 +66,10 @@ void PipelineManagerVulkan::InvalidateMSAAPipelines() {
 
 void PipelineManagerVulkan::DeviceLost() {
 	Clear();
-	if (pipelineCache_ != VK_NULL_HANDLE)
-		vulkan_->Delete().QueueDeletePipelineCache(pipelineCache_);
+	if (pipelineCache_) {
+		pipelineCache_->QueueForDeletion();
+		pipelineCache_ = nullptr;
+	}
 	vulkan_ = nullptr;
 }
 
@@ -183,7 +187,7 @@ static std::string CutFromMain(const std::string &str) {
 	return rebuilt;
 }
 
-static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, VkPipelineCache pipelineCache,
+static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, VKRPipelineCache *pipelineCache,
 	VKRPipelineLayout *layout, PipelineFlags pipelineFlags, VkSampleCountFlagBits sampleCount, const VulkanPipelineRasterStateKey &key,
 	const DecVtxFormat *decFmt, const VulkanVertexShader *vs, const VulkanFragmentShader *fs, bool useHwTransform, u32 variantBitmask, bool cacheLoad) {
 	_assert_(fs && vs);
@@ -200,16 +204,7 @@ static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, 
 	VulkanPipeline *vulkanPipeline = new VulkanPipeline();
 	vulkanPipeline->desc = new VKRGraphicsPipelineDesc();
 	VKRGraphicsPipelineDesc *desc = vulkanPipeline->desc;
-#if PPSSPP_PLATFORM(MAC) || PPSSPP_PLATFORM(IOS)
-	// MoltenVK serializes MSL compiles of pipelines that share a VkPipelineCache (its "retrieve shader
-	// library from the cache" time drops from 142ms to 11ms average without one), and all the cache saves
-	// it is SPIR-V to MSL conversion, under a millisecond. On a cold Wipeout Pure start (no shader caches,
-	// Metal's included), rendering blocked on pipelines for 1.2s instead of 2.9s, longest stall 0.3s instead of 1s.
-	desc->pipelineCache = VK_NULL_HANDLE;
-#else
 	desc->pipelineCache = pipelineCache;
-#endif
-
 	desc->fragmentShader = fs->GetModule();
 	desc->vertexShader = vs->GetModule();
 
@@ -363,9 +358,7 @@ static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, 
 
 VulkanPipeline *PipelineManagerVulkan::GetOrCreatePipeline(VulkanRenderManager *renderManager, ShaderManagerVulkan *shaderManager, VKRPipelineLayout *layout, const VulkanPipelineRasterStateKey &rasterKey, const DecVtxFormat *decFmt, VShaderID vid, FShaderID fid, bool useHwTransform, u32 variantBitmask, int multiSampleLevel, bool cacheLoad) {
 	if (!pipelineCache_) {
-		VkPipelineCacheCreateInfo pc{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
-		VkResult res = vkCreatePipelineCache(vulkan_->GetDevice(), &pc, nullptr, &pipelineCache_);
-		_assert_(VK_SUCCESS == res);
+		pipelineCache_ = new VKRPipelineCache(vulkan_);
 	}
 
 	VulkanPipelineKey key{};
