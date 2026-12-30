@@ -425,6 +425,8 @@ static constexpr ConfigSetting generalSettings[] = {
 		.Label(I18NCat::SYSTEM, "Record Audio"),
 	ConfigSetting("ShowSaveLoadIndicator", SETTING(g_Config, bShowSaveLoadIndicator), false, CfgFlag::DEFAULT)
 		.Label(I18NCat::DEVELOPER, "Show indicator when saving/loading"),
+	ConfigSetting("ShowPowerSavingWarning", SETTING(g_Config, bShowPowerSavingWarning), true, CfgFlag::DEFAULT)
+		.Label(I18NCat::SYSTEM, "Warn when battery save mode is on"),
 	ConfigSetting("SaveLoadResetsAVdumping", SETTING(g_Config, bSaveLoadResetsAVdumping), false, CfgFlag::DEFAULT)
 		.Label(I18NCat::SYSTEM, "Reset Recording on Save/Load State"),
 	ConfigSetting("StateSlot", SETTING(g_Config, iCurrentStateSlot), 0, CfgFlag::PER_GAME),

@@ -212,6 +212,7 @@ public:
 	bool bDumpAudio;
 	bool bSaveLoadResetsAVdumping;
 	bool bShowSaveLoadIndicator;
+	bool bShowPowerSavingWarning;  // Only Android tells us about power saving so far.
 	bool bEnableLogging;
 	bool bEnableFileLogging;
 	int iLogOutputTypes;  // enum class LogOutput

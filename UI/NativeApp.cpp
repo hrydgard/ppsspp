@@ -1708,7 +1708,9 @@ bool HandleGlobalMessage(UIMessage message, const std::string &value) {
 		return true;
 	}
 	else if (message == UIMessage::POWER_SAVING) {
-		if (value != "false") {
+		const bool powerSaving = value != "false";
+		// Android can send this again without a change, so only warn when it turns on.
+		if (powerSaving && !Core_GetPowerSaving() && g_Config.bShowPowerSavingWarning) {
 			auto sy = GetI18NCategory(I18NCat::SYSTEM);
 #if PPSSPP_PLATFORM(ANDROID)
 			g_OSD.Show(OSDType::MESSAGE_WARNING, sy->T("WARNING: Android battery save mode is on"), 2.0f, "core_powerSaving");
@@ -1716,7 +1718,7 @@ bool HandleGlobalMessage(UIMessage message, const std::string &value) {
 			g_OSD.Show(OSDType::MESSAGE_WARNING, sy->T("WARNING: Battery save mode is on"), 2.0f, "core_powerSaving");
 #endif
 		}
-		Core_SetPowerSaving(value != "false");
+		Core_SetPowerSaving(powerSaving);
 		return true;
 	}
 	else if (message == UIMessage::PERMISSION_GRANTED && value == "storage") {
