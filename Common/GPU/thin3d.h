@@ -359,6 +359,8 @@ public:
 		PVR_MISSING_PASS_DEPENDENCY = 22,
 		PVR_SHADER_COMPILE_RACE = 23,
 		WINDOW_ALPHA_SHOWN = 24,  // Not the GPU: the system compositor blends our window with the backbuffer's alpha.
+		ADRENO_PIPELINE_CREATE_RACE = 25,  // Only worked around in headless.
+		ADRENO_PIPELINE_CACHE_RACE = 26,
 		MAX_BUG,
 	};
 

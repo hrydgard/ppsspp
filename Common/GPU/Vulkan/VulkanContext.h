@@ -174,6 +174,15 @@ private:
 	int deleteCount_ = 0;
 };
 
+// How we may create shader modules and pipelines without running into driver bugs or locks.
+// All but ONE_AT_A_TIME compile on several threads.
+enum class ShaderCompileStrategy {
+	SHARED_CACHE,     // All pipelines use the same VkPipelineCache.
+	SEPARATE_CACHES,  // A VkPipelineCache is only used by one pipeline compile at a time, see VKRPipelineCache.
+	NO_CACHE,         // No VkPipelineCache.
+	ONE_AT_A_TIME,    // Hold LockShaderCompile() for every shader module and pipeline.
+};
+
 // VulkanContext manages the device and swapchain, and deferred deletion of objects.
 class VulkanContext {
 public:
@@ -257,15 +266,15 @@ public:
 	VkFence CreateFence(bool presignalled);
 	bool CreateShaderModule(const std::vector<uint32_t> &spirv, VkShaderModule *shaderModule, const char *tag);
 
-	// Hold the result while creating shader modules and pipelines. It only locks with Bugs::PVR_SHADER_COMPILE_RACE.
+	ShaderCompileStrategy GetShaderCompileStrategy() const {
+		return shaderCompileStrategy_;
+	}
+	void SetShaderCompileStrategy(ShaderCompileStrategy strategy) {
+		shaderCompileStrategy_ = strategy;
+	}
+	// Hold the result while creating shader modules and pipelines. It only locks with ONE_AT_A_TIME.
 	std::unique_lock<std::mutex> LockShaderCompile() {
-		return serializeShaderCompiles_ ? std::unique_lock<std::mutex>(shaderCompileMutex_) : std::unique_lock<std::mutex>();
-	}
-	bool SerializeShaderCompiles() const {
-		return serializeShaderCompiles_;
-	}
-	void SetSerializeShaderCompiles(bool serialize) {
-		serializeShaderCompiles_ = serialize;
+		return shaderCompileStrategy_ == ShaderCompileStrategy::ONE_AT_A_TIME ? std::unique_lock<std::mutex>(shaderCompileMutex_) : std::unique_lock<std::mutex>();
 	}
 
 	void BeginFrame(VkCommandBuffer firstCommandBuffer);
@@ -555,7 +564,7 @@ private:
 	bool ownsInstance_ = true;
 	bool ownsDevice_ = true;
 
-	bool serializeShaderCompiles_ = false;
+	ShaderCompileStrategy shaderCompileStrategy_ = ShaderCompileStrategy::SHARED_CACHE;
 	std::mutex shaderCompileMutex_;
 
 	std::string init_error_;

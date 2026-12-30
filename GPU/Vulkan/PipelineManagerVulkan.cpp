@@ -37,8 +37,10 @@ PipelineManagerVulkan::~PipelineManagerVulkan() {
 	});
 
 	Clear();
-	if (pipelineCache_ != VK_NULL_HANDLE)
-		vulkan_->Delete().QueueDeletePipelineCache(pipelineCache_);
+	if (pipelineCache_) {
+		pipelineCache_->QueueForDeletion();
+		pipelineCache_ = nullptr;
+	}
 	vulkan_ = nullptr;
 }
 
@@ -64,8 +66,10 @@ void PipelineManagerVulkan::InvalidateMSAAPipelines() {
 
 void PipelineManagerVulkan::DeviceLost() {
 	Clear();
-	if (pipelineCache_ != VK_NULL_HANDLE)
-		vulkan_->Delete().QueueDeletePipelineCache(pipelineCache_);
+	if (pipelineCache_) {
+		pipelineCache_->QueueForDeletion();
+		pipelineCache_ = nullptr;
+	}
 	vulkan_ = nullptr;
 }
 
@@ -183,7 +187,7 @@ static std::string CutFromMain(const std::string &str) {
 	return rebuilt;
 }
 
-static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, VkPipelineCache pipelineCache,
+static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, VKRPipelineCache *pipelineCache,
 	VKRPipelineLayout *layout, PipelineFlags pipelineFlags, VkSampleCountFlagBits sampleCount, const VulkanPipelineRasterStateKey &key,
 	const DecVtxFormat *decFmt, const VulkanVertexShader *vs, const VulkanFragmentShader *fs, bool useHwTransform, u32 variantBitmask, bool cacheLoad) {
 	_assert_(fs && vs);
@@ -200,16 +204,7 @@ static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, 
 	VulkanPipeline *vulkanPipeline = new VulkanPipeline();
 	vulkanPipeline->desc = new VKRGraphicsPipelineDesc();
 	VKRGraphicsPipelineDesc *desc = vulkanPipeline->desc;
-#if PPSSPP_PLATFORM(MAC) || PPSSPP_PLATFORM(IOS)
-	// MoltenVK serializes MSL compiles of pipelines that share a VkPipelineCache (its "retrieve shader
-	// library from the cache" time drops from 142ms to 11ms average without one), and all the cache saves
-	// it is SPIR-V to MSL conversion, under a millisecond. On a cold Wipeout Pure start (no shader caches,
-	// Metal's included), rendering blocked on pipelines for 1.2s instead of 2.9s, longest stall 0.3s instead of 1s.
-	desc->pipelineCache = VK_NULL_HANDLE;
-#else
 	desc->pipelineCache = pipelineCache;
-#endif
-
 	desc->fragmentShader = fs->GetModule();
 	desc->vertexShader = vs->GetModule();
 
@@ -363,9 +358,7 @@ static VulkanPipeline *CreateVulkanPipeline(VulkanRenderManager *renderManager, 
 
 VulkanPipeline *PipelineManagerVulkan::GetOrCreatePipeline(VulkanRenderManager *renderManager, ShaderManagerVulkan *shaderManager, VKRPipelineLayout *layout, const VulkanPipelineRasterStateKey &rasterKey, const DecVtxFormat *decFmt, VShaderID vid, FShaderID fid, bool useHwTransform, u32 variantBitmask, int multiSampleLevel, bool cacheLoad) {
 	if (!pipelineCache_) {
-		VkPipelineCacheCreateInfo pc{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
-		VkResult res = vkCreatePipelineCache(vulkan_->GetDevice(), &pc, nullptr, &pipelineCache_);
-		_assert_(VK_SUCCESS == res);
+		pipelineCache_ = new VKRPipelineCache(vulkan_);
 	}
 
 	VulkanPipelineKey key{};
@@ -611,15 +604,6 @@ std::string VulkanPipelineKey::GetDescription(DebugShaderStringType stringType) 
 	}
 }
 
-// For some reason this struct is only defined in the spec, not in the headers.
-struct VkPipelineCacheHeader {
-	uint32_t headerSize;
-	VkPipelineCacheHeaderVersion version;
-	uint32_t vendorId;
-	uint32_t deviceId;
-	uint8_t uuid[VK_UUID_SIZE];
-};
-
 struct StoredVulkanPipelineKey {
 	VulkanPipelineRasterStateKey raster;
 	VShaderID vShaderID;
@@ -637,29 +621,9 @@ struct StoredVulkanPipelineKey {
 
 // If you're looking for how to invalidate the cache, bump SHADER_CACHE_VERSION in ShaderCommon.h.
 // (Header of the same file this is stored in).
-void PipelineManagerVulkan::SavePipelineCache(FILE *file, bool saveRawPipelineCache, ShaderManagerVulkan *shaderManager, Draw::DrawContext *drawContext) {
+void PipelineManagerVulkan::SavePipelineCache(FILE *file, ShaderManagerVulkan *shaderManager, Draw::DrawContext *drawContext) {
 	VulkanRenderManager *rm = (VulkanRenderManager *)drawContext->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
 	VulkanQueueRunner *queueRunner = rm->GetQueueRunner();
-
-	size_t dataSize = 0;
-	uint32_t size;
-
-	if (saveRawPipelineCache) {
-		// WARNING: See comment in LoadCache before using this path.
-		VkResult result = vkGetPipelineCacheData(vulkan_->GetDevice(), pipelineCache_, &dataSize, nullptr);
-		uint32_t size = (uint32_t)dataSize;
-		if (result != VK_SUCCESS) {
-			size = 0;
-			fwrite(&size, sizeof(size), 1, file);
-			return;
-		}
-		auto buffer = std::make_unique<uint8_t[]>(dataSize);
-		vkGetPipelineCacheData(vulkan_->GetDevice(), pipelineCache_, &dataSize, buffer.get());
-		size = (uint32_t)dataSize;
-		fwrite(&size, sizeof(size), 1, file);
-		fwrite(buffer.get(), 1, size, file);
-		NOTICE_LOG(Log::G3D, "Saved Vulkan pipeline cache (%d bytes).", (int)size);
-	}
 
 	int64_t seekPosOnFailure = File::Ftell(file);
 
@@ -685,7 +649,7 @@ void PipelineManagerVulkan::SavePipelineCache(FILE *file, bool saveRawPipelineCa
 	});
 
 	// Write the number of pipelines.
-	size = (uint32_t)keys.size();
+	uint32_t size = (uint32_t)keys.size();
 	fwrite(&size, sizeof(size), 1, file);
 
 	// Write the pipelines.
@@ -696,61 +660,11 @@ void PipelineManagerVulkan::SavePipelineCache(FILE *file, bool saveRawPipelineCa
 	NOTICE_LOG(Log::G3D, "Saved Vulkan pipeline ID cache (%d unique pipelines/%d).", (int)keys.size(), (int)pipelines_.size());
 }
 
-bool PipelineManagerVulkan::LoadPipelineCache(FILE *file, bool loadRawPipelineCache, ShaderManagerVulkan *shaderManager, Draw::DrawContext *drawContext, VKRPipelineLayout *layout, int multiSampleLevel) {
+bool PipelineManagerVulkan::LoadPipelineCache(FILE *file, ShaderManagerVulkan *shaderManager, Draw::DrawContext *drawContext, VKRPipelineLayout *layout, int multiSampleLevel) {
 	VulkanRenderManager *rm = (VulkanRenderManager *)drawContext->GetNativeObject(Draw::NativeObject::RENDER_MANAGER);
 	VulkanQueueRunner *queueRunner = rm->GetQueueRunner();
 
 	uint32_t size = 0;
-	if (loadRawPipelineCache) {
-		NOTICE_LOG(Log::G3D, "WARNING: Using the badly tested raw pipeline cache path!!!!");
-		// WARNING: Do not use this path until after reading and implementing https://zeux.io/2019/07/17/serializing-pipeline-cache/ !
-		bool success = fread(&size, sizeof(size), 1, file) == 1;
-		if (!size || !success) {
-			WARN_LOG(Log::G3D, "Zero-sized Vulkan pipeline cache.");
-			return true;
-		}
-		auto buffer = std::make_unique<uint8_t[]>(size);
-		success = fread(buffer.get(), 1, size, file) == size;
-		// Verify header.
-		VkPipelineCacheHeader *header = (VkPipelineCacheHeader *)buffer.get();
-		if (!success || header->version != VK_PIPELINE_CACHE_HEADER_VERSION_ONE) {
-			// Bad header, don't do anything.
-			WARN_LOG(Log::G3D, "Bad Vulkan pipeline cache header - ignoring");
-			return false;
-		}
-		if (0 != memcmp(header->uuid, vulkan_->GetPhysicalDeviceProperties().properties.pipelineCacheUUID, VK_UUID_SIZE)) {
-			// Wrong hardware/driver/etc.
-			WARN_LOG(Log::G3D, "Bad Vulkan pipeline cache UUID - ignoring");
-			return false;
-		}
-
-		VkPipelineCacheCreateInfo pc{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
-		pc.pInitialData = buffer.get();
-		pc.initialDataSize = size;
-		pc.flags = 0;
-		VkPipelineCache cache;
-		VkResult res = vkCreatePipelineCache(vulkan_->GetDevice(), &pc, nullptr, &cache);
-		if (res != VK_SUCCESS) {
-			return false;
-		}
-		if (!pipelineCache_) {
-			pipelineCache_ = cache;
-		} else {
-			vkMergePipelineCaches(vulkan_->GetDevice(), pipelineCache_, 1, &cache);
-		}
-		NOTICE_LOG(Log::G3D, "Loaded Vulkan binary pipeline cache (%d bytes).", (int)size);
-		// Note that after loading the cache, it's still a good idea to pre-create the various pipelines.
-	} else {
-		if (!pipelineCache_) {
-			VkPipelineCacheCreateInfo pc{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
-			VkResult res = vkCreatePipelineCache(vulkan_->GetDevice(), &pc, nullptr, &pipelineCache_);
-			if (res != VK_SUCCESS) {
-				WARN_LOG(Log::G3D, "vkCreatePipelineCache failed (%08x), highly unexpected", (u32)res);
-				return false;
-			}
-		}
-	}
-
 	// Read the number of pipelines.
 	bool failed = fread(&size, sizeof(size), 1, file) != 1;
 

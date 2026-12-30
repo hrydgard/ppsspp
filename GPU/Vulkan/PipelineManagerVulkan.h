@@ -102,14 +102,14 @@ public:
 	std::vector<std::string> DebugGetObjectIDs(DebugShaderType type) const;
 
 	// Saves data for faster creation next time.
-	void SavePipelineCache(FILE *file, bool saveRawPipelineCache, ShaderManagerVulkan *shaderManager, Draw::DrawContext *drawContext);
-	bool LoadPipelineCache(FILE *file, bool loadRawPipelineCache, ShaderManagerVulkan *shaderManager, Draw::DrawContext *drawContext, VKRPipelineLayout *layout, int multiSampleLevel);
+	void SavePipelineCache(FILE *file, ShaderManagerVulkan *shaderManager, Draw::DrawContext *drawContext);
+	bool LoadPipelineCache(FILE *file, ShaderManagerVulkan *shaderManager, Draw::DrawContext *drawContext, VKRPipelineLayout *layout, int multiSampleLevel);
 
 	// For analysis only.
 	const DenseHashMap<VulkanPipelineKey, VulkanPipeline *> &GetPipelines() const { return pipelines_; }
 
 private:
 	DenseHashMap<VulkanPipelineKey, VulkanPipeline *> pipelines_;
-	VkPipelineCache pipelineCache_ = VK_NULL_HANDLE;
+	VKRPipelineCache *pipelineCache_ = nullptr;
 	VulkanContext *vulkan_;
 };

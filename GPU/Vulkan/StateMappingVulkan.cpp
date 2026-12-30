@@ -197,7 +197,8 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 			}
 
 			// Workaround proposed in #10421, for bug where the color write mask is not applied correctly on Adreno.
-			if ((gstate.pmskc & 0x00FFFFFF) == 0x00FFFFFF && g_Config.bVendorBugChecksEnabled && draw_->GetBugs().Has(Draw::Bugs::COLORWRITEMASK_BROKEN_WITH_DEPTHTEST)) {
+			const bool colorWriteMaskBroken = g_Config.bVendorBugChecksEnabled && draw_->GetBugs().Has(Draw::Bugs::COLORWRITEMASK_BROKEN_WITH_DEPTHTEST);
+			if ((gstate.pmskc & 0x00FFFFFF) == 0x00FFFFFF && colorWriteMaskBroken) {
 				key.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
 				if (!key.blendEnable) {
 					bool writeAlpha = maskState.channelMask & 8;
@@ -209,6 +210,16 @@ void DrawEngineVulkan::ConvertStateToVulkanKey(FramebufferManagerVulkan &fbManag
 				key.blendOpColor = VK_BLEND_OP_ADD;
 				key.srcColor = VK_BLEND_FACTOR_ZERO;
 				key.destColor = VK_BLEND_FACTOR_ONE;
+			} else if (colorWriteMaskBroken && framebufferManager_->BlendedInPass() && !key.blendEnable && !key.logicOpEnable) {
+				// Unblended draws after blended ones have the same problem, whatever the mask: blocks where they fail
+				// the depth test turn black (#23412). Blending avoids it, here with factors that change nothing.
+				key.blendEnable = true;
+				key.blendOpColor = VK_BLEND_OP_ADD;
+				key.blendOpAlpha = VK_BLEND_OP_ADD;
+				key.srcColor = VK_BLEND_FACTOR_ONE;
+				key.srcAlpha = VK_BLEND_FACTOR_ONE;
+				key.destColor = VK_BLEND_FACTOR_ZERO;
+				key.destAlpha = VK_BLEND_FACTOR_ZERO;
 			}
 		}
 
@@ -387,6 +398,9 @@ void DrawEngineVulkan::BindShaderBlendTex() {
 	framebufferManager_->DiscardDepthCopy();
 	if (!gstate.isModeClear() && gstate.isDepthTestEnabled() && gstate.isDepthWriteEnabled() && gstate.getDepthTestFunction() != GE_COMP_EQUAL) {
 		framebufferManager_->NotifyDepthWritten();
+	}
+	if (pipelineKey_.blendEnable) {
+		framebufferManager_->NotifyBlended();
 	}
 }
 
