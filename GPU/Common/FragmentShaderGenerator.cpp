@@ -220,7 +220,7 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 
 	if (compat.shaderLanguage == ShaderLanguage::GLSL_VULKAN) {
 		if (useDiscardStencilBugWorkaround && !writeDepth) {
-			WRITE(p, "layout (depth_unchanged) out float gl_FragDepth;\n");
+			WRITE(p, "layout (%s) out float gl_FragDepth;\n", id.Bit(FS_BIT_NUDGE_DEPTH) ? "depth_greater" : "depth_unchanged");
 		}
 
 		WRITE(p, "layout (std140, set = 0, binding = %d) uniform baseUBO {\n%s};\n", DRAW_BINDING_DYNUBO_BASE, ub_baseStr);
@@ -1395,7 +1395,9 @@ bool GenerateFragmentShader(const FShaderID &id, char *buffer, const ShaderLangu
 		// when only stencil is used. The exact situation seems to vary by driver.
 		// Writing depth prevents the bug for both vendors, even with depth_unchanged specified.
 		// This doesn't make a ton of sense, but empirically does work.
-		WRITE(p, "  gl_FragDepth = gl_FragCoord.z;\n");
+		// The nudge is a 24-bit depth step, 1/256 of the PSP's (see ComputeFragmentShaderID). These draws don't write
+		// depth, so it only affects the test.
+		WRITE(p, "  gl_FragDepth = gl_FragCoord.z%s;\n", id.Bit(FS_BIT_NUDGE_DEPTH) ? " + (1.0 / 16777216.0)" : "");
 	}
 
 	if (shaderDepthEqual) {

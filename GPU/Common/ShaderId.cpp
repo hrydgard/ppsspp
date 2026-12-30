@@ -267,6 +267,7 @@ std::string FShaderID::Description(bool includeID) const {
 	else if (ColorTest()) desc.C("ColorTest ").W(alphaTestFuncs[ColorTestFunc()]).C(" ");  // first 4 match
 	if (Bit(FS_BIT_TEST_DISCARD_TO_ZERO)) desc.C("TestDiscardToZero ");
 	if (Bit(FS_BIT_NO_DEPTH_CANNOT_DISCARD_STENCIL)) desc.C("StencilDiscardWorkaround ");
+	if (Bit(FS_BIT_NUDGE_DEPTH)) desc.C("NudgeDepth ");
 	int logicMode = Bits(FS_BIT_REPLACE_LOGIC_OP, 4);
 	if ((logicMode != GE_LOGIC_COPY) && !Bit(FS_BIT_CLEARMODE)) desc.C("RLogic(").W(logicFuncs[logicMode]).C(")");
 	if (Bit(FS_BIT_SAMPLE_ARRAY_TEXTURE)) desc.C("TexArray ");
@@ -432,11 +433,21 @@ void ComputeFragmentShaderID(FShaderID *id_out, const ComputedPipelineState &pip
 		// Single pass stereo isn't in the ID: it's a use flag, and changing those clears all shaders.
 
 		if (g_Config.bVendorBugChecksEnabled) {
+			const bool testDiscards = (id.AlphaTest() || id.ColorTest()) && !id.Bit(FS_BIT_TEST_DISCARD_TO_ZERO);
 			if (bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO) || bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_MALI)) {
-				// On Adreno, the workaround is safe, so we do simple checks.
-				bool stencilWithoutDepth = (!gstate.isDepthTestEnabled() || !gstate.isDepthWriteEnabled()) && !IsStencilTestOutputDisabled();
-				if (stencilWithoutDepth) {
-					id.SetBit(FS_BIT_NO_DEPTH_CANNOT_DISCARD_STENCIL, stencilWithoutDepth);
+				// Only for shaders that discard, as writing gl_FragDepth turns off early depth testing.
+				const bool discards = testDiscards || id.Bit(FS_BIT_MINMAX_DISCARD) || id.Bit(FS_BIT_SHADER_DEPTH_EQUAL);
+				const bool stencilWithoutDepth = (!gstate.isDepthTestEnabled() || !gstate.isDepthWriteEnabled()) && !IsStencilTestOutputDisabled();
+				if (discards && stencilWithoutDepth) {
+					id.SetBit(FS_BIT_NO_DEPTH_CANNOT_DISCARD_STENCIL);
+					// On an Adreno 506, gl_FragCoord.z is a 24-bit step below the depth the rasterizer writes on some
+					// pixels (about 8%), and exact on the rest. Passes over the same surface then failed their GEQUAL
+					// test in stripes (Naruto Shippuden: Ultimate Ninja Impact's ground). LESS would pass there, when it
+					// shouldn't. The other tests are right as it is, or for EQUAL, can't be fixed.
+					const GEComparison func = gstate.getDepthTestFunction();
+					if (bugs.Has(Draw::Bugs::NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO) && !IsDepthTestEffectivelyDisabled() && (func == GE_COMP_GEQUAL || func == GE_COMP_LESS)) {
+						id.SetBit(FS_BIT_NUDGE_DEPTH);
+					}
 				}
 			}
 			if (bugs.Has(Draw::Bugs::ADRENO_DISCARD_DEPTH_REJECTED)) {
@@ -444,8 +455,7 @@ void ComputeFragmentShaderID(FShaderID *id_out, const ComputedPipelineState &pip
 				// the less common direction that fails: gl_FragCoord.z isn't always exactly the depth the draw would
 				// have written, which broke alpha tested GEQUAL text drawn over a dialog box in through mode.
 				const GEComparison func = gstate.getDepthTestFunction();
-				bool discards = (id.AlphaTest() || id.ColorTest()) && !id.Bit(FS_BIT_TEST_DISCARD_TO_ZERO);
-				if (discards && (func == GE_COMP_LESS || func == GE_COMP_LEQUAL) && !IsDepthTestEffectivelyDisabled() && gstate.isDepthWriteEnabled()) {
+				if (testDiscards && (func == GE_COMP_LESS || func == GE_COMP_LEQUAL) && !IsDepthTestEffectivelyDisabled() && gstate.isDepthWriteEnabled()) {
 					id.SetBit(FS_BIT_NO_DEPTH_CANNOT_DISCARD_STENCIL);
 				}
 			}
