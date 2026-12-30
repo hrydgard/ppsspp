@@ -1936,14 +1936,6 @@ void Config::Load(const char *iniFileName, const char *controllerIniFilename) {
 	if (iMaxRecent == 0)
 		iMaxRecent = 60;
 
-	// Fix JIT setting if no longer available.
-	if (!System_GetPropertyBool(SYSPROP_CAN_JIT)) {
-		if (iCpuCore == (int)CPUCore::JIT || iCpuCore == (int)CPUCore::JIT_IR) {
-			WARN_LOG(Log::Config, "Forcing JIT off due to unavailablility");
-			iCpuCore = (int)CPUCore::IR_INTERPRETER;
-		}
-	}
-
 	// The ini keeps the old default URL, so move it to the new one. A URL the user set stays.
 	if (sAdhocServerListUrl == ADHOC_SERVER_LIST_URL_STATIC) {
 		sAdhocServerListUrl = ADHOC_SERVER_LIST_URL;
@@ -2014,13 +2006,6 @@ void Config::Load(const char *iniFileName, const char *controllerIniFilename) {
 	for (const auto& it : postShaderChain->ToMap()) {
 		if (it.second != "Off")
 			vPostShaderNames.push_back(it.second);
-	}
-
-	// Force JIT setting to a valid value for the current system configuration.
-	if (!System_GetPropertyBool(SYSPROP_CAN_JIT)) {
-		if (g_Config.iCpuCore == (int)CPUCore::JIT || g_Config.iCpuCore == (int)CPUCore::JIT_IR) {
-			g_Config.iCpuCore = (int)CPUCore::IR_INTERPRETER;
-		}
 	}
 
 	CheckForUpdate();
@@ -2095,8 +2080,6 @@ bool Config::Save(const char *saveReason) {
 			SaveGameConfig(gameId_, "");  // we don't pass a title, it was stored in the ini the first time.
 		}
 
-		PreSaveCleanup();
-
 		g_recentFiles.Clean();
 		IniFile iniFile;
 		if (!iniFile.Load(iniFilename_)) {
@@ -2107,6 +2090,7 @@ bool Config::Save(const char *saveReason) {
 		bFirstRun = false;
 
 		// Do the writing.
+		PreSaveCleanup();
 		for (const ConfigSectionMeta &meta : g_sectionMeta) {
 			Section *section = iniFile.GetOrCreateSection(meta.section);
 			ConfigBlock *configBlock = meta.configBlock;
@@ -2123,6 +2107,7 @@ bool Config::Save(const char *saveReason) {
 				meta.settings[j].WriteToIniSection(configBlock, section);
 			}
 		}
+		PostSaveCleanup();
 
 		Section *recent = iniFile.GetOrCreateSection("Recent");
 		recent->Set("MaxRecent", iMaxRecent);
@@ -2200,8 +2185,6 @@ bool Config::Save(const char *saveReason) {
 			}
 			INFO_LOG(Log::Config, "Controller config saved: %s", controllerIniFilename_.c_str());
 		}
-
-		PostSaveCleanup();
 	} else {
 		INFO_LOG(Log::Config, "Not saving config");
 	}
@@ -2225,9 +2208,11 @@ void Config::PostLoadCleanup() {
 		iCpuCore = (int)CPUCore::JIT;
 	}
 
-	// Override ppsspp.ini JIT value to prevent crashing
+	// Override ppsspp.ini JIT value to prevent crashing. PreSaveCleanup() puts it back, so that JIT is
+	// used again if it's available the next time. Nothing before this may force it off.
 	jitForcedOff = DefaultCpuCore() != (int)CPUCore::JIT && (g_Config.iCpuCore == (int)CPUCore::JIT || g_Config.iCpuCore == (int)CPUCore::JIT_IR);
 	if (jitForcedOff) {
+		WARN_LOG(Log::Config, "Forcing JIT off due to unavailability");
 		iCpuCore = (int)CPUCore::IR_INTERPRETER;
 	}
 
@@ -2567,6 +2552,7 @@ bool Config::SaveGameConfig(const std::string &gameId, std::string_view titleFor
 			}
 		}
 	}
+	PostSaveCleanup();
 
 	Section *postShaderSetting = iniFile.GetOrCreateSection("PostShaderSetting");
 	postShaderSetting->Clear();
@@ -2586,8 +2572,6 @@ bool Config::SaveGameConfig(const std::string &gameId, std::string_view titleFor
 	iniFile.Save(fullIniFilePath);
 
 	INFO_LOG(Log::Config, "Game-specific config saved: '%s'", fullIniFilePath.c_str());
-
-	PostSaveCleanup();
 	return true;
 }
 
@@ -2626,6 +2610,10 @@ bool Config::LoadGameConfig(const std::string &gameId) {
 		if (v != "Off")
 			vPostShaderNames.push_back(v);
 	}
+
+	// Undo forcing the JIT off, in case the game's ini doesn't have the CPU core. PostLoadCleanup() redoes it.
+	PreSaveCleanup();
+	jitForcedOff = false;
 
 	for (const ConfigSectionMeta &meta : g_sectionMeta) {
 		Section *section = iniFile.GetSection(meta.section);

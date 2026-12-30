@@ -98,6 +98,7 @@
 #include "Common/UI/ScreenManager.h"
 #include "Core/Config.h"
 #include "Core/ConfigSettings.h"
+#include "Core/Instance.h"
 #include "Core/ELF/ParamSFO.h"
 #include "Core/HW/StereoResampler.h"
 #include "Core/HW/SasReverb.h"
@@ -192,6 +193,9 @@ Path UnitTestTempPath(const char *name) {
 	return Path(name);
 }
 
+// Lets tests act as a device that doesn't allow JIT.
+static bool g_canJit = true;
+
 std::string System_GetProperty(SystemProperty prop) { return ""; }
 std::vector<std::string> System_GetPropertyStringVec(SystemProperty prop) { return std::vector<std::string>(); }
 int64_t System_GetPropertyInt(SystemProperty prop) {
@@ -203,7 +207,7 @@ float System_GetPropertyFloat(SystemProperty prop) {
 bool System_GetPropertyBool(SystemProperty prop) {
 	switch (prop) {
 	case SYSPROP_CAN_JIT:
-		return true;
+		return g_canJit;
 	case SYSPROP_IS_HEADLESS:
 		// Log failed asserts instead of popping up a dialog box.
 		return true;
@@ -5643,6 +5647,92 @@ static bool TestDualShockReports() {
 }
 #endif
 
+static int ReadIniCpuCore(const Path &path) {
+	IniFile iniFile;
+	int cpuCore = -1;
+	if (iniFile.Load(path)) {
+		iniFile.GetOrCreateSection("CPU")->Get("CPUCore", &cpuCore);
+	}
+	return cpuCore;
+}
+
+// A run where JIT isn't available must not change the setting in the ini files.
+static bool CheckConfigJitUnavailable(const Path &dir) {
+	const int JIT = (int)CPUCore::JIT;
+	const int IR = (int)CPUCore::IR_INTERPRETER;
+	const Path ini = dir / "ppsspp.ini";
+	const Path gameIni = dir / "TEST00001_ppsspp.ini";
+	// No version check, it would access the network.
+	const std::string general = "[General]\nCheckForNewVersion = False\n";
+
+	g_canJit = false;
+	EXPECT_TRUE(File::WriteStringToFile(true, general + "[CPU]\nCPUCore = 1\n", ini));
+	g_Config.Load();
+	EXPECT_EQ_INT(g_Config.iCpuCore, IR);
+	EXPECT_TRUE(g_Config.Save("test"));
+	EXPECT_EQ_INT(g_Config.iCpuCore, IR);
+	EXPECT_EQ_INT(ReadIniCpuCore(ini), JIT);
+
+	// A game's ini that doesn't have the setting.
+	EXPECT_TRUE(File::WriteStringToFile(true, "[Graphics]\nFrameSkip = 0\n", gameIni));
+	EXPECT_TRUE(g_Config.LoadGameConfig("TEST00001"));
+	EXPECT_EQ_INT(g_Config.iCpuCore, IR);
+	EXPECT_TRUE(g_Config.Save("test"));
+	EXPECT_EQ_INT(g_Config.iCpuCore, IR);
+	EXPECT_EQ_INT(ReadIniCpuCore(gameIni), JIT);
+	g_Config.UnloadGameConfig();
+	EXPECT_EQ_INT(g_Config.iCpuCore, IR);
+	EXPECT_EQ_INT(ReadIniCpuCore(ini), JIT);
+
+	// A failed save must not leave the JIT on: a directory is in the way of the file.
+	EXPECT_TRUE(File::Delete(ini));
+	EXPECT_TRUE(File::CreateDir(ini));
+	EXPECT_FALSE(g_Config.Save("test"));
+	EXPECT_EQ_INT(g_Config.iCpuCore, IR);
+	EXPECT_TRUE(File::DeleteDir(ini));
+
+	// JIT is back.
+	g_canJit = true;
+	EXPECT_TRUE(File::WriteStringToFile(true, general + "[CPU]\nCPUCore = 1\n", ini));
+	g_Config.Load();
+	EXPECT_EQ_INT(g_Config.iCpuCore, JIT);
+
+	// The IR interpreter as the user's own choice stays, with or without JIT.
+	EXPECT_TRUE(File::WriteStringToFile(true, general + "[CPU]\nCPUCore = 2\n", ini));
+	for (bool canJit : { false, true }) {
+		g_canJit = canJit;
+		g_Config.Load();
+		EXPECT_EQ_INT(g_Config.iCpuCore, IR);
+		EXPECT_TRUE(g_Config.Save("test"));
+		EXPECT_EQ_INT(ReadIniCpuCore(ini), IR);
+	}
+	return true;
+}
+
+static bool TestConfigJitUnavailable() {
+	const Path dir = UnitTestTempPath("ppsspp_unittest_config");
+	File::DeleteDirRecursively(dir);
+	EXPECT_TRUE(File::CreateFullPath(dir));
+
+	// Only the first instance saves its config, and the real counter would see a running PPSSPP.
+	const uint8_t oldID = PPSSPP_ID;
+	const bool oldUpdated = g_Config.bUpdatedInstanceCounter;
+	PPSSPP_ID = 1;
+	g_Config.bUpdatedInstanceCounter = true;
+	g_Config.Init();
+	g_Config.SetSearchPath(dir);
+
+	const bool success = CheckConfigJitUnavailable(dir);
+
+	g_canJit = true;
+	g_Config.bSaveSettings = false;
+	g_Config.SetSearchPath(Path());
+	g_Config.bUpdatedInstanceCounter = oldUpdated;
+	PPSSPP_ID = oldID;
+	File::DeleteDirRecursively(dir);
+	return success;
+}
+
 static bool TestRenameReplace() {
 	const Path src("unittest_rename_src.tmp");
 	const Path dest("unittest_rename_dest.tmp");
@@ -5807,6 +5897,8 @@ TestItem availableTests[] = {
 	TEST_ITEM(DualShockReports),
 #endif
 	TEST_ITEM(RenameReplace),
+	// Last, since it loads configs over the global one.
+	TEST_ITEM(ConfigJitUnavailable),
 };
 
 int main(int argc, const char *argv[]) {
