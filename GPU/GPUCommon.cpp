@@ -259,6 +259,31 @@ int GPUCommon::EstimateFillCycles(GEPrimitiveType prim, const void *verts, const
 	return (int)((float)usToCycles(PowerScaleFromDefaultClock(1000)) * ns / 1000000.0f);
 }
 
+// Measured on a PSP (pspautotests gpu/timing/transfertiming): a cost per transfer, and one per started burst of
+// four 16-byte units in each row, so rows that aren't aligned can take a burst more. This is within 4% on average,
+// and at most 30% off (for 16-byte rows).
+int GPUCommon::EstimateTransferCycles(u32 src, u32 dst, int width, int height, int bpp) {
+	// In nanoseconds at 222/111MHz, scaled from measurements at 333/166.
+	struct Rate { int transfer, burst; };
+	static const Rate rates[2][2] = {
+		{ { 1320, 507 }, { 1695, 355 } },  // RAM to RAM, RAM to VRAM
+		{ { 885, 215 }, { 240, 267 } },  // VRAM to RAM, VRAM to VRAM
+	};
+	const bool fromVRAM = Memory::IsVRAMAddress(src);
+	const Rate &rate = rates[fromVRAM ? 1 : 0][Memory::IsVRAMAddress(dst) ? 1 : 0];
+
+	const int rowBytes = width * bpp;
+	int units = ((src & 15) + rowBytes + 15) / 16;
+	if (fromVRAM) {
+		// From RAM, the destination's alignment makes no difference.
+		units = std::max(units, (int)((dst & 15) + rowBytes + 15) / 16);
+	}
+	const int bursts = (units + 3) / 4;
+	const float ns = (float)rate.transfer + (float)height * (float)bursts * (float)rate.burst;
+	// The GE speeds up with the rest of the system.
+	return (int)((float)usToCycles(PowerScaleFromDefaultClock(1000)) * ns / 1000000.0f);
+}
+
 // How many flips a video range stays known after the last frame written to it.
 static const int VIDEO_DECIMATE_AGE = 4;
 
@@ -2609,8 +2634,9 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 		}
 	}
 
-	// TODO: Correct timing appears to be 1.9, but erring a bit low since some of our other timing is inaccurate.
-	cyclesExecuted += ((height * width * bpp) * 16) / 10;
+	if (!PSP_CoreParameter().compat.flags().FastEmulatedGPU) {
+		cyclesExecuted += EstimateTransferCycles(src, dst, width, height, bpp);
+	}
 }
 
 // A block copy of a video frame is still a video frame, and games do move them around: Dragon Ball

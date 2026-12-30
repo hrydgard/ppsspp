@@ -227,6 +227,8 @@ public:
 	void Execute_Unknown(u32 op, u32 diff);
 
 	static int EstimatePerVertexCost();
+	// src and dst are the addresses of the first pixel copied.
+	static int EstimateTransferCycles(u32 src, u32 dst, int width, int height, int bpp);
 	// Fill time for a through-mode rectangle draw textured from a decoded video frame, or (when
 	// enabled) a clear. Zero for anything else. We don't model fill rate in general, but a movie
 	// player can be paced by it.
