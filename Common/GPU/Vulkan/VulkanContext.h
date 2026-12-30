@@ -257,7 +257,8 @@ public:
 	VkFence CreateFence(bool presignalled);
 	bool CreateShaderModule(const std::vector<uint32_t> &spirv, VkShaderModule *shaderModule, const char *tag);
 
-	// Hold the result while creating shader modules and pipelines. It only locks with Bugs::PVR_SHADER_COMPILE_RACE.
+	// Hold the result while creating shader modules and pipelines. It only locks with Bugs::PVR_SHADER_COMPILE_RACE,
+	// or in headless with Bugs::ADRENO_PIPELINE_CREATE_RACE.
 	std::unique_lock<std::mutex> LockShaderCompile() {
 		return serializeShaderCompiles_ ? std::unique_lock<std::mutex>(shaderCompileMutex_) : std::unique_lock<std::mutex>();
 	}

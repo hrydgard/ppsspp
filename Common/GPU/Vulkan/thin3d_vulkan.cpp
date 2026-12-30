@@ -28,6 +28,7 @@
 #include "Common/Log.h"
 #include "Common/StringUtils.h"
 #include "Common/System/Display.h"
+#include "Common/System/System.h"
 #include "Common/Math/lin/matrix4x4.h"
 #include "Common/Data/Convert/SmallDataConvert.h"
 #include "Common/GPU/thin3d.h"
@@ -396,7 +397,7 @@ public:
 		DrawContext::CureBug(bug);
 		// The render manager and the context keep their own copies of these.
 		renderManager_.SetSampleShadingBroken(bugs_.Has(Bugs::ADRENO_SAMPLE_SHADING_BROKEN));
-		vulkan_->SetSerializeShaderCompiles(bugs_.Has(Bugs::PVR_SHADER_COMPILE_RACE));
+		vulkan_->SetSerializeShaderCompiles(ShouldSerializeShaderCompiles());
 	}
 	void Wait() override {
 		vkDeviceWaitIdle(vulkan_->GetDevice());
@@ -608,6 +609,13 @@ private:
 	int curIBufferOffset_ = 0;
 
 	VKRPipelineLayout *pipelineLayout_ = nullptr;
+	// The Adreno bug hasn't been reported from the app, and the lock makes pipelines take longer to be ready, so
+	// only headless works around it, to get the same image from every run.
+	bool ShouldSerializeShaderCompiles() const {
+		return bugs_.Has(Bugs::PVR_SHADER_COMPILE_RACE) ||
+			(bugs_.Has(Bugs::ADRENO_PIPELINE_CREATE_RACE) && System_GetPropertyBool(SYSPROP_IS_HEADLESS));
+	}
+
 	VkPipelineCache pipelineCache_ = VK_NULL_HANDLE;
 	AutoRef<VKFramebuffer> curFramebuffer_;
 
@@ -1150,6 +1158,13 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 		if (!turnip && ((adrenoModel >= 600 && adrenoModel < 900) || adrenoX)) {
 			bugs_.Infest(Bugs::ADRENO_SAMPLE_SHADING_BROKEN);
 		}
+		// vkCreateGraphicsPipelines collects register values in a static array without a lock, so pipelines created on
+		// several threads at once can get each other's state, with no error: draws go missing, or lose their blending or
+		// textures. Seen on an Adreno 615 with driver 0x801EA000, in about 5% of cold starts that create 35 pipelines.
+		// Drivers 0x8019F000 (630) and 512.842 (840) have the array on the stack, we don't know when it was fixed.
+		if (!turnip && adrenoModel >= 600 && adrenoModel < 700 && deviceProps.driverVersion >= 0x801EA000) {
+			bugs_.Infest(Bugs::ADRENO_PIPELINE_CREATE_RACE);
+		}
 		// Color write mask not masking write in certain scenarios with a depth test, see #10421.
 		// Also, unblended draws after blended ones turn blocks black where they fail the depth test, see #23412.
 		// Known still present on driver 0x8019F000 (Adreno 630) and Adreno 5xx (possibly more.)
@@ -1283,7 +1298,7 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 	}
 
 	renderManager_.SetSampleShadingBroken(bugs_.Has(Bugs::ADRENO_SAMPLE_SHADING_BROKEN));
-	vulkan_->SetSerializeShaderCompiles(bugs_.Has(Bugs::PVR_SHADER_COMPILE_RACE));
+	vulkan_->SetSerializeShaderCompiles(ShouldSerializeShaderCompiles());
 
 	// Vulkan can support this through input attachments and various extensions, but not worth
 	// the trouble.
