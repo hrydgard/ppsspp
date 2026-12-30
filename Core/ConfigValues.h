@@ -336,6 +336,37 @@ enum class SkipGPUReadbackMode : int {
 	COPY_TO_TEXTURE,
 };
 
+enum class StereoscopyMode : int {
+	ANAGLYPH,
+	HALF_SBS,
+	FULL_SBS,
+	HALF_TAB,
+	FULL_TAB,
+	DISPLAY_XR = 5,  // Android output; also used by the shared presentation layout.
+	ROW_INTERLEAVED = 6,
+	COLUMN_INTERLEAVED = 7,
+};
+
+enum class StereoscopyDominantEye : int {
+	NONE,
+	LEFT,
+	RIGHT,
+};
+
+enum class StereoscopyUIDetection : int {
+	OFF,
+	SAFE,
+	ADVANCED,
+};
+
+// Where the in-game stereoscopy overlay goes, in each eye.
+enum class StereoscopyOverlayPosition : int {
+	LEFT,
+	RIGHT,
+	TOP,
+	BOTTOM,
+};
+
 enum class RemoteISOShareType : int {
 	RECENT,
 	LOCAL_FOLDER,

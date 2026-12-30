@@ -464,7 +464,7 @@ void DisplayLayoutScreen::CreateViews() {
 		}
 		postProcChoice_->OnClick.Add([=](EventParams &e) {
 			auto gr = GetI18NCategory(I18NCat::GRAPHICS);
-			auto procScreen = new PostProcScreen(gr->T("Postprocessing shaders"), i, false);
+			auto procScreen = new PostProcScreen(gr->T("Postprocessing shaders"), i);
 			procScreen->SetHasDropShadow(false);
 			procScreen->OnChoice.Handle(this, &DisplayLayoutScreen::OnPostProcShaderChange);
 			if (e.v)
@@ -604,7 +604,7 @@ void PostProcScreen::CreateViews() {
 	for (int i = 0; i < (int)shaders_.size(); i++) {
 		if (!shaders_[i].visible)
 			continue;
-		if (shaders_[i].isStereo != showStereoShaders_)
+		if (shaders_[i].isStereo)
 			continue;
 		if (shaders_[i].section == selectedName)
 			selected = (int)indexTranslation_.size();
@@ -619,21 +619,13 @@ void PostProcScreen::OnCompleted(DialogResult result) {
 	if (result != DR_OK)
 		return;
 	const std::string &value = shaders_[indexTranslation_[listView_->GetSelected()]].section;
-	// I feel this logic belongs more in the caller, but eh...
-	if (showStereoShaders_) {
-		if (g_Config.sStereoToMonoShader != value) {
-			g_Config.sStereoToMonoShader = value;
-			System_PostUIMessage(UIMessage::GPU_CONFIG_CHANGED);
+	if (id_ < (int)g_Config.vPostShaderNames.size()) {
+		if (g_Config.vPostShaderNames[id_] == value) {
+			return;
 		}
+		g_Config.vPostShaderNames[id_] = value;
 	} else {
-		if (id_ < (int)g_Config.vPostShaderNames.size()) {
-			if (g_Config.vPostShaderNames[id_] != value) {
-				g_Config.vPostShaderNames[id_] = value;
-				System_PostUIMessage(UIMessage::GPU_CONFIG_CHANGED);
-			}
-		} else {
-			g_Config.vPostShaderNames.push_back(value);
-			System_PostUIMessage(UIMessage::GPU_CONFIG_CHANGED);
-		}
+		g_Config.vPostShaderNames.push_back(value);
 	}
+	System_PostUIMessage(UIMessage::GPU_CONFIG_CHANGED);
 }

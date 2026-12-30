@@ -88,9 +88,24 @@ class ShaderModule;
 class Texture;
 }
 
+class ShaderWriter;
+void GenerateInterleavedPresentationShader(ShaderWriter &writer, bool swizzle);
+
 struct ShaderInfo;
 struct OverlayLayout;
 class TextureCacheCommon;
+enum class StereoscopyMode : int;
+FRect GetPresentationFrame(StereoscopyMode mode, bool ignoreScreenInsets, const OutputParams &output);
+void GetStereoscopyLayout(StereoscopyMode mode, FRect frame, FRect *eyeFrame, FRect viewports[2]);
+
+// Stereoscopic 3D on a normal display: both eyes are drawn in one pass, into two-layer framebuffers, and
+// presented side by side or top and bottom. The backend can do it (not software rendering or VR).
+bool StereoscopySupported(Draw::DrawContext *draw);
+// Supported and turned on. Needs the framebuffers, so not with skip buffer effects.
+bool StereoscopyEnabled(Draw::DrawContext *draw);
+// Where each eye of the frame goes on the primary output, in pixels, for UI drawn into both eyes. False
+// when this frame isn't stereo.
+bool GetStereoscopyEyeViewports(const DisplayLayoutConfig &config, float pixelWidth, float pixelHeight, FRect viewports[2]);
 
 enum class OutputFlags {
 	DEFAULT = 0,
@@ -157,6 +172,7 @@ public:
 			restorePostShader_ = false;
 		}
 		presentedThisFrame_ = false;
+		displayXRCaptured_ = false;
 	}
 	bool PresentedThisFrame() const {
 		return presentedThisFrame_;
@@ -188,6 +204,8 @@ protected:
 
 	void DestroyPostShader();
 	void DestroyStereoShader();
+	Draw::Pipeline *stereoPipeline_ = nullptr;
+	ShaderInfo *stereoShaderInfo_ = nullptr;
 
 	static void ShowPostShaderError(const std::string &errorString);
 
@@ -202,8 +220,10 @@ protected:
 	bool CompilePostShader(const ShaderInfo *shaderInfo, Draw::Pipeline **outPipeline) const;
 	bool BuildPostShader(const DisplayLayoutConfig &config, const ShaderInfo *shaderInfo, const ShaderInfo *next, Draw::Pipeline **outPipeline);
 	bool AllocateFramebuffer(int w, int h);
+	void ScaleForStereoComposite(int *w, int *h) const;
 
 	bool BindSource(int binding, bool bindStereo);
+	void DrawOutput(const DisplayLayoutConfig &config, bool displayXR);
 
 	bool PrepareOverlayTexture(const OverlayLayout &layout);
 	void DrawOverlay(const OverlayLayout &layout, const OutputParams &output);
@@ -217,6 +237,7 @@ protected:
 	Draw::Pipeline *texColorRBSwizzle_ = nullptr;
 	// VR with a stereo (two-layer) source: each view of the multiview backbuffer samples its own layer.
 	Draw::Pipeline *texColorStereo_ = nullptr;
+	Draw::Pipeline *texColorInterleaved_[2]{};
 	Draw::SamplerState *samplerNearest_ = nullptr;
 	Draw::SamplerState *samplerLinear_ = nullptr;
 	Draw::Buffer *vdata_ = nullptr;
@@ -231,9 +252,10 @@ protected:
 	std::vector<Draw::Framebuffer *> postShaderFramebuffers_;
 	std::vector<ShaderInfo> postShaderInfo_;
 	std::vector<Draw::Framebuffer *> previousFramebuffers_;
-	
-	Draw::Pipeline *stereoPipeline_ = nullptr;
-	ShaderInfo *stereoShaderInfo_ = nullptr;
+	// Stereoscopy: the post shaders run on both eyes side by side (or top and bottom), composited here at render
+	// resolution. The layout they were built for, OFF without stereoscopy.
+	Draw::Framebuffer *stereoComposite_ = nullptr;
+	StereoscopyMode stereoPostMode_{};
 
 	int previousIndex_ = 0;
 	PostShaderUniforms previousUniforms_{};
@@ -254,6 +276,7 @@ protected:
 	bool usePostShader_ = false;
 	bool restorePostShader_ = false;
 	bool presentedThisFrame_ = false;
+	bool displayXRCaptured_ = false;
 	ShaderLanguage lang_;
 
 	struct PrevFBO {
@@ -267,4 +290,9 @@ protected:
 	Draw::Framebuffer *postShaderOutput_ = nullptr;
 	FRect rc_;
 	OutputFlags outputFlags_ = OutputFlags::DEFAULT;
+	// Stereoscopy: each eye goes to its viewport, with rc_ relative to it.
+	bool stereoscopyOutput_ = false;
+	// This frame's post shaders run on stereoComposite_.
+	bool stereoPost_ = false;
+	FRect stereoViewports_[2]{};
 };

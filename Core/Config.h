@@ -437,12 +437,18 @@ public:
 	std::vector<std::string> vPostShaderNames; // Off for chain end (only Off for no shader)
 	std::map<std::string, float> mPostShaderSetting;
 
-	// Note that this is separate from VR stereo, though it'll share some code paths.
+	// Flat displays share single-pass rendering with headset VR.
 	bool bStereoRendering;
-	// Percent of the default eye separation, 6.5 cm at the game's world scale.
-	float fStereoSeparation;
-	// There can only be one, unlike regular post shaders.
-	std::string sStereoToMonoShader;
+	int iStereoscopyMode;
+	int iStereoscopyDominantEye;  // StereoscopyDominantEye
+	float fStereoscopySeparation;
+	float fStereoscopyConvergence;
+	int iStereoscopyUIDetectionMode;  // StereoscopyUIDetection
+	int iStereoscopyUIDepth;
+	int iStereoscopyCrosshairDepth;  // Added to the UI depth. 0 turns crosshair detection off.
+	int iStereoscopySecondLayerParallax;
+	int iStereoscopyUIDetectionThreshold;
+	int iStereoscopyOverlayPosition;  // StereoscopyOverlayPosition. Not per game.
 
 	bool bShaderChainRequires60FPS;
 	std::string sTextureShaderName;
@@ -937,6 +943,9 @@ private:
 
 	bool ShouldSaveSetting(const void *configSetting) const;
 };
+
+// Clip-space W at screen depth. Pass zero for games without a known scale.
+float StereoConvergenceDistance(float setting, float unitsPerMeter);
 
 std::string CreateRandMAC();
 // False for an address ad hoc can't work with at all: malformed, all zero, or broadcast.

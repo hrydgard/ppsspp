@@ -15,6 +15,10 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+#include "android/jni/DisplayXR.h"
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -323,26 +327,100 @@ static std::string ReadShaderSrc(const Path &filename) {
 	return src;
 }
 
+// A DisplayXR atlas is window-sized. Safe areas and debugger dock bounds belong to the UI overlay.
+FRect GetPresentationFrame(StereoscopyMode mode, bool ignoreScreenInsets, const OutputParams &output) {
+	if (mode == StereoscopyMode::DISPLAY_XR) {
+		return {0.0f, 0.0f, (float)output.pixelWidth, (float)output.pixelHeight};
+	}
+	return GetScreenFrame(ignoreScreenInsets, output);
+}
+
+// Where each eye goes in the frame. Each eye is laid out in eyeFrame (at the origin) like a mono image is in the
+// whole frame, then drawn with the eye's viewport. The half modes squeeze each eye into half the frame, the full
+// ones keep its aspect ratio, so the two together are twice as wide (or tall) as the frame and get letterboxed.
+void GetStereoscopyLayout(StereoscopyMode mode, const FRect frame, FRect *eyeFrame, FRect viewports[2]) {
+	const float halfW = frame.w * 0.5f;
+	const float halfH = frame.h * 0.5f;
+	const bool full = mode == StereoscopyMode::FULL_SBS || mode == StereoscopyMode::FULL_TAB;
+	*eyeFrame = { 0.0f, 0.0f, full ? halfW : frame.w, full ? halfH : frame.h };
+	for (int eye = 0; eye < 2; eye++) {
+		FRect &vp = viewports[eye];
+		switch (mode) {
+		case StereoscopyMode::FULL_SBS:
+			vp = { frame.x + eye * halfW, frame.y + halfH * 0.5f, halfW, halfH };
+			break;
+		case StereoscopyMode::HALF_TAB:
+			vp = { frame.x, frame.y + eye * halfH, frame.w, halfH };
+			break;
+		case StereoscopyMode::FULL_TAB:
+			vp = { frame.x + halfW * 0.5f, frame.y + eye * halfH, halfW, halfH };
+			break;
+		case StereoscopyMode::ROW_INTERLEAVED:
+		case StereoscopyMode::COLUMN_INTERLEAVED:
+			vp = frame;
+			break;
+		case StereoscopyMode::DISPLAY_XR: {
+			// Match the runtime's integer split, including an odd window width.
+			const float leftWidth = std::floor(halfW);
+			vp = {eye == 0 ? frame.x : frame.x + leftWidth, frame.y, eye == 0 ? leftWidth : frame.w - leftWidth, frame.h};
+			break;
+		}
+		case StereoscopyMode::HALF_SBS:
+		default:
+			vp = { frame.x + eye * halfW, frame.y, halfW, frame.h };
+			break;
+		}
+	}
+}
+
+static bool StereoscopyInterleaved(StereoscopyMode mode) {
+	return mode == StereoscopyMode::ROW_INTERLEAVED || mode == StereoscopyMode::COLUMN_INTERLEAVED;
+}
+
+static bool StereoscopySideBySide(StereoscopyMode mode) {
+	return StereoscopyInterleaved(mode) || mode == StereoscopyMode::HALF_SBS || mode == StereoscopyMode::FULL_SBS
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+		|| mode == StereoscopyMode::DISPLAY_XR
+#endif
+		;
+}
+
+// With stereoscopy, post shaders run on both eyes composited side by side (or top and bottom), so their
+// framebuffers are twice the size of an eye along the layout.
+void PresentationCommon::ScaleForStereoComposite(int *w, int *h) const {
+	if (stereoPostMode_ == StereoscopyMode::ANAGLYPH) {
+		return;
+	}
+	if (StereoscopySideBySide(stereoPostMode_)) {
+		*w *= 2;
+	} else {
+		*h *= 2;
+	}
+}
+
 // Note: called on resize and settings changes.
-// Also takes care of making sure the appropriate stereo shader is compiled.
+static bool UseStereoLayout() {
+	return gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE) && g_Config.iStereoscopyMode != 0;
+}
+
 bool PresentationCommon::UpdatePostShader(const DisplayLayoutConfig &config) {
 	DestroyStereoShader();
 
-	const bool useStereo = gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE);
+	const bool useStereo = gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE) && !g_Config.iStereoscopyMode;
 	// Before looking up any of them. Nothing else may have loaded the list yet (starting a game directly, say).
 	if (useStereo || !g_Config.vPostShaderNames.empty()) {
 		ReloadAllPostShaderInfo(draw_);
 	}
 
 	if (useStereo) {
-		const ShaderInfo *stereoShaderInfo = GetPostShaderInfo(g_Config.sStereoToMonoShader);
+		const ShaderInfo *stereoShaderInfo = GetPostShaderInfo("RedBlue");
 		if (stereoShaderInfo) {
 			bool result = CompilePostShader(stereoShaderInfo, &stereoPipeline_);
 			if (result) {
 				stereoShaderInfo_ = new ShaderInfo(*stereoShaderInfo);
 			}
 		} else {
-			WARN_LOG(Log::G3D, "Failed to get info about stereo shader '%s'", g_Config.sStereoToMonoShader.c_str());
+			WARN_LOG(Log::G3D, "Failed to find the RedBlue anaglyph shader");
 		}
 	}
 
@@ -355,6 +433,18 @@ bool PresentationCommon::UpdatePostShader(const DisplayLayoutConfig &config) {
 	if (shaderInfo.empty()) {
 		usePostShader_ = false;
 		return false;
+	}
+
+	if (UseStereoLayout()) {
+		stereoPostMode_ = (StereoscopyMode)g_Config.iStereoscopyMode;
+		int w = renderWidth_;
+		int h = renderHeight_;
+		ScaleForStereoComposite(&w, &h);
+		stereoComposite_ = draw_->CreateFramebuffer({ w, h, 1, 1, 0, false, "stereo_composite" });
+		if (!stereoComposite_) {
+			DestroyPostShader();
+			return false;
+		}
 	}
 
 	bool usePreviousFrame = false;
@@ -379,6 +469,16 @@ bool PresentationCommon::UpdatePostShader(const DisplayLayoutConfig &config) {
 		const OutputParams output = GetOutput();
 		int w = usePreviousAtOutputResolution ? output.pixelWidth : renderWidth_;
 		int h = usePreviousAtOutputResolution ? output.pixelHeight : renderHeight_;
+		if (stereoPostMode_ != StereoscopyMode::ANAGLYPH && usePreviousAtOutputResolution) {
+			// Both eyes' viewports together.
+			FRect eyeFrame, viewports[2];
+			GetStereoscopyLayout(stereoPostMode_, GetPresentationFrame(stereoPostMode_, config.bIgnoreScreenInsets, output), &eyeFrame, viewports);
+			w = (int)viewports[0].w;
+			h = (int)viewports[0].h;
+			ScaleForStereoComposite(&w, &h);
+		} else if (!usePreviousAtOutputResolution) {
+			ScaleForStereoComposite(&w, &h);
+		}
 
 		_dbg_assert_(w > 0 && h > 0);
 
@@ -453,9 +553,10 @@ bool PresentationCommon::BuildPostShader(const DisplayLayoutConfig &config, cons
 		return false;
 	}
 
-	if (!shaderInfo->outputResolution || next) {
+	if (!shaderInfo->outputResolution || next || StereoscopyInterleaved(stereoPostMode_)) {
 		int nextWidth = renderWidth_;
 		int nextHeight = renderHeight_;
+		ScaleForStereoComposite(&nextWidth, &nextHeight);
 
 		// When chaining, we use the previous resolution as a base, rather than the render resolution.
 		if (!postShaderFramebuffers_.empty())
@@ -466,6 +567,7 @@ bool PresentationCommon::BuildPostShader(const DisplayLayoutConfig &config, cons
 			const bool isPortrait = config.InternalRotationIsPortrait();
 			nextWidth = isPortrait ? 272 : 480;
 			nextHeight = isPortrait ? 480 : 272;
+			ScaleForStereoComposite(&nextWidth, &nextHeight);
 		} else if (next && next->SSAAFilterLevel >= 2) {
 			// Increase the resolution this shader outputs for the next to SSAA.
 			nextWidth *= next->SSAAFilterLevel;
@@ -474,10 +576,20 @@ bool PresentationCommon::BuildPostShader(const DisplayLayoutConfig &config, cons
 			// If the current shader uses output res (not next), we will use output res for it.
 			const OutputParams output = GetOutput();
 			FRect rc;
-			FRect frame = GetScreenFrame(config.bIgnoreScreenInsets, output);
+			FRect frame = GetPresentationFrame(stereoPostMode_, config.bIgnoreScreenInsets, output);
+			FRect viewports[2];
+			if (stereoPostMode_ != StereoscopyMode::ANAGLYPH) {
+				GetStereoscopyLayout(stereoPostMode_, frame, &frame, viewports);
+			}
 			CalculateDisplayOutputRect(config, &rc, 480.0f, 272.0f, frame, config.iInternalScreenRotation, output.orientation);
 			nextWidth = (int)rc.w;
 			nextHeight = (int)rc.h;
+			if (stereoPostMode_ != StereoscopyMode::ANAGLYPH) {
+				// The eye as it's shown (the half modes squeeze it), twice.
+				nextWidth = (int)(rc.w * viewports[0].w / frame.w);
+				nextHeight = (int)(rc.h * viewports[0].h / frame.h);
+				ScaleForStereoComposite(&nextWidth, &nextHeight);
+			}
 		}
 
 		if (!AllocateFramebuffer(nextWidth, nextHeight)) {
@@ -595,6 +707,42 @@ Draw::Pipeline *PresentationCommon::CreatePipeline(std::vector<Draw::ShaderModul
 	return pipeline;
 }
 
+struct InterleavedUniforms {
+	Draw::VsTexColUB base;
+	float stereo[4];  // axis (0 = rows), output height, bottom-left origin, output eye.
+};
+
+static const UniformBufferDesc interleavedUniformDesc{ sizeof(InterleavedUniforms), {
+	{ "WorldViewProj", 0, -1, UniformType::MATRIX4X4, 0 },
+	{ "TintSaturation", 4, -1, UniformType::FLOAT2, 64 },
+	{ "stereo", -1, 5, UniformType::FLOAT4, 80 },
+} };
+
+void GenerateInterleavedPresentationShader(ShaderWriter &writer, bool swizzle) {
+	static const VaryingDef varyings[] = {
+		{ "vec4", "oColor0", Draw::SEM_COLOR0, 0, "lowp" },
+		{ "vec2", "oTexCoord0", Draw::SEM_TEXCOORD0, 1, "highp" },
+	};
+	static const SamplerDef samplers[] = {{ 0, "tex", {} }};
+	static const UniformDef uniforms[] = {
+		{ "mat4", "WorldViewProj", 0 },
+		{ "vec4", "TintSaturation", 4 },
+		{ "vec4", "stereo", 5 },
+	};
+	writer.HighPrecisionFloat();
+	writer.DeclareSamplers(samplers);
+	writer.BeginFSMain(uniforms, varyings);
+	writer.C("float y = mix(gl_FragCoord.y, stereo.y - gl_FragCoord.y, stereo.z);\n");
+	writer.C("float pixel = floor(mix(y, gl_FragCoord.x, stereo.x));\n");
+	writer.C("if (mod(pixel, 2.0) != stereo.w) { DISCARD; }\n");
+	writer.C("vec4 col = ").SampleTexture2D("tex", "oTexCoord0").C(" * oColor0;\n");
+	writer.C("col.rgb *= oColor0.a;\n");
+	if (swizzle) {
+		writer.C("col = col.bgra;\n");
+	}
+	writer.EndFSMain("col");
+}
+
 void PresentationCommon::CreateDeviceObjects() {
 	using namespace Draw;
 
@@ -602,7 +750,7 @@ void PresentationCommon::CreateDeviceObjects() {
 	_dbg_assert_(vdata_ == nullptr);
 
 	// TODO: Could probably just switch to DrawUP, it's supported well by all backends now.
-	vdata_ = draw_->CreateBuffer(sizeof(Vertex) * 12, BufferUsageFlag::DYNAMIC | BufferUsageFlag::VERTEXDATA);
+	vdata_ = draw_->CreateBuffer(sizeof(Vertex) * 16, BufferUsageFlag::DYNAMIC | BufferUsageFlag::VERTEXDATA);
 
 	samplerNearest_ = draw_->CreateSamplerState({ TextureFilter::NEAREST, TextureFilter::NEAREST, TextureFilter::NEAREST, 0.0f, TextureAddressMode::CLAMP_TO_EDGE, TextureAddressMode::CLAMP_TO_EDGE, TextureAddressMode::CLAMP_TO_EDGE });
 	samplerLinear_ = draw_->CreateSamplerState({ TextureFilter::LINEAR, TextureFilter::LINEAR, TextureFilter::LINEAR, 0.0f, TextureAddressMode::CLAMP_TO_EDGE, TextureAddressMode::CLAMP_TO_EDGE, TextureAddressMode::CLAMP_TO_EDGE });
@@ -635,6 +783,18 @@ void PresentationCommon::CreateDeviceObjects() {
 			fs->Release();
 		}
 	}
+	if (draw_->GetDeviceCaps().multiViewSupported) {
+		for (int swizzle = 0; swizzle < 2; ++swizzle) {
+			char code[4096];
+			ShaderWriter writer(code, draw_->GetShaderLanguageDesc(), ShaderStage::Fragment);
+			GenerateInterleavedPresentationShader(writer, swizzle != 0);
+			ShaderModule *fs = draw_->CreateShaderModule(ShaderStage::Fragment, writer.Lang().shaderLanguage, (const uint8_t *)code, strlen(code), "present_interleaved");
+			if (fs) {
+				texColorInterleaved_[swizzle] = CreatePipeline({ draw_->GetVshaderPreset(VS_TEXTURE_COLOR_2D), fs }, false, &interleavedUniformDesc);
+				fs->Release();
+			}
+		}
+	}
 	overlayVdata_ = draw_->CreateBuffer(sizeof(Vertex) * 4, BufferUsageFlag::DYNAMIC | BufferUsageFlag::VERTEXDATA);
 	// Not resetting restorePostShader_: after a device loss, BeginFrame uses it to bring the post-shader back.
 }
@@ -658,9 +818,13 @@ static void DoReleaseVector(std::vector<T *> &list) {
 }
 
 void PresentationCommon::DestroyDeviceObjects() {
+	displayXRCaptured_ = false;
 	DoRelease(texColor_);
 	DoRelease(texColorRBSwizzle_);
 	DoRelease(texColorStereo_);
+	for (auto &pipeline : texColorInterleaved_) {
+		DoRelease(pipeline);
+	}
 	DoRelease(texColorBlend_);
 	DoRelease(overlayVdata_);
 	DoRelease(overlayTexture_);
@@ -676,20 +840,26 @@ void PresentationCommon::DestroyDeviceObjects() {
 	DestroyStereoShader();
 }
 
+void PresentationCommon::DestroyStereoShader() {
+	DoRelease(stereoPipeline_);
+	delete stereoShaderInfo_;
+	stereoShaderInfo_ = nullptr;
+}
+
 void PresentationCommon::DestroyPostShader() {
+	// A config change can rebuild the passes before the next source is prepared.
+	// The output borrows one of the framebuffers released below.
+	postShaderOutput_ = nullptr;
+	stereoPost_ = false;
 	usePostShader_ = false;
 
 	DoReleaseVector(postShaderPipelines_);
 	DoReleaseVector(postShaderFramebuffers_);
 	DoReleaseVector(previousFramebuffers_);
+	DoRelease(stereoComposite_);
+	stereoPostMode_ = StereoscopyMode::ANAGLYPH;
 	postShaderInfo_.clear();
 	postShaderFBOUsage_.clear();
-}
-
-void PresentationCommon::DestroyStereoShader() {
-	DoRelease(stereoPipeline_);
-	delete stereoShaderInfo_;
-	stereoShaderInfo_ = nullptr;
 }
 
 Draw::ShaderModule *PresentationCommon::CompileShaderModule(ShaderStage stage, ShaderLanguage lang, const std::string &src, std::string *errorString) const {
@@ -704,7 +874,40 @@ Draw::ShaderModule *PresentationCommon::CompileShaderModule(ShaderStage stage, S
 	return draw_->CreateShaderModule(stage, lang_, (const uint8_t *)translated.c_str(), translated.size(), "postshader");
 }
 
+bool StereoscopySupported(Draw::DrawContext *draw) {
+	return draw && (draw->GetDeviceCaps().multiViewSupported) &&
+		!g_Config.bSoftwareRendering && !IsVREnabled();
+}
+
+bool StereoscopyEnabled(Draw::DrawContext *draw) {
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+	// Not whether it can weave right now: that's decided per frame, and changing this recreates the framebuffers.
+	if (DisplayXR_Selected() && !DisplayXR_Available()) {
+		return false;
+	}
+#endif
+	return g_Config.bStereoRendering && (!g_Config.iStereoscopyMode || !g_Config.bSkipBufferEffects) && StereoscopySupported(draw);
+}
+
+bool GetStereoscopyEyeViewports(const DisplayLayoutConfig &config, float pixelWidth, float pixelHeight, FRect viewports[2]) {
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+	if (DisplayXR_Selected()) {
+		return false;  // The service composites a full-window mono UI overlay.
+	}
+#endif
+	// The flag follows the setting on the next frame, so this matches how the game was drawn.
+	const StereoscopyMode mode = (StereoscopyMode)g_Config.iStereoscopyMode;
+	if (!UseStereoLayout() || mode == StereoscopyMode::ANAGLYPH || StereoscopyInterleaved(mode)) {
+		return false;
+	}
+	FRect eyeFrame;
+	GetStereoscopyLayout(mode, GetScreenFrame(config.bIgnoreScreenInsets, pixelWidth, pixelHeight), &eyeFrame, viewports);
+	return true;
+}
+
 void PresentationCommon::SourceBlank() {
+	postShaderOutput_ = nullptr;
+	stereoPost_ = false;
 	DoRelease(srcTexture_);
 	DoRelease(srcFramebuffer_);
 
@@ -747,7 +950,11 @@ bool PresentationCommon::UseVRStereoSource() const {
 
 // Return value is if stereo binding succeeded.
 bool PresentationCommon::BindSource(int binding, bool bindStereo) {
-	if (srcTexture_) {
+	if (stereoPost_) {
+		// What the post shaders see as the source.
+		draw_->BindFramebufferAsTexture(stereoComposite_, binding, Draw::Aspect::COLOR_BIT, 0);
+		return false;
+	} else if (srcTexture_) {
 		draw_->BindTexture(binding, srcTexture_);
 		return false;
 	} else if (srcFramebuffer_) {
@@ -775,6 +982,7 @@ void PresentationCommon::UpdateUniforms(bool hasVideo) {
 }
 
 void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, OutputFlags flags, int uvRotation, float u0, float v0, float u1, float v1) {
+	displayXRCaptured_ = false;
 	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 
 	postShaderOutput_ = nullptr;
@@ -785,11 +993,16 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	// This should auto-disable usePostShader_ and call ShowPostShaderError().
 
 	bool useNearest = flags & OutputFlags::NEAREST;
-	bool useStereo = gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE) && stereoPipeline_ != nullptr;  // TODO: Also check that the backend has support for it.
 	// Post shaders output one layer, which would show the left eye's view to both.
+	bool useStereo = stereoPipeline_ && !UseStereoLayout() && gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE);
 	const bool vrStereo = UseVRStereoSource();
+	// A mono source (like a frame from RAM) is shown to both eyes, so the layout doesn't jump.
+	stereoscopyOutput_ = UseStereoLayout() && !(flags & OutputFlags::NATIVE_SIZE);
+	const bool postShaderAllowed = usePostShader_ && !useStereo && !vrStereo && !(flags & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER));
+	// Post shaders run on both eyes composited, once they're built for this layout (see UpdatePostShader).
+	stereoPost_ = stereoscopyOutput_ && postShaderAllowed && stereoComposite_ && stereoPostMode_ == (StereoscopyMode)g_Config.iStereoscopyMode;
 
-	const bool usePostShader = usePostShader_ && !useStereo && !vrStereo && !(flags & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER));
+	const bool usePostShader = postShaderAllowed && (!stereoscopyOutput_ || stereoPost_);
 	const bool isFinalAtOutputResolution = usePostShader && postShaderFramebuffers_.size() < postShaderPipelines_.size();
 	int lastWidth = srcWidth_;
 	int lastHeight = srcHeight_;
@@ -799,10 +1012,14 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 	int pixelHeight = output.pixelHeight;
 
 	// These are the output coordinates.
-	FRect frame = GetScreenFrame(config.bIgnoreScreenInsets, output);
-	// Note: In cardboard mode, we halve the width here to compensate
-	// for splitting the window in half, while still reusing normal centering.
-	if (UseCardboard(config)) {
+	FRect frame = GetPresentationFrame(stereoscopyOutput_ ? (StereoscopyMode)g_Config.iStereoscopyMode : StereoscopyMode::ANAGLYPH, config.bIgnoreScreenInsets, output);
+	if (stereoscopyOutput_) {
+		GetStereoscopyLayout((StereoscopyMode)g_Config.iStereoscopyMode, frame, &frame, stereoViewports_);
+		pixelWidth = (int)frame.w;
+		pixelHeight = (int)frame.h;
+	} else if (UseCardboard(config)) {
+		// Note: In cardboard mode, we halve the width here to compensate
+		// for splitting the window in half, while still reusing normal centering.
 		frame.w /= 2.0;
 		pixelWidth /= 2;
 	}
@@ -817,6 +1034,7 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 
 	if (!srcTexture_ && !srcFramebuffer_) {
 		// Presenting blank, no need to run post shaders. But we did compute the output rect.
+		stereoPost_ = false;
 		return;
 	}
 
@@ -825,7 +1043,7 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 
 	float finalU0 = u0, finalU1 = u1, finalV0 = v0, finalV1 = v1;
 
-	if (usePostShader && !(isFinalAtOutputResolution && postShaderPipelines_.size() == 1)) {
+	if (usePostShader && (stereoPost_ || !(isFinalAtOutputResolution && postShaderPipelines_.size() == 1))) {
 		// The final blit will thus use the full texture.
 		finalU0 = 0.0f;
 		finalV0 = 0.0f;
@@ -833,11 +1051,12 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 		finalV1 = 1.0f;
 	}
 
-	// Our vertex buffer is split into three parts, with four vertices each:
+	// Our vertex buffer is split into four parts, with four vertices each:
 	// 0-3: The final blit vertices (needs to handle cropping the input ONLY if post-processing is not enabled)
 	// 4-7: Post-processing, other passes
 	// 8-11: Post-processing, first pass (needs to handle cropping the input image, if wrong dimensions)
-	Vertex verts[12] = {
+	// 12-15: With stereoscopy and post-processing, the final blit of the right eye (0-3 do the left)
+	Vertex verts[16] = {
 		{ rc_.x, rc_.y, 0, finalU0, finalV0, 0xFFFFFFFF }, // TL
 		{ rc_.x + rc_.w, rc_.y, 0, finalU1, finalV0, 0xFFFFFFFF }, // TR
 		{ rc_.x, rc_.y + rc_.h, 0, finalU0, finalV1, 0xFFFFFFFF }, // BL
@@ -917,6 +1136,18 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 		}
 	}
 
+	if (stereoPost_) {
+		// Each eye shows its half of the composite. The UVs above are 0 or 1, whatever the rotation.
+		const bool sideBySide = StereoscopySideBySide(stereoPostMode_);
+		for (int i = 0; i < 4; i++) {
+			verts[i + 12] = verts[i];
+			float &left = sideBySide ? verts[i].u : verts[i].v;
+			float &right = sideBySide ? verts[i + 12].u : verts[i + 12].v;
+			left *= 0.5f;
+			right = 0.5f + right * 0.5f;
+		}
+	}
+
 	// Grab the previous framebuffer early so we can change previousIndex_ when we want.
 	Draw::Framebuffer *previousFramebuffer = previousFramebuffers_.empty() ? nullptr : previousFramebuffers_[previousIndex_];
 
@@ -973,6 +1204,35 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 
 		draw_->UpdateBuffer(vdata_, (const uint8_t *)verts, 0, sizeof(verts), Draw::UPDATE_DISCARD);
 
+		if (stereoPost_) {
+			// Put the eyes side by side (or top and bottom), cropped, for the post shaders to run on.
+			int w, h;
+			draw_->GetFramebufferDimensions(stereoComposite_, &w, &h);
+			draw_->BindFramebufferAsRenderTarget(stereoComposite_, { Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE }, "StereoComposite");
+			draw_->BindPipeline(texColor_);
+			Draw::VsTexColUB ub{};
+			memcpy(ub.WorldViewProj, Lin::Matrix4x4::identity().m, sizeof(ub.WorldViewProj));
+			draw_->UpdateDynamicUniformBuffer(&ub, sizeof(ub));
+			Draw::SamplerState *sampler = useNearest || postShaderInfo_[0].isUpscalingFilter ? samplerNearest_ : samplerLinear_;
+			draw_->BindSamplerStates(0, 1, &sampler);
+			draw_->BindVertexBuffer(vdata_, (int)sizeof(Vertex) * 8);
+			draw_->SetScissorRect(0, 0, w, h);
+			const bool sideBySide = StereoscopySideBySide(stereoPostMode_);
+			for (int eye = 0; eye < 2; eye++) {
+				if (srcFramebuffer_) {
+					draw_->BindFramebufferAsTexture(srcFramebuffer_, 0, Draw::Aspect::COLOR_BIT, srcFramebuffer_->Layers() > 1 ? eye : 0);
+				} else {
+					draw_->BindTexture(0, srcTexture_);
+				}
+				Draw::Viewport viewport{ sideBySide ? eye * w * 0.5f : 0.0f, sideBySide ? 0.0f : eye * h * 0.5f, sideBySide ? w * 0.5f : (float)w, sideBySide ? (float)h : h * 0.5f, 0.0f, 1.0f };
+				draw_->SetViewport(viewport);
+				draw_->Draw(4, 0);
+			}
+			postShaderOutput_ = stereoComposite_;
+			lastWidth = w;
+			lastHeight = h;
+		}
+
 		for (size_t i = 0; i < postShaderFramebuffers_.size(); ++i) {
 			Draw::Pipeline *postShaderPipeline = postShaderPipelines_[i];
 			const ShaderInfo *shaderInfo = &postShaderInfo_[i];
@@ -988,8 +1248,8 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 
 			draw_->BindFramebufferAsRenderTarget(postShaderFramebuffer, {Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE}, "PostShader");
 
-			// Pick vertices 8-11 for the first pass.
-			int vertOffset = i == 0 ? (int)sizeof(Vertex) * 8 : (int)sizeof(Vertex) * 4;
+			// Pick vertices 8-11 for the first pass, unless the composite did the cropping.
+			int vertOffset = i == 0 && !stereoPost_ ? (int)sizeof(Vertex) * 8 : (int)sizeof(Vertex) * 4;
 			performShaderPass(shaderInfo, postShaderFramebuffer, postShaderPipeline, vertOffset);
 		}
 
@@ -1017,6 +1277,16 @@ void PresentationCommon::RunPostshaderPasses(const DisplayLayoutConfig &config, 
 		draw_->BindFramebufferAsRenderTarget(postShaderFramebuffer, {Draw::RPAction::CLEAR, Draw::RPAction::DONT_CARE, Draw::RPAction::DONT_CARE}, "InterFrameBlit");
 		performShaderPass(shaderInfo, postShaderFramebuffer, postShaderPipeline, postVertsOffset);
 	}
+
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+	// All framebuffer passes must precede ScreenManager's swapchain passes. Capture while still preparing
+	// the output; CopyToOutput then leaves the swapchain transparent for the mono UI overlay.
+	if (stereoscopyOutput_ && !hasOutputOverride_ && lang_ == GLSL_VULKAN &&
+		DisplayXR_Begin(draw_, output.pixelWidth, output.pixelHeight)) {
+		DrawOutput(config, true);
+		displayXRCaptured_ = true;
+	}
+#endif
 }
 
 // Uploads the active overlay image if it changed. Returns false if there's nothing to draw.
@@ -1172,6 +1442,13 @@ void PresentationCommon::CopyToLibretroVR() {
 #endif
 
 void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
+	if (!displayXRCaptured_) {
+		DrawOutput(config, false);
+	}
+	presentedThisFrame_ = true;
+}
+
+void PresentationCommon::DrawOutput(const DisplayLayoutConfig &config, bool displayXR) {
 #ifdef __LIBRETRO__
 	if (lang_ == GLSL_VULKAN && Libretro::VRActive()) {
 		CopyToLibretroVR();
@@ -1180,20 +1457,19 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 	vrPresentationMode_ = -1;
 #endif
 	bool useNearest = outputFlags_ & OutputFlags::NEAREST;
-	bool useStereo = gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE) && stereoPipeline_ != nullptr;  // TODO: Also check that the backend has support for it.
+	bool useStereo = stereoPipeline_ && !UseStereoLayout() && gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE);
 	const bool vrStereo = UseVRStereoSource();
 
-	const bool usePostShader = usePostShader_ && !useStereo && !vrStereo && !(outputFlags_ & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER));
+	const bool usePostShader = usePostShader_ && (!stereoscopyOutput_ || stereoPost_) && !useStereo && !vrStereo && !(outputFlags_ & (OutputFlags::RB_SWIZZLE | OutputFlags::NO_POST_SHADER));
 	const bool isFinalAtOutputResolution = usePostShader && postShaderFramebuffers_.size() < postShaderPipelines_.size();
-	int lastWidth = srcWidth_;
-	int lastHeight = srcHeight_;
 
 	const OutputParams output = GetOutput();
 	draw_->SetScissorRect(0, 0, output.pixelWidth, output.pixelHeight);
 
 	OverlayLayout overlay;
 	bool drawOverlay = false;
-	if (!(outputFlags_ & OutputFlags::NATIVE_SIZE)) {
+	// An overlay is laid out for the whole frame, not per eye.
+	if (!(outputFlags_ & OutputFlags::NATIVE_SIZE) && !stereoscopyOutput_) {
 		const FRect frame = GetScreenFrame(config.bIgnoreScreenInsets, output);
 		drawOverlay = GetOverlayLayout(config, frame.x, frame.y, frame.w, frame.h, &overlay) && PrepareOverlayTexture(overlay);
 	}
@@ -1204,10 +1480,14 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 			DrawOverlay(overlay, output);
 			draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
 		}
-		presentedThisFrame_ = true;
 		return;
 	}
 
+	bool stereoOutput = stereoscopyOutput_;
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+	// Frames not captured during preparation use the left eye as ordinary mono output.
+	if (DisplayXR_Selected() && !displayXR) { stereoOutput = false; }
+#endif
 	if (drawOverlay && overlay.layer == OverlayLayer::Background) {
 		DrawOverlay(overlay, output);
 	}
@@ -1240,11 +1520,16 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 
 	PostShaderUniforms uniforms;
 	if (isFinalAtOutputResolution && previousFramebuffers_.empty()) {
+		int lastWidth = srcWidth_;
+		int lastHeight = srcHeight_;
+		if (postShaderOutput_) {
+			draw_->GetFramebufferDimensions(postShaderOutput_, &lastWidth, &lastHeight);
+		}
 		CalculatePostShaderUniforms(lastWidth, lastHeight, (int)rc_.w, (int)rc_.h, &postShaderInfo_.back(), &uniforms);
 		draw_->UpdateDynamicUniformBuffer(&uniforms, sizeof(uniforms));
 		previousUniforms_ = uniforms;
 	} else if (useStereo) {
-		CalculatePostShaderUniforms(lastWidth, lastHeight, (int)rc_.w, (int)rc_.h, stereoShaderInfo_, &uniforms);
+		CalculatePostShaderUniforms(srcWidth_, srcHeight_, (int)rc_.w, (int)rc_.h, stereoShaderInfo_, &uniforms);
 		draw_->UpdateDynamicUniformBuffer(&uniforms, sizeof(uniforms));
 		previousUniforms_ = uniforms;
 	} else {
@@ -1266,7 +1551,38 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 
 	CardboardSettings cardboardSettings;
 	GetCardboardSettings(config, output, &cardboardSettings);
-	if (cardboardSettings.enabled) {
+	if (stereoOutput) {
+		const auto mode = (StereoscopyMode)g_Config.iStereoscopyMode;
+		const bool interleaved = StereoscopyInterleaved(mode);
+		if (interleaved) {
+			Draw::Pipeline *interleavedPipeline = texColorInterleaved_[(outputFlags_ & OutputFlags::RB_SWIZZLE) ? 1 : 0];
+			if (!interleavedPipeline) {
+				ERROR_LOG(Log::G3D, "Interleaved presentation pipeline unavailable");
+				return;
+			}
+			draw_->BindPipeline(interleavedPipeline);
+		}
+		for (int eye = 0; eye < 2; eye++) {
+			if (stereoPost_) {
+				// The eye's half of the post shader output.
+				draw_->BindVertexBuffer(vdata_, eye == 0 ? 0 : (int)sizeof(Vertex) * 12);
+			} else if (srcFramebuffer_) {
+				draw_->BindFramebufferAsTexture(srcFramebuffer_, 0, Draw::Aspect::COLOR_BIT, srcFramebuffer_->Layers() > 1 ? eye : 0);
+			}
+			if (interleaved) {
+				InterleavedUniforms ub{};
+				memcpy(ub.base.WorldViewProj, output.rotMatrix.m, sizeof(float) * 16);
+				ub.stereo[0] = mode == StereoscopyMode::COLUMN_INTERLEAVED ? 1.0f : 0.0f;
+				ub.stereo[1] = (float)output.pixelHeight;
+				ub.stereo[2] = draw_->GetDeviceCaps().coordConvention == CoordConvention::OpenGL ? 1.0f : 0.0f;
+				ub.stereo[3] = (float)eye;
+				draw_->UpdateDynamicUniformBuffer(&ub, sizeof(ub));
+			}
+			const FRect &vp = stereoViewports_[eye];
+			setViewport(vp.x, vp.y, vp.w, vp.h);
+			draw_->Draw(4, 0);
+		}
+	} else if (cardboardSettings.enabled) {
 		// TODO: This could actually support stereo now, with an appropriate shader.
 
 		// This is what the left eye sees.
@@ -1290,8 +1606,6 @@ void PresentationCommon::CopyToOutput(const DisplayLayoutConfig &config) {
 
 	// Unbinds all textures and samplers too, needed since sometimes a MakePixelTexture is deleted etc.
 	draw_->Invalidate(InvalidationFlags::CACHED_RENDER_STATE);
-
-	presentedThisFrame_ = true;
 }
 
 void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &config, int *width, int *height, int *scaleFactor, bool *upscaling, bool *ssaa) const {
@@ -1311,10 +1625,20 @@ void PresentationCommon::CalculateRenderResolution(const DisplayLayoutConfig &co
 	int zoom = g_Config.iInternalResolution;
 	if (zoom == 0 || firstSSAAFilterLevel >= 2) {
 		// auto mode, use the longest dimension
+		int pixelWidth = PSP_CoreParameter().pixelWidth;
+		int pixelHeight = PSP_CoreParameter().pixelHeight;
+		if (UseStereoLayout()) {
+			// The frame each eye is laid out in. The full modes halve it, the half ones squeeze it afterwards,
+			// which keeps the full resolution along the other axis.
+			FRect eyeFrame, viewports[2];
+			GetStereoscopyLayout((StereoscopyMode)g_Config.iStereoscopyMode, { 0.0f, 0.0f, (float)pixelWidth, (float)pixelHeight }, &eyeFrame, viewports);
+			pixelWidth = (int)eyeFrame.w;
+			pixelHeight = (int)eyeFrame.h;
+		}
 		if (!config.InternalRotationIsPortrait()) {
-			zoom = (PSP_CoreParameter().pixelWidth + 479) / 480;
+			zoom = (pixelWidth + 479) / 480;
 		} else {
-			zoom = (PSP_CoreParameter().pixelHeight + 479) / 480;
+			zoom = (pixelHeight + 479) / 480;
 		}
 		if (firstSSAAFilterLevel >= 2)
 			zoom *= firstSSAAFilterLevel;

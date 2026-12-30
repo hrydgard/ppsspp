@@ -67,7 +67,7 @@ Pipelining `xrWaitFrame` is a later optimization.
 
 `GPU_USE_VIRTUAL_REALITY` on Vulkan. The base uniform buffer gets the VR fields at the end:
 `u_proj_lens`, the right eye's view matrix and the HUD scale. The vertex shader picks the view
-matrix by `gl_ViewIndex` when multiview is on, instead of the simple stereo's fixed IPD offset. The
+matrix by `gl_ViewIndex` when multiview is on. Flat displays use [screen-space depth](stereoscopy.md). The
 HUD heuristics (`GuessVRDrawingHUD`, `Is2DVRObject`, `UpdateVRProjection`, `UpdateVRView`) are in
 shared code.
 

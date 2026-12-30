@@ -15,6 +15,11 @@
 // Official git repository and contact information can be found at
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+#include "android/jni/DisplayXR.h"
+#include "android/jni/DisplayXRSettings.h"
+#endif
+
 #include <algorithm>
 #include <string>
 
@@ -31,15 +36,18 @@
 #include "Common/UI/ScreenManager.h"
 #include "Common/UI/View.h"
 #include "Core/Config.h"
+#include "Core/ConfigSettings.h"
 #include "Core/ConfigValues.h"
 #include "Core/Instance.h"
 #include "Core/KeyMap.h"
 #include "Core/System.h"
 #include "GPU/Common/PostShader.h"
+#include "GPU/Common/PresentationCommon.h"
 #include "UI/DevScreens.h"
 #include "UI/DisplayLayoutScreen.h"
 #include "UI/MiscScreens.h"
 #include "UI/SettingsPage.h"
+#include "UI/StereoscopyOverlay.h"
 #include "UI/Settings/MainSettingsPages.h"
 
 static bool UsingHardwareTextureScaling() {
@@ -70,16 +78,6 @@ static std::string *GPUDeviceNameSetting() {
 
 // TODO: Make this generic
 extern int DefaultDepthRaster();
-
-static std::string PostShaderTranslateName(std::string_view value) {
-	const ShaderInfo *info = GetPostShaderInfo(value);
-	if (info) {
-		auto ps = GetI18NCategory(I18NCat::POSTSHADERS);
-		return std::string(ps->T(value, info->name));
-	} else {
-		return std::string(value);
-	}
-}
 
 static void OnRenderingBackend(SettingsPageHost *host) {
 	// It only makes sense to show the restart prompt if the backend was actually changed.
@@ -144,31 +142,63 @@ static void BuildStereoPage(SettingsPage *page) {
 	using namespace UI;
 	SettingsPageHost *host = page->Host();
 
-	auto enableStereo = []() -> bool {
-		return g_Config.bStereoRendering;
+	auto enableAnaglyph = []() -> bool {
+		return g_Config.bStereoRendering && g_Config.iStereoscopyMode == (int)StereoscopyMode::ANAGLYPH;
 	};
 
 	page->Header();
 	page->Setting(&g_Config.bStereoRendering);
-	page->Setting(&g_Config.fStereoSeparation).LiveUpdate().EnabledFunc(enableStereo);
-	page->Setting(&g_Config.bSwapStereoEyes).EnabledFunc(enableStereo);
-
-	page->Custom({ I18NCat::GRAPHICS, "Stereo display shader" }, [host](UI::ViewGroup *parent) -> UI::View * {
-		ChoiceWithValueDisplay *stereoShaderChoice = parent->Add(new ChoiceWithValueDisplay(&g_Config.sStereoToMonoShader, T(I18NCat::GRAPHICS, "Stereo display shader"), &PostShaderTranslateName));
-		stereoShaderChoice->OnClick.Add([host](EventParams &e) {
-			auto gr = GetI18NCategory(I18NCat::GRAPHICS);
-			auto procScreen = new PostProcScreen(gr->T("Stereo display shader"), 0, true);
-			procScreen->OnChoice.Add([host](EventParams &) {
-				host->RecreatePageViews();
+	// Software rendering and skip buffer effects can change while the page is up. The draw context is looked up
+	// each time, as Android replaces it when it loses the surface.
+	auto stereoscopyOn = [host]() { return StereoscopyOn(host->PageScreenManager()->getDrawContext()); };
+	auto uiDetectionOn = [host]() { return StereoscopyUIDetectionOn(host->PageScreenManager()->getDrawContext()); };
+#if defined(ANDROID) && !defined(__LIBRETRO__)
+	page->Custom({I18NCat::GRAPHICS, "Stereoscopic 3D Mode"}, [manager = page->Host()->PageScreenManager()](ViewGroup *parent) -> View * {
+		return parent->Add(new DisplayXRModeChoice(manager));
+	}).EnabledFunc(stereoscopyOn);
+	if (DisplayXR_GetStatus() != DisplayXRStatus::UNSUPPORTED) {
+		page->Custom({I18NCat::GRAPHICS, "DisplayXR setup", "DisplayXR installation and setup"}, [](ViewGroup *parent) -> View * {
+			Choice *link = parent->Add(new Choice("DisplayXR installation and setup"));
+			link->OnClick.Add([](UI::EventParams &) {
+				System_LaunchUrl(LaunchUrlType::BROWSER_URL, "https://github.com/DisplayXR/displayxr-installer/blob/main/android-installer/README.md");
 			});
-			if (e.v)
-				procScreen->SetPopupOrigin(e.v);
-			host->PageScreenManager()->push(procScreen);
+			return link;
 		});
-		return stereoShaderChoice;
-	}).EnabledFunc(enableStereo);
+		page->Custom("DisplayXR status", [](ViewGroup *parent) -> View * {
+			return parent->Add(new DisplayXRStatusView());
+		});
+	}
+#else
+	page->Custom({I18NCat::GRAPHICS, "Stereoscopic 3D Mode"}, [manager = page->Host()->PageScreenManager()](ViewGroup *parent) -> View * {
+		const auto &info = Config::FindSetting(&g_Config.iStereoscopyMode)->setting->Info();
+		auto *choice = parent->Add(new PopupMultiChoice(&g_Config.iStereoscopyMode, GetI18NCategory(I18NCat::GRAPHICS)->T("Stereoscopic 3D Mode"), const_cast<const char **>(info.choices), info.choiceMin, info.choiceCount, I18NCat::GRAPHICS, manager));
+		choice->HideChoice(5);  // Reserved for Android DisplayXR.
+		choice->OnChoice.Add([](UI::EventParams &) {
+			System_PostUIMessage(UIMessage::GPU_CONFIG_CHANGED);
+		});
+		return choice;
+	}).EnabledFunc(stereoscopyOn);
+#endif
+	page->Setting(&g_Config.bSwapStereoEyes).EnabledFunc([] { return g_Config.bStereoRendering; });
+	page->Setting(&g_Config.iStereoscopyDominantEye).EnabledFunc(stereoscopyOn);
+	page->Setting(&g_Config.fStereoscopySeparation).Format("%.2f").EnabledFunc(stereoscopyOn)
+		.Hint({I18NCat::GRAPHICS, "StereoscopySeparation Tip", "Controls the depth of the scene. Higher values increase the perceived distance between near and far objects."});
+	page->Setting(&g_Config.fStereoscopyConvergence).Format("%.2f").EnabledFunc(stereoscopyOn)
+		.Hint({I18NCat::GRAPHICS, "StereoscopyConvergence Tip", "Controls how much objects pop out of the screen. Higher values bring them closer to you."});
+	page->Setting(&g_Config.iStereoscopyUIDetectionMode).EnabledFunc(stereoscopyOn)
+		.Hint({I18NCat::GRAPHICS, "StereoscopyUIDetection Tip", "Safe detects 2D elements like menus and health bars. Try Advanced if some HUD elements still appear at the wrong depth."});
+	page->Setting(&g_Config.iStereoscopyUIDepth).EnabledFunc(uiDetectionOn).LiveUpdate()
+		.Hint({I18NCat::GRAPHICS, "StereoscopyUIDepth Tip", "Sets the depth of detected UI. Negative values bring it closer, 0 keeps it on the screen, and positive values push it farther away."});
+	page->Setting(&g_Config.iStereoscopyCrosshairDepth).EnabledFunc(uiDetectionOn).LiveUpdate()
+		.Hint({I18NCat::GRAPHICS, "StereoscopyCrosshairDepth Tip", "Moves the crosshair relative to the UI. Use 0 to keep them together or a positive value to move the crosshair farther away."});
+	page->Setting(&g_Config.iStereoscopySecondLayerParallax).EnabledFunc(uiDetectionOn).LiveUpdate()
+		.Hint({I18NCat::GRAPHICS, "StereoscopySecondLayerParallax Tip", "Sets a separate depth for full-screen layers like menu backgrounds. Positive values push them behind the screen."});
+	page->Setting(&g_Config.iStereoscopyUIDetectionThreshold).EnabledFunc([host]() {
+		return StereoscopyUIThresholdOn(host->PageScreenManager()->getDrawContext());
+	}).LiveUpdate()
+		.Hint({I18NCat::GRAPHICS, "StereoscopyUIDetectionThreshold Tip", "Advanced treats objects closer than this distance as UI. Lower it if nearby scenery looks flat. Uses game units."});
 
-	const ShaderInfo *shaderInfo = GetPostShaderInfo(g_Config.sStereoToMonoShader);
+	const ShaderInfo *shaderInfo = GetPostShaderInfo("RedBlue");
 	if (shaderInfo) {
 		for (size_t i = 0; i < ARRAY_SIZE(shaderInfo->settings); ++i) {
 			auto &setting = shaderInfo->settings[i];
@@ -176,7 +206,7 @@ static void BuildStereoPage(SettingsPage *page) {
 				continue;
 			}
 			// The value is looked up (and added if missing) when the slider is created, not when the page is built.
-			page->Custom({ I18NCat::POSTSHADERS, setting.name.c_str() }, [host, shaderInfo, i](UI::ViewGroup *parent) -> UI::View * {
+			auto &slider = page->Custom({ I18NCat::POSTSHADERS, setting.name.c_str() }, [host, shaderInfo, i](UI::ViewGroup *parent) -> UI::View * {
 				auto &setting = shaderInfo->settings[i];
 				std::string key = StringFromFormat("%sSettingCurrentValue%d", shaderInfo->section.c_str(), i + 1);
 				bool keyExisted = g_Config.mPostShaderSetting.find(key) != g_Config.mPostShaderSetting.end();
@@ -185,8 +215,13 @@ static void BuildStereoPage(SettingsPage *page) {
 					value = setting.value;
 				return parent->Add(new PopupSliderChoiceFloat(&value, setting.minValue, setting.maxValue, setting.value, T(I18NCat::POSTSHADERS, setting.name), setting.step, host->PageScreenManager()));
 			}).EnabledFunc([=] {
-				return !g_Config.bSkipBufferEffects && enableStereo();
+				return !g_Config.bSkipBufferEffects && enableAnaglyph();
 			});
+			if (setting.name == "ColorPreservation") {
+				slider.Hint({I18NCat::GRAPHICS, "AnaglyphColorPreservation Tip", "Controls how much of the original color is visible through anaglyph glasses. Lower it if colored objects are hard to see."});
+			} else if (setting.name == "GreenLevel") {
+				slider.Hint({I18NCat::GRAPHICS, "AnaglyphGreenLevel Tip", "Adds green to the blue eye image. Use 0 for red/blue glasses or 1 for red/cyan glasses."});
+			}
 		}
 	}
 }

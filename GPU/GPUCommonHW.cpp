@@ -14,6 +14,7 @@
 #include "GPU/Common/DrawEngineCommon.h"
 #include "GPU/Common/TextureCacheCommon.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
+#include "GPU/Common/PresentationCommon.h"
 
 struct CommonCommandTableEntry {
 	uint8_t cmd;
@@ -409,10 +410,19 @@ GPUCommonHW::~GPUCommonHW() {
 void GPUCommonHW::CheckConfigChanged(const DisplayLayoutConfig &config) {
 	if (configChanged_) {
 		ClearCacheNextFrame();
+		const int layers = framebufferManager_->GetFramebufferLayers();
 		gstate_c.SetUseFlags(CheckGPUFeatures());
 		drawEngineCommon_->NotifyConfigChanged();
 		textureCache_->NotifyConfigChanged();
 		framebufferManager_->NotifyConfigChanged();
+		if (framebufferManager_->GetFramebufferLayers() != layers) {
+			// Stereoscopy was turned on or off.
+			framebufferManager_->NotifyLayersChanged();
+		}
+		if (framebufferManager_->GetFramebufferLayers() != layers || gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE)) {
+			// The auto render resolution depends on the stereoscopy layout.
+			renderResized_ = true;
+		}
 		BuildReportingInfo();
 		configChanged_ = false;
 	}

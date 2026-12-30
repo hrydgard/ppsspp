@@ -13,7 +13,7 @@ enum : uint64_t {
 	DIRTY_WORLDMATRIX | DIRTY_FRAMEBUFFER_DIM | DIRTY_VIEWMATRIX | DIRTY_TEXMATRIX | DIRTY_ALPHACOLORREF |
 	DIRTY_PROJMATRIX | DIRTY_FOGCOLOR | DIRTY_FOGCOEF | DIRTY_TEXENV | DIRTY_TEX_ALPHA_MUL | DIRTY_STENCILREPLACEVALUE |
 	DIRTY_ALPHACOLORMASK | DIRTY_SHADERBLEND | DIRTY_COLORWRITEMASK | DIRTY_UVSCALEOFFSET | DIRTY_TEXCLAMP | DIRTY_MATAMBIENTALPHA |
-	DIRTY_DEPAL | DIRTY_VIEWPORT_UNIFORMS | DIRTY_RASTER_OFFSET | DIRTY_MIPBIAS,
+	DIRTY_DEPAL | DIRTY_VIEWPORT_UNIFORMS | DIRTY_RASTER_OFFSET | DIRTY_MIPBIAS | DIRTY_STEREO,
 	DIRTY_LIGHT_UNIFORMS =
 	DIRTY_LIGHT_CONTROL | DIRTY_LIGHT0 | DIRTY_LIGHT1 | DIRTY_LIGHT2 | DIRTY_LIGHT3 |
 	DIRTY_MATDIFFUSE | DIRTY_MATSPECULAR | DIRTY_MATEMISSIVE | DIRTY_AMBIENT,
@@ -42,8 +42,6 @@ struct alignas(16) UB_VS_FS_Base {
 	float texClamp[4];
 	float blendFixA[3]; float stencilReplaceValue;
 	float blendFixB[3]; float rotation;
-	// VR stuff is to go here, later. For normal drawing, we can then get away
-	// with just uploading the first X bytes of the struct (up to and including fogCoef).
 };
 static_assert(sizeof(UB_VS_FS_Base) <= 432, "UB_VS_FS_Base should be 432 bytes");
 
@@ -110,8 +108,13 @@ struct alignas(16) UB_VS_VR {
 	float projLens[16];  // The headset's projection, with the game's signs.
 	float viewRight[12];  // The right eye's view. The left eye's (or the only one) is in the base view.
 	float scaleX; float scaleY; float padding[2];  // HUD scaling.
+	// Stereoscopy (GPU_USE_SIMPLE_STEREO_PERSPECTIVE). Each eye's clip x moves by its scale times (w - convergence), or
+	// times uiDepth * w for UI, which the whole draw is (forceUI) or the vertices nearer than thresholdW.
+	// With uvShift, the texture coordinates move instead, by that times the shift in NDC.
+	float stereoEyeScale[2]; float stereoConvergence; float stereoForceUI;
+	float stereoUIDepth; float stereoUIThresholdW; float stereoUVShift; float padding5;
 };
-static_assert(sizeof(UB_VS_VR) == 128);
+static_assert(sizeof(UB_VS_VR) == 160);
 
 // Whether the vertex shader's base block ends with UB_VS_VR.
 inline bool UseVRUniforms() {
@@ -122,6 +125,8 @@ static const char * const ub_vrStr =
 R"(  mat4 u_proj_lens;
   mat3x4 u_viewR;
   float u_scaleX; float u_scaleY; vec2 u_vrPadding;
+  vec4 u_stereo;
+  vec4 u_stereoUI;
 )";
 
 // useBufferedRendering is only used to determine the rotation uniform.
@@ -130,9 +135,6 @@ void LightUpdateUniforms(UB_VS_Lights *ub, uint64_t dirtyUniforms);
 // Call for every draw after BaseUpdateUniforms: the HUD guess depends on state that dirties nothing.
 // Replaces the base view with the left eye's.
 void VRUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr, uint64_t dirtyUniforms);
-// Flat stereo: the two eyes' views, apart like VR's (UpdateVRViewMatrices). Call after BaseUpdateUniforms
-// when the view or projection is dirty. Replaces the base view with the left eye's.
-void StereoUpdateUniforms(UB_VS_FS_Base *base, UB_VS_VR *vr);
 // Whether a draw looks like part of the HUD, which VR scales down to keep in view.
 bool GuessVRDrawingHUD(bool is2D, bool flatScreen);
 
@@ -140,6 +142,9 @@ uint32_t PackLightControlBits();
 uint32_t PackDepalBits(bool pixelMapped);
 // Call before reading the dirty uniforms: the depal uniform depends on pixelMapped, which changes per draw.
 void DirtyDepalForDraw(bool pixelMapped);
+// Update the stereo uniforms for the draw about to be made.
+void UpdateStereoDrawClass();
+void UpdateStereoUniforms(UB_VS_VR *ub);
 
 void UpdateFogCoef(const GEState &state, float fogCoef[2]);
 

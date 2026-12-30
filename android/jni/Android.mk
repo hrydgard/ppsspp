@@ -908,6 +908,8 @@ EXEC_AND_LIB_FILES := \
   $(SRC)/Core/Util/VideoPlayer.cpp \
   $(SRC)/git-version.cpp
 
+EXEC_AND_LIB_FILES += $(SRC)/android/jni/DisplayXR.cpp
+
 LOCAL_MODULE := ppsspp_core
 LOCAL_SRC_FILES := $(EXEC_AND_LIB_FILES)
 include $(BUILD_STATIC_LIBRARY)
@@ -1113,6 +1115,7 @@ LOCAL_SRC_FILES := \
   $(SRC)/UI/PauseScreen.cpp \
   $(SRC)/UI/SavedataScreen.cpp \
   $(SRC)/UI/ShareFiles.cpp \
+  $(SRC)/UI/StereoscopyOverlay.cpp \
   $(SRC)/UI/Store.cpp \
   $(SRC)/UI/SystemInfoScreen.cpp \
   $(SRC)/UI/GamepadEmu.cpp \

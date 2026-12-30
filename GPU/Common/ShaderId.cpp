@@ -95,7 +95,7 @@ void ComputeVertexShaderID(VShaderID *id_out, u32 vertType, bool useHWTransform,
 	id.SetBit(VS_BIT_IS_THROUGH, isModeThrough);
 	id.SetBit(VS_BIT_VERTEX_RANGE_CULLING, vertexRangeCulling);
 
-	if (!isModeThrough && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
+	if ((!isModeThrough || gstate_c.Use(GPU_USE_SIMPLE_STEREO_PERSPECTIVE)) && gstate_c.Use(GPU_USE_SINGLE_PASS_STEREO)) {
 		id.SetBit(VS_BIT_SIMPLE_STEREO);
 	}
 

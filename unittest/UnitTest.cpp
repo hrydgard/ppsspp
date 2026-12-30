@@ -97,8 +97,12 @@
 #include "Common/StringUtils.h"
 #include "Common/UI/ScreenManager.h"
 #include "Core/Config.h"
+#include "Core/ConfigValues.h"
 #include "Core/ConfigSettings.h"
 #include "Core/ELF/ParamSFO.h"
+#include "android/jni/DisplayXRPolicy.h"
+#include "GPU/Common/PresentationCommon.h"
+#include "Common/Math/geom2d.h"
 #include "Core/HW/StereoResampler.h"
 #include "Core/HW/SasReverb.h"
 #include "Common/Data/Convert/ColorConv.h"
@@ -146,6 +150,7 @@
 #include "GPU/Common/DepthSwizzle.h"
 #include "GPU/Common/TextureDecoder.h"
 #include "GPU/Common/GPUStateUtils.h"
+#include "GPU/Common/ShaderUniforms.h"
 #include "GPU/Common/Overlay.h"
 #include "GPU/Math3D.h"
 
@@ -3962,6 +3967,32 @@ bool TestComboSuppression() {
 	return true;
 }
 
+bool TestIOSOverlayShortcut() {
+	g_Config.Init();
+	const float oldThreshold = g_Config.fAnalogTriggerThreshold;
+	g_Config.fAnalogTriggerThreshold = Config::GetDefaultValueFloat(&g_Config.fAnalogTriggerThreshold);
+	KeyMap::ClearAllMappings();
+	KeyMap::SetDefaultKeyMap(KeyMap::DEFAULT_MAPPING_IOS_PAD, false);
+	TestControlListener listener;
+	ControlMapper mapper;
+	mapper.AddListener(&listener);
+
+	SendKey(&mapper, NKCODE_BUTTON_L1, true);
+	EXPECT_TRUE(listener.buttons & CTRL_LTRIGGER);
+	EXPECT_FALSE(listener.vkeyDown[VIRTKEY_TOGGLE_STEREOSCOPY_OVERLAY]);
+	AxisInput trigger{ DEVICE_ID_PAD_0, JOYSTICK_AXIS_LTRIGGER, 1.0f };
+	mapper.Axis(&trigger, 1);
+	EXPECT_TRUE(listener.vkeyDown[VIRTKEY_TOGGLE_STEREOSCOPY_OVERLAY]);
+	EXPECT_FALSE(listener.buttons & CTRL_LTRIGGER);
+	mapper.ReleaseAll();
+	g_Config.fAnalogTriggerThreshold = oldThreshold;
+	EXPECT_FALSE(listener.vkeyDown[VIRTKEY_TOGGLE_STEREOSCOPY_OVERLAY]);
+
+	mapper.RemoveListener(&listener);
+	KeyMap::ClearAllMappings();
+	return true;
+}
+
 // Saved mappings to axes a platform used to send by mistake load as the right ones. See #21871.
 bool TestLegacyAxisRemap() {
 	using KeyMap::MultiInputMapping;
@@ -4203,6 +4234,117 @@ static_assert(testSliderSetting.Info().zeroLabel && testSliderSetting.Info().neg
 static constexpr ConfigSetting testChoiceSetting = ConfigSetting("TestChoice", ConfigSettingOffset<int>{ 0 }, 1, CfgFlag::DEFAULT)
 	.Label(I18NCat::AUDIO, "Test choice").Choices(testChoices, 1);
 static_assert(testChoiceSetting.Info().choiceCount == 3 && testChoiceSetting.Info().choiceMin == 1 && !testChoiceSetting.Info().HasRange());
+
+bool TestStereoDepth() {
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(20.0f, 1000.0f), 2000.0f);
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(20.0f, 3.6f), 7.2f);
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(20.0f, 1.0f), 2.0f);
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(20.0f, 0.0f), 2.298f);
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(200.0f, 0.0f), 3000.0f);
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(201.0f, 1000.0f), 20000.0f);
+	EXPECT_EQ_FLOAT(StereoConvergenceDistance(-1.0f, 1000.0f), 0.0f);
+
+	const float convergence = g_Config.fStereoscopyConvergence;
+	const float separation = g_Config.fStereoscopySeparation;
+	const int dominantEye = g_Config.iStereoscopyDominantEye;
+	const bool swapEyes = g_Config.bSwapStereoEyes;
+	const auto drawClass = gstate_c.stereoDrawClass;
+	UB_VS_VR uniforms{};
+	gstate_c.stereoDrawClass = StereoDrawClass::WORLD;
+	g_Config.iStereoscopyDominantEye = (int)StereoscopyDominantEye::NONE;
+	g_Config.bSwapStereoEyes = false;
+	g_Config.fStereoscopySeparation = 35.0f;
+	g_Config.fStereoscopyConvergence = 0.0f;
+	UpdateStereoUniforms(&uniforms);
+	const float nearDepth = uniforms.stereoConvergence;
+	const float left = uniforms.stereoEyeScale[0];
+	const float right = uniforms.stereoEyeScale[1];
+	g_Config.fStereoscopySeparation = 0.0f;
+	UpdateStereoUniforms(&uniforms);
+	gstate_c.stereoDrawClass = drawClass;
+	g_Config.bSwapStereoEyes = swapEyes;
+	g_Config.iStereoscopyDominantEye = dominantEye;
+	g_Config.fStereoscopySeparation = separation;
+	g_Config.fStereoscopyConvergence = convergence;
+	EXPECT_EQ_FLOAT(left, -0.035f);
+	EXPECT_EQ_FLOAT(right, 0.035f);
+	EXPECT_EQ_FLOAT(nearDepth, 0.0f);
+	EXPECT_EQ_FLOAT(uniforms.stereoEyeScale[0], 0.0f);
+	EXPECT_EQ_FLOAT(uniforms.stereoEyeScale[1], 0.0f);
+	return true;
+}
+
+bool TestDisplayXRPolicy() {
+	// A real device gains a new first choice without renumbering saved layouts.
+	const auto ordinary = DisplayXRPolicy::ModeChoices(false, 0);
+	const auto supported = DisplayXRPolicy::ModeChoices(true, 0);
+	EXPECT_EQ_INT(ordinary.size(), 7);
+	EXPECT_EQ_INT(supported.size(), 8);
+	EXPECT_EQ_INT(supported.front(), 5);
+	for (int i = 0; i < 5; ++i) {
+		EXPECT_EQ_INT(ordinary[i], i);
+		EXPECT_EQ_INT(supported[i + 1], i);
+	}
+	EXPECT_EQ_INT(ordinary[5], 6);
+	EXPECT_EQ_INT(ordinary[6], 7);
+	EXPECT_EQ_INT(supported[6], 6);
+	EXPECT_EQ_INT(supported[7], 7);
+	EXPECT_EQ_INT(DisplayXRPolicy::ModeChoices(false, 5).front(), 5);
+
+	return true;
+}
+
+bool TestDisplayXRLayout() {
+	// The reported failure used a 2560x1600 atlas, a status-bar inset, and smaller UI bounds.
+	OutputParams output;
+	output.pixelWidth = 2560;
+	output.pixelHeight = 1600;
+	output.insetTop = 72.0f;
+	output.insetLeft = 24.0f;
+	output.useOverrideFrame = true;
+	const Bounds dock(0.0f, 72.0f, 1920.0f, 940.0f);
+	SetOverrideScreenFrame(&dock);
+	struct RestoreFrame {
+		~RestoreFrame() { SetOverrideScreenFrame(nullptr); }
+	} restoreFrame;
+	const FRect ordinary = GetPresentationFrame(StereoscopyMode::HALF_SBS, false, output);
+	EXPECT_EQ_FLOAT(ordinary.y, 72.0f);
+	EXPECT_EQ_FLOAT(ordinary.w, 1920.0f);
+	EXPECT_EQ_FLOAT(ordinary.h, 940.0f);
+	for (bool ignoreInsets : {false, true}) {
+		const FRect frame = GetPresentationFrame(StereoscopyMode::DISPLAY_XR, ignoreInsets, output);
+		EXPECT_EQ_FLOAT(frame.x, 0.0f);
+		EXPECT_EQ_FLOAT(frame.y, 0.0f);
+		EXPECT_EQ_FLOAT(frame.w, 2560.0f);
+		EXPECT_EQ_FLOAT(frame.h, 1600.0f);
+		FRect eyeFrame, viewports[2];
+		GetStereoscopyLayout(StereoscopyMode::DISPLAY_XR, frame, &eyeFrame, viewports);
+		EXPECT_EQ_FLOAT(eyeFrame.w, 2560.0f);
+		EXPECT_EQ_FLOAT(eyeFrame.h, 1600.0f);
+		for (int eye = 0; eye < 2; ++eye) {
+			EXPECT_EQ_FLOAT(viewports[eye].x, eye * 1280.0f);
+			EXPECT_EQ_FLOAT(viewports[eye].y, 0.0f);
+			EXPECT_EQ_FLOAT(viewports[eye].w, 1280.0f);
+			EXPECT_EQ_FLOAT(viewports[eye].h, 1600.0f);
+		}
+	}
+	SetOverrideScreenFrame(nullptr);
+	const FRect inset = GetPresentationFrame(StereoscopyMode::HALF_SBS, false, output);
+	EXPECT_EQ_FLOAT(inset.x, 24.0f);
+	EXPECT_EQ_FLOAT(inset.y, 72.0f);
+	EXPECT_EQ_FLOAT(inset.w, 2536.0f);
+	EXPECT_EQ_FLOAT(inset.h, 1528.0f);
+	// The runtime assigns an odd column to the right eye.
+	output.pixelWidth = 2561;
+	FRect eyeFrame, viewports[2];
+	GetStereoscopyLayout(StereoscopyMode::DISPLAY_XR,
+		GetPresentationFrame(StereoscopyMode::DISPLAY_XR, false, output), &eyeFrame, viewports);
+	EXPECT_EQ_FLOAT(viewports[0].w, 1280.0f);
+	EXPECT_EQ_FLOAT(viewports[1].x, 1280.0f);
+	EXPECT_EQ_FLOAT(viewports[1].w, 1281.0f);
+	EXPECT_EQ_FLOAT(viewports[1].x + viewports[1].w, 2561.0f);
+	return true;
+}
 
 bool TestConfigSettings() {
 	g_Config.Init();
@@ -4611,6 +4753,7 @@ bool TestX64Emitter();
 bool TestRiscVEmitter();
 bool TestLoongArch64Emitter();
 bool TestShaderGenerators();
+bool TestInterleavedPresentationShaders();
 bool TestIRPassSimplify();
 bool TestThreadManager();
 bool TestVFS();
@@ -5737,6 +5880,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(MemMap),
 	TEST_ITEM(BlockShadow),
 	TEST_ITEM(ShaderGenerators),
+	TEST_ITEM(InterleavedPresentationShaders),
 	TEST_ITEM(Path),
 	TEST_ITEM(OverlayHole),
 	TEST_ITEM(AndroidContentURI),
@@ -5752,6 +5896,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(SmallDataConvert),
 	TEST_ITEM(InputMapping),
 	TEST_ITEM(ComboSuppression),
+	TEST_ITEM(IOSOverlayShortcut),
 	TEST_ITEM(LegacyAxisRemap),
 	TEST_ITEM(EscapeMenuString),
 	TEST_ITEM(VFS),
@@ -5765,6 +5910,9 @@ TestItem availableTests[] = {
 	TEST_ITEM(VolumeFunc),
 	TEST_ITEM(SasReverbFilters),
 	TEST_ITEM(ConfigSettings),
+	TEST_ITEM(StereoDepth),
+	TEST_ITEM(DisplayXRPolicy),
+	TEST_ITEM(DisplayXRLayout),
 	TEST_ITEM(SplitSearch),
 	TEST_ITEM(FriendlyPath),
 	TEST_ITEM(LinAlg),

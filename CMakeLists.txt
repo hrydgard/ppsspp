@@ -1166,6 +1166,7 @@ add_subdirectory(GPU)
 add_subdirectory(Core)
 
 if(ANDROID AND NOT LIBRETRO)
+	target_sources(Core PRIVATE android/jni/DisplayXR.cpp)
 	add_subdirectory(ext/oboe-build)
 	add_library(ppsspp_jni SHARED ${AndroidJniSource})
 	target_link_libraries(ppsspp_jni Core log EGL oboe)
@@ -1316,6 +1317,7 @@ set(NativeAssets
 	assets/Roboto_SemiCondensed-Italic.ttf
 	assets/Inconsolata-Regular.ttf
 	assets/compat.ini
+	assets/compatvr.ini
 	assets/adhoc-servers.json
 	assets/infra-dns.json
 	assets/gamecontrollerdb.txt
