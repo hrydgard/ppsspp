@@ -1151,8 +1151,9 @@ VKContext::VKContext(VulkanContext *vulkan, bool useRenderThread)
 			bugs_.Infest(Bugs::ADRENO_SAMPLE_SHADING_BROKEN);
 		}
 		// Color write mask not masking write in certain scenarios with a depth test, see #10421.
-		// Known still present on driver 0x80180000 and Adreno 5xx (possibly more.)
-		// Known working on driver 0x801EA000 and Adreno 620.
+		// Also, unblended draws after blended ones turn blocks black where they fail the depth test, see #23412.
+		// Known still present on driver 0x8019F000 (Adreno 630) and Adreno 5xx (possibly more.)
+		// Known working on driver 0x801EA000 (Adreno 615 and 620).
 		if (!turnip && (deviceProps.driverVersion < 0x801EA000 || deviceProps.deviceID < 0x06000000))
 			bugs_.Infest(Bugs::COLORWRITEMASK_BROKEN_WITH_DEPTHTEST);
 

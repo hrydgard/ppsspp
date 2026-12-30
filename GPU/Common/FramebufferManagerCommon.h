@@ -574,12 +574,20 @@ public:
 	// For Bugs::EQUAL_DEPTH_TEST_BROKEN: whether a draw has written new depth since the current render pass started.
 	void NotifyNewRenderPass() {
 		depthWrittenInPass_ = false;
+		blendedInPass_ = false;
 	}
 	void NotifyDepthWritten() {
 		depthWrittenInPass_ = true;
 	}
 	bool DepthWrittenInPass() const {
 		return depthWrittenInPass_;
+	}
+	// For Bugs::COLORWRITEMASK_BROKEN_WITH_DEPTHTEST: whether a draw has used blending since the render pass started.
+	void NotifyBlended() {
+		blendedInPass_ = true;
+	}
+	bool BlendedInPass() const {
+		return blendedInPass_;
 	}
 	// The target hasn't changed, but texturing from it should see the latest drawing. With SelfTextureShareCopy,
 	// we know where that is, so the copy can still be used for the rest.
@@ -743,6 +751,7 @@ protected:
 	Draw::Framebuffer *depthCopy_ = nullptr;
 	const VirtualFramebuffer *depthCopyVfb_ = nullptr;
 	bool depthWrittenInPass_ = false;
+	bool blendedInPass_ = false;
 
 	// The range of PSP memory that may contain FBOs.  So we can skip iterating.
 	u32 framebufColorRangeEnd_ = 0;

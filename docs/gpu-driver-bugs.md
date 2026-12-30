@@ -47,6 +47,11 @@ out to be wrong:
 - Vulkan Adreno: `NO_DEPTH_CANNOT_DISCARD_STENCIL_ADRENO` (5xx, driver below 0x80180000; and every 7xx and 8xx,
   see below), `COLORWRITEMASK_BROKEN_WITH_DEPTHTEST` (driver below 0x801EA000 or below 6xx), `UNIFORM_INDEXING_BROKEN` (5xx),
   no MSAA below 6xx.
+- `COLORWRITEMASK_BROKEN_WITH_DEPTHTEST` covers two cases, both cured by blending with factors that change nothing:
+  draws that mask out all color (Harvest Moon's clouds, #10421), and unblended draws after blended ones in the same
+  render pass (M.A.C.H.'s water, #23412). Where such a draw fails the depth test, whole blocks turn black, though the
+  depth buffer is right. The second was seen on an Adreno 506 (only at 3x) and a 630 with driver 415 (at 1x to 6x).
+  A 615 with driver 490 and an 840 don't have it.
 - Vulkan AMD: `DUAL_SOURCE_BLENDING_BROKEN` below driver 0x00407000.
 - Vulkan Mali: `EMPTY_RENDERPASS_BROKEN_MALI` (one driver), `UNIFORM_INDEXING_BROKEN` (old T8xx drivers), no
   MSAA on old drivers.
