@@ -2610,7 +2610,9 @@ void GPUCommon::DoBlockTransfer(u32 skipDrawReason) {
 	}
 
 	// TODO: Correct timing appears to be 1.9, but erring a bit low since some of our other timing is inaccurate.
-	cyclesExecuted += ((height * width * bpp) * 16) / 10;
+	if (!PSP_CoreParameter().compat.flags().FastEmulatedGPU) {
+		cyclesExecuted += ((height * width * bpp) * 16) / 10;
+	}
 }
 
 // A block copy of a video frame is still a video frame, and games do move them around: Dragon Ball
