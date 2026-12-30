@@ -2049,6 +2049,38 @@ static int Hook_gow_vortex_hack(MIPSState *mips) {
 	return 0;
 }
 
+// God of War: Ghost of Sparta: when Kratos jumps down in the Nexus of Atlantis, the game often unloads a
+// group of animation clips a few frames before a model stops playing one of them (#14958). Destroying the
+// clip clears its pointer to its list of tracks, which the three functions below read each frame. They check
+// that a clip and a track (index != -1) are selected, but not that the clip still has its list, so they read
+// near address 0 and crash.
+// The hooks are on the "li reg, -1" that the index is about to be compared with. If the list is gone, we make
+// the index -1 too, so the function returns as when no track is selected.
+static int GoWCheckAnimClip(MIPSState *mips, MIPSGPReg clipReg, MIPSGPReg indexReg) {
+	// The hash masks immediates, so check that the list is where we expect: lw reg, 0x2C(clip)
+	const u32 op = Memory::Read_Instruction(mips->pc + 0xC).encoding;
+	if ((op & 0xFFE0FFFF) != (0x8C00002C | ((u32)clipReg << 21))) {
+		return 0;
+	}
+	const u32 clip = mips->r[clipReg];
+	if (Memory::IsValid4AlignedRange(clip, 0x30) && Memory::ReadUnchecked_U32(clip + 0x2C) == 0) {
+		mips->r[indexReg] = 0xFFFFFFFF;
+	}
+	return 0;
+}
+
+static int Hook_gow_anim_update(MIPSState *mips) {
+	return GoWCheckAnimClip(mips, MIPS_REG_A2, MIPS_REG_A3);
+}
+
+static int Hook_gow_anim_sample(MIPSState *mips) {
+	return GoWCheckAnimClip(mips, MIPS_REG_S2, MIPS_REG_A0);
+}
+
+static int Hook_gow_anim_sample_2(MIPSState *mips) {
+	return GoWCheckAnimClip(mips, MIPS_REG_A0, MIPS_REG_S2);
+}
+
 static int Hook_ZZT3_select_hack(MIPSState *mips) {
 	if (PSP_CoreParameter().compat.flags().ZZT3SelectHack) {
 		if (mips->r[MIPS_REG_V0] == 0) {
@@ -2447,6 +2479,9 @@ static const ReplacementTableEntry entries[] = {
 	{ "kankabanchoutbr_bloom_threshold", &Hook_kankabanchoutbr_bloom_threshold, 0, REPFLAG_HOOK, 0x8 },
 	{ "granturismo_lcd_jitter", &Hook_granturismo_lcd_jitter, 0, REPFLAG_HOOK, 0x22C },
 	{ "jeannedarc_frame_limit", &Hook_jeannedarc_frame_limit, 0, REPFLAG_HOOK, 0x19C },
+	{ "gow_anim_update", &Hook_gow_anim_update, 0, REPFLAG_HOOK, 0x2C },
+	{ "gow_anim_sample", &Hook_gow_anim_sample, 0, REPFLAG_HOOK, 0x2C },
+	{ "gow_anim_sample_2", &Hook_gow_anim_sample_2, 0, REPFLAG_HOOK, 0x40 },
 	{}
 };
 
