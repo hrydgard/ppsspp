@@ -5684,12 +5684,11 @@ static bool CheckConfigJitUnavailable(const Path &dir) {
 	EXPECT_EQ_INT(g_Config.iCpuCore, IR);
 	EXPECT_EQ_INT(ReadIniCpuCore(ini), JIT);
 
-	// A failed save must not leave the JIT on: a directory is in the way of the file.
-	EXPECT_TRUE(File::Delete(ini));
-	EXPECT_TRUE(File::CreateDir(ini));
+	// A failed save must not leave the JIT on. The directory to save in is missing.
+	EXPECT_TRUE(File::DeleteDirRecursively(dir));
 	EXPECT_FALSE(g_Config.Save("test"));
 	EXPECT_EQ_INT(g_Config.iCpuCore, IR);
-	EXPECT_TRUE(File::DeleteDir(ini));
+	EXPECT_TRUE(File::CreateFullPath(dir));
 
 	// JIT is back.
 	g_canJit = true;
