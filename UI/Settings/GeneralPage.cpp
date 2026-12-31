@@ -210,6 +210,9 @@ static void BuildUISettingsPage(SettingsPage *page) {
 	page->Header({I18NCat::ACHIEVEMENTS, "Notifications"});  // Unclean string reuse :)
 	page->Setting(&g_Config.iNotificationPos);
 	page->Setting(&g_Config.bShowSaveLoadIndicator);
+#if PPSSPP_PLATFORM(ANDROID)
+	page->Setting(&g_Config.bShowPowerSavingWarning);
+#endif
 }
 
 // Using SYSTEM translations

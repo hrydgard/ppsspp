@@ -522,7 +522,7 @@ void EmuScreen::bootComplete() {
 	}
 #endif
 
-	if (Core_GetPowerSaving()) {
+	if (Core_GetPowerSaving() && g_Config.bShowPowerSavingWarning) {
 		auto sy = GetI18NCategory(I18NCat::SYSTEM);
 #ifdef __ANDROID__
 		g_OSD.Show(OSDType::MESSAGE_WARNING, sy->T("WARNING: Android battery save mode is on"), 2.0f, "core_powerSaving");
