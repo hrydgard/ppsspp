@@ -12,7 +12,6 @@ import android.util.Log;
 
 public class PowerSaveModeReceiver extends BroadcastReceiver {
 	private static final String TAG = PowerSaveModeReceiver.class.getSimpleName();
-	private static boolean isBatteryLow = false;
 	// One for the whole process, registered on the application context and never unregistered. Registering and
 	// unregistering are binder calls, and doing them on every activity recreate has been slow enough to ANR.
 	private static PowerSaveModeReceiver instance;
@@ -26,22 +25,11 @@ public class PowerSaveModeReceiver extends BroadcastReceiver {
 
 	@Override
 	public void onReceive(final Context context, final Intent intent) {
-		final String action = intent.getAction();
-		if (Intent.ACTION_BATTERY_LOW.equals(action)) {
-			isBatteryLow = true;
-		} else if (Intent.ACTION_BATTERY_OKAY.equals(action)) {
-			isBatteryLow = false;
-		} else if (PowerManager.ACTION_POWER_SAVE_MODE_CHANGED.equals(action)) {
-			// sendPowerSaving()
-		}
-
 		sendPowerSaving(context);
 	}
 
 	private PowerSaveModeReceiver(final Context appContext) {
 		IntentFilter filter = new IntentFilter();
-		filter.addAction(Intent.ACTION_BATTERY_LOW);
-		filter.addAction(Intent.ACTION_BATTERY_OKAY);
 		filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
 		appContext.registerReceiver(this, filter);
 
@@ -78,7 +66,7 @@ public class PowerSaveModeReceiver extends BroadcastReceiver {
 		}
 
 		try {
-			if (isBatteryLow || isPowerSaving) {
+			if (isPowerSaving) {
 				NativeApp.sendMessageFromJava("core_powerSaving", "true");
 			} else {
 				NativeApp.sendMessageFromJava("core_powerSaving", "false");
