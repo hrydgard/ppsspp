@@ -58,7 +58,8 @@ InstallZipScreen::InstallZipScreen(const Path &zipPath) : UITwoPaneBaseDialogScr
 		}
 	}
 
-	if (zipFileInfo_.contents == ZipFileContents::SAVE_DATA) {
+	// There is no cache yet when NativeInit creates this screen, for a zip opened from another app.
+	if (g_gameInfoCache && zipFileInfo_.contents == ZipFileContents::SAVE_DATA) {
 		// The existing save may have changed since the cache last looked at it (the game wrote it, say).
 		g_gameInfoCache->PurgeType(IdentifiedFileType::PSP_SAVEDATA_DIRECTORY);
 	}
