@@ -924,6 +924,11 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 		break;
 
 	case VIRTKEY_TILT_HOLD:
+		if (down && (!g_Config.bTiltInputEnabled || g_Config.iTiltInputType == TILT_NULL)) {
+			auto co = GetI18NCategory(I18NCat::CONTROLS);
+			auto di = GetI18NCategory(I18NCat::DIALOG);
+			g_OSD.Show(OSDType::MESSAGE_INFO, ApplySafeSubstitutions("%1: %2", co->T("Tilt control"), di->T("Disabled")), "", "I_CONTROLLER", 2.5f, "tilt");
+		}
 		TiltEventProcessor::SetTiltHold(down);
 		break;
 

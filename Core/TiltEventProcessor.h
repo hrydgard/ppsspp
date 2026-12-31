@@ -9,9 +9,11 @@ namespace TiltEventProcessor {
 void ProcessTilt(bool landscape, const float calibrationAngle, float x, float y, float z, bool invertX, bool invertY, float xSensitivity, float ySensitivity);
 void ResetTiltEvents();
 
-// While held, tilt is active even if it's disabled in the config, and is centered on the angle the device
-// had when the hold started. The configured calibration isn't changed.
+// While held, tilt is centered on the angle the device had when the hold started. The configured calibration
+// isn't changed. With bTiltOnlyWhileHeld, tilt only reaches the game while held.
 void SetTiltHold(bool hold);
+// Centers holds, and the preview with bTiltOnlyWhileHeld, on the angle of the next sensor reading.
+void RecenterHold();
 // Releases the buttons and the stick that tilt is currently controlling.
 void ReleaseTilt();
 

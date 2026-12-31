@@ -16,6 +16,7 @@
 // https://github.com/hrydgard/ppsspp and http://www.ppsspp.org/.
 
 #include "Core/Config.h"
+#include "Core/KeyMap.h"
 #include "Core/System.h"
 #include "Core/TiltEventProcessor.h"
 #include "Core/ConfigValues.h"
@@ -24,6 +25,8 @@
 #include "Common/Log.h"
 #include "Common/System/System.h"
 #include "Common/Data/Text/I18n.h"
+#include "Common/StringUtils.h"
+#include "Common/UI/Notice.h"
 #include "Common/UI/ScrollView.h"
 #include "Common/UI/PopupScreens.h"
 
@@ -34,6 +37,29 @@
 
 const char *g_tiltTypes[] = { "None (Disabled)", "Analog Stick", "D-PAD", "PSP Action Buttons", "L/R Trigger Buttons", "Right Analog Stick" };
 const size_t g_numTiltTypes = ARRAY_SIZE(g_tiltTypes);
+
+static bool TiltHoldIsAssigned() {
+	if (KeyMap::PspButtonHasMappings(VIRTKEY_TILT_HOLD)) {
+		return true;
+	}
+	if (!g_Config.bShowTouchControls) {
+		return false;
+	}
+
+	uint64_t holdBit = 0;
+	for (size_t i = 0; i < ARRAY_SIZE(CustomKeyData::g_customKeyList); i++) {
+		if (CustomKeyData::g_customKeyList[i].c == VIRTKEY_TILT_HOLD) {
+			holdBit = 1ULL << i;
+		}
+	}
+	for (int i = 0; i < TouchControlConfig::CUSTOM_BUTTON_COUNT; i++) {
+		const bool shown = g_Config.touchControlsLandscape.touchCustom[i].show || g_Config.touchControlsPortrait.touchCustom[i].show;
+		if (shown && (g_Config.CustomButton[i].key & holdBit)) {
+			return true;
+		}
+	}
+	return false;
+}
 
 void TiltAnalogSettingsScreen::CreateCalibrationView(UI::ViewGroup *parent, UI::LayoutParams *layoutParams) {
 	using namespace UI;
@@ -105,12 +131,23 @@ void TiltAnalogSettingsScreen::CreateSettingsViews(UI::ViewGroup *settings, bool
 	ChoiceGroupList *groups = settings->Add(new ChoiceGroupList());
 	groups->SetSpacing(12.0f);
 
-	auto enabledFunc = [=]() -> bool {
-		return g_Config.iTiltInputType != 0;
-	};
+	// The preview is centered on how the device is held now, like a hold would be.
+	TiltEventProcessor::RecenterHold();
 
 	ChoiceGroup *setupSettings = groups->Add(new ChoiceGroup(co->T("Tilt control setup")));
-	CheckBox *enabled = setupSettings->Add(new CheckBox(&g_Config.bTiltInputEnabled, T(I18NCat::DIALOG, "Enabled")));
+	auto onActiveChange = [this](UI::EventParams &p) {
+		// Tilt might have stopped reaching the game, so let go of what it was pressing.
+		TiltEventProcessor::ReleaseTilt();
+		RecreateViews();
+	};
+	setupSettings->Add(new CheckBox(&g_Config.bTiltInputEnabled, T(I18NCat::DIALOG, "Enabled")))->OnClick.Add(onActiveChange);
+	const std::string_view holdName = T(I18NCat::MAPPABLECONTROLS, KeyMap::GetPspButtonNameCharPointer(VIRTKEY_TILT_HOLD));
+	CheckBox *onlyWhileHeld = setupSettings->Add(new CheckBox(&g_Config.bTiltOnlyWhileHeld, ApplySafeSubstitutions(co->T("Only while \"%1\" is pressed"), holdName)));
+	onlyWhileHeld->OnClick.Add(onActiveChange);
+	onlyWhileHeld->SetEnabledPtr(&g_Config.bTiltInputEnabled);
+	if (g_Config.bTiltInputEnabled && g_Config.bTiltOnlyWhileHeld && !TiltHoldIsAssigned()) {
+		setupSettings->Add(new NoticeView(NoticeLevel::WARN, ApplySafeSubstitutions(co->T("Assign \"%1\" to a button to use tilt."), holdName), ""))->SetWrapText(true);
+	}
 	PopupMultiChoice *typeChoice = setupSettings->Add(new PopupMultiChoice(&g_Config.iTiltInputType, co->T("Tilt Input Type"), g_tiltTypes, 0, g_numTiltTypes, I18NCat::CONTROLS, screenManager()));
 	if (g_Config.iTiltInputType != 0) {
 		typeChoice->HideChoice(0);   // The null choice is no longer relevant since we added an enabled toggle
@@ -129,7 +166,10 @@ void TiltAnalogSettingsScreen::CreateSettingsViews(UI::ViewGroup *settings, bool
 	ChoiceGroup *calibrationSettings = groups->Add(new ChoiceGroup(co->T("Calibration")));
 	Choice *calibrate = new Choice(co->T("Calibrate"));
 	calibrate->OnClick.Handle(this, &TiltAnalogSettingsScreen::OnCalibrate);
-	calibrate->SetEnabledPtr(&g_Config.bTiltInputEnabled);
+	// Every hold sets its own center.
+	calibrate->SetEnabledFunc([] {
+		return g_Config.bTiltInputEnabled && !g_Config.bTiltOnlyWhileHeld;
+	});
 	calibrate->SetHintText(co->T("To Calibrate", "Hold device at your preferred angle and press Calibrate."));
 	calibrationSettings->Add(calibrate);
 

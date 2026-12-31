@@ -127,7 +127,7 @@ inline void ApplyInverseDeadzone(float x, float y, float *outX, float *outY, flo
 void ProcessTilt(bool landscape, float calibrationAngle, float x, float y, float z, bool invertX, bool invertY, float xSensitivity, float ySensitivity) {
 	std::lock_guard<std::mutex> guard(g_tiltMutex);
 
-	if (g_Config.iTiltInputType == TILT_NULL || (!g_Config.bTiltInputEnabled && !g_tiltHeld)) {
+	if (g_Config.iTiltInputType == TILT_NULL || !g_Config.bTiltInputEnabled) {
 		// Turned off - nothing to do.
 		return;
 	}
@@ -152,7 +152,9 @@ void ProcessTilt(bool landscape, float calibrationAngle, float x, float y, float
 
 	float angleAroundX = atan2(down.z, down.y);
 	g_currentYAngle = angleAroundX;  // TODO: Should smooth this out over time a bit.
-	if (g_tiltHeld) {
+	// When waiting for a hold, only the preview in the settings is updated.
+	const bool previewOnly = g_Config.bTiltOnlyWhileHeld && !g_tiltHeld;
+	if (g_tiltHeld || previewOnly) {
 		if (g_holdNeedsCenter) {
 			g_holdBaseAngleY = angleAroundX;
 			g_holdNeedsCenter = false;
@@ -205,7 +207,14 @@ void ProcessTilt(bool landscape, float calibrationAngle, float x, float y, float
 
 		rawTiltAnalogX = adjustedTiltX;
 		rawTiltAnalogY = adjustedTiltY;
+		if (previewOnly) {
+			return;
+		}
 		GenerateAnalogStickEvent(g_Config.iTiltInputType == TILT_ANALOG_RIGHT ? CTRL_STICK_RIGHT : CTRL_STICK_LEFT, adjustedTiltX, adjustedTiltY);
+		return;
+	}
+
+	if (previewOnly) {
 		return;
 	}
 
@@ -398,6 +407,11 @@ static void ReleaseTiltLocked() {
 void ReleaseTilt() {
 	std::lock_guard<std::mutex> guard(g_tiltMutex);
 	ReleaseTiltLocked();
+}
+
+void RecenterHold() {
+	std::lock_guard<std::mutex> guard(g_tiltMutex);
+	g_holdNeedsCenter = true;
 }
 
 void SetTiltHold(bool hold) {

@@ -5685,6 +5685,7 @@ static float TiltAndReadStickY(float angle) {
 static bool TestTiltHold() {
 	const int savedType = g_Config.iTiltInputType;
 	const bool savedEnabled = g_Config.bTiltInputEnabled;
+	const bool savedOnlyWhileHeld = g_Config.bTiltOnlyWhileHeld;
 	const float savedDeadzone = g_Config.fTiltAnalogDeadzoneRadius;
 	const float savedInverseDeadzone = g_Config.fTiltInverseDeadzone;
 
@@ -5694,12 +5695,24 @@ static bool TestTiltHold() {
 
 		g_Config.iTiltInputType = TILT_ANALOG;
 		g_Config.bTiltInputEnabled = false;
+		g_Config.bTiltOnlyWhileHeld = true;
 		g_Config.fTiltAnalogDeadzoneRadius = 0.0f;
 		g_Config.fTiltInverseDeadzone = 0.0f;
 		TiltEventProcessor::ResetTiltEvents();
 
-		// Disabled and not held.
+		// A hold does nothing when tilt is disabled.
+		TiltEventProcessor::SetTiltHold(true);
+		TiltAndReadStickY(0.8f);
+		EXPECT_TRUE(fabsf(TiltAndReadStickY(1.0f)) < center);
+		TiltEventProcessor::SetTiltHold(false);
+
+		// Enabled but not held, only the preview moves.
+		g_Config.bTiltInputEnabled = true;
+		TiltEventProcessor::RecenterHold();
 		EXPECT_TRUE(fabsf(TiltAndReadStickY(0.8f)) < center);
+		EXPECT_TRUE(fabsf(TiltEventProcessor::rawTiltAnalogY) < center);
+		EXPECT_TRUE(fabsf(TiltAndReadStickY(1.0f)) < center);
+		EXPECT_TRUE(TiltEventProcessor::rawTiltAnalogY > 0.5f);
 
 		// The first angle in the hold is the center, and releasing centers the stick.
 		TiltEventProcessor::SetTiltHold(true);
@@ -5707,7 +5720,6 @@ static bool TestTiltHold() {
 		EXPECT_TRUE(TiltAndReadStickY(1.0f) > 0.5f);
 		EXPECT_TRUE(TiltAndReadStickY(0.6f) < -0.5f);
 		TiltEventProcessor::SetTiltHold(false);
-		EXPECT_FALSE(g_Config.bTiltInputEnabled);
 		EXPECT_TRUE(fabsf(TiltAndReadStickY(1.0f)) < center);
 
 		// The next hold gets a new center. A repeated press doesn't.
@@ -5724,14 +5736,14 @@ static bool TestTiltHold() {
 		EXPECT_TRUE(y > 0.1f && y < 0.5f);
 		TiltEventProcessor::SetTiltHold(false);
 
-		// With tilt enabled, the configured calibration is back after the hold.
-		g_Config.bTiltInputEnabled = true;
+		// With tilt always on, the configured calibration is back after the hold.
+		g_Config.bTiltOnlyWhileHeld = false;
 		EXPECT_TRUE(TiltAndReadStickY(0.2f) > 0.5f);
 		TiltEventProcessor::SetTiltHold(true);
 		EXPECT_TRUE(fabsf(TiltAndReadStickY(0.2f)) < center);
 		TiltEventProcessor::SetTiltHold(false);
 		EXPECT_TRUE(TiltAndReadStickY(0.2f) > 0.5f);
-		g_Config.bTiltInputEnabled = false;
+		g_Config.bTiltOnlyWhileHeld = true;
 		TiltEventProcessor::ResetTiltEvents();
 
 		// Releasing lets go of the buttons tilt pressed, but not of others.
@@ -5752,6 +5764,7 @@ static bool TestTiltHold() {
 	__CtrlUpdateButtons(0, CTRL_LEFT);
 	g_Config.iTiltInputType = savedType;
 	g_Config.bTiltInputEnabled = savedEnabled;
+	g_Config.bTiltOnlyWhileHeld = savedOnlyWhileHeld;
 	g_Config.fTiltAnalogDeadzoneRadius = savedDeadzone;
 	g_Config.fTiltInverseDeadzone = savedInverseDeadzone;
 	return result;
