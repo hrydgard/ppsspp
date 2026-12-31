@@ -475,6 +475,8 @@ void internal_profiler_end_frame() {
 		g_lastFrameEnd = 0;
 		return;
 	}
+	// On ARM64 this is only a guess until 50 ms after TimeInit(), so the value from PROFILE_INIT() can be wrong.
+	g_secondsPerTick = fast_ticks_to_nanos() * 1e-9;
 	const uint64_t now = time_now_fast_ticks();
 	const int pos = g_historyPos;
 	FrameTotals &frame = g_history[pos];
