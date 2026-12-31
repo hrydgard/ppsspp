@@ -17,6 +17,12 @@
 
 namespace TiltEventProcessor {
 
+// Tilt is processed on the sensor thread, but reset and held from the UI thread.
+static std::mutex g_tiltMutex;
+static bool g_tiltHeld = false;
+static bool g_holdNeedsCenter = false;
+static float g_holdBaseAngleY = 0.0f;
+
 static u32 tiltButtonsDown = 0;
 float rawTiltAnalogX;
 float rawTiltAnalogY;
@@ -119,6 +125,8 @@ inline void ApplyInverseDeadzone(float x, float y, float *outX, float *outY, flo
 }
 
 void ProcessTilt(bool landscape, float calibrationAngle, float x, float y, float z, bool invertX, bool invertY, float xSensitivity, float ySensitivity) {
+	std::lock_guard<std::mutex> guard(g_tiltMutex);
+
 	if (g_Config.iTiltInputType == TILT_NULL || !g_Config.bTiltInputEnabled) {
 		// Turned off - nothing to do.
 		return;
@@ -144,7 +152,17 @@ void ProcessTilt(bool landscape, float calibrationAngle, float x, float y, float
 
 	float angleAroundX = atan2(down.z, down.y);
 	g_currentYAngle = angleAroundX;  // TODO: Should smooth this out over time a bit.
-	float yAngle = angleAroundX - calibrationAngle;
+	// When waiting for a hold, only the preview in the settings is updated.
+	const bool previewOnly = g_Config.bTiltOnlyWhileHeld && !g_tiltHeld;
+	if (g_tiltHeld || previewOnly) {
+		if (g_holdNeedsCenter) {
+			g_holdBaseAngleY = angleAroundX;
+			g_holdNeedsCenter = false;
+		}
+		calibrationAngle = g_holdBaseAngleY;
+	}
+	// Wrapped, since a hold can start close to where atan2 jumps between -pi and pi.
+	float yAngle = remainderf(angleAroundX - calibrationAngle, 2.0f * (float)M_PI);
 	float xAngle = asinf(down.x);
 
 	_dbg_assert_(!my_isnanorinf(angleAroundX));
@@ -189,7 +207,14 @@ void ProcessTilt(bool landscape, float calibrationAngle, float x, float y, float
 
 		rawTiltAnalogX = adjustedTiltX;
 		rawTiltAnalogY = adjustedTiltY;
+		if (previewOnly) {
+			return;
+		}
 		GenerateAnalogStickEvent(g_Config.iTiltInputType == TILT_ANALOG_RIGHT ? CTRL_STICK_RIGHT : CTRL_STICK_LEFT, adjustedTiltX, adjustedTiltY);
+		return;
+	}
+
+	if (previewOnly) {
 		return;
 	}
 
@@ -371,7 +396,39 @@ bool GyroActive() {
 	return g_seenGyro && time_now_d() - g_lastGyroArrival < 0.2;
 }
 
+static void ReleaseTiltLocked() {
+	__CtrlUpdateButtons(0, tiltButtonsDown);
+	tiltButtonsDown = 0;
+	if (TiltTypeIsAnalog(g_Config.iTiltInputType)) {
+		__CtrlSetAnalogXY(g_Config.iTiltInputType == TILT_ANALOG_RIGHT ? CTRL_STICK_RIGHT : CTRL_STICK_LEFT, 0.0f, 0.0f);
+	}
+}
+
+void ReleaseTilt() {
+	std::lock_guard<std::mutex> guard(g_tiltMutex);
+	ReleaseTiltLocked();
+}
+
+void RecenterHold() {
+	std::lock_guard<std::mutex> guard(g_tiltMutex);
+	g_holdNeedsCenter = true;
+}
+
+void SetTiltHold(bool hold) {
+	std::lock_guard<std::mutex> guard(g_tiltMutex);
+	if (hold == g_tiltHeld) {
+		return;
+	}
+	g_tiltHeld = hold;
+	if (hold) {
+		g_holdNeedsCenter = true;
+	} else {
+		ReleaseTiltLocked();
+	}
+}
+
 void ResetTiltEvents() {
+	std::lock_guard<std::mutex> guard(g_tiltMutex);
 	// Reset the buttons we have marked pressed.
 	__CtrlUpdateButtons(0, tiltButtonsDown);
 	tiltButtonsDown = 0;

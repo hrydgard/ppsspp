@@ -17,6 +17,7 @@
 
 #include "ppsspp_config.h"
 
+#include <algorithm>
 #include <functional>
 
 using namespace std::placeholders;
@@ -61,6 +62,7 @@ using namespace std::placeholders;
 #include "Core/Reporting.h"
 #include "Core/Util/PathUtil.h"
 #include "Core/System.h"
+#include "Core/TiltEventProcessor.h"
 #include "GPU/Common/FramebufferManagerCommon.h"
 #include "GPU/Common/PresentationCommon.h"
 #include "GPU/GPUState.h"
@@ -564,6 +566,7 @@ void EmuScreen::bootComplete() {
 
 EmuScreen::~EmuScreen() {
 	g_controlMapper.RemoveListener(this);
+	TiltEventProcessor::SetTiltHold(false);
 
 	std::string gameID = g_paramSFO.GetValueString("DISC_ID");
 	g_Config.TimeTracker().Stop(gameID);
@@ -640,6 +643,17 @@ void EmuScreen::dialogFinished(const Screen *dialog, DialogResult result) {
 
 void EmuScreen::focusChanged(ScreenFocusChange focusChange) {
 	UIScreen::focusChanged(focusChange);
+
+	if (focusChange == ScreenFocusChange::FOCUS_LOST_TOP) {
+		// OnVKey ignores the release if it comes while another screen is on top. Drop queued presses too.
+		{
+			std::lock_guard<std::mutex> lock(queuedVirtKeysLock_);
+			queuedVirtKeys_.erase(std::remove_if(queuedVirtKeys_.begin(), queuedVirtKeys_.end(), [](const std::pair<VirtKey, bool> &key) {
+				return key.first == VIRTKEY_TILT_HOLD;
+			}), queuedVirtKeys_.end());
+		}
+		TiltEventProcessor::SetTiltHold(false);
+	}
 
 	std::string gameID = g_paramSFO.GetValueString("DISC_ID");
 	if (gameID.empty()) {
@@ -908,26 +922,20 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 			g_Config.bTiltInputEnabled = !g_Config.bTiltInputEnabled;
 			if (!g_Config.bTiltInputEnabled) {
 				// Reset whatever got tilted.
-				switch (g_Config.iTiltInputType) {
-				case TILT_ANALOG:
-					__CtrlSetAnalogXY(CTRL_STICK_LEFT, 0, 0);
-					break;
-				case TILT_ANALOG_RIGHT:
-					__CtrlSetAnalogXY(CTRL_STICK_RIGHT, 0, 0);
-					break;
-				case TILT_ACTION_BUTTON:
-					__CtrlUpdateButtons(0, CTRL_CROSS | CTRL_CIRCLE | CTRL_SQUARE | CTRL_TRIANGLE);
-					break;
-				case TILT_DPAD:
-					__CtrlUpdateButtons(0, CTRL_UP | CTRL_DOWN | CTRL_LEFT | CTRL_RIGHT);
-					break;
-				case TILT_TRIGGER_BUTTONS:
-					__CtrlUpdateButtons(0, CTRL_LTRIGGER | CTRL_RTRIGGER);
-					break;
-				}
+				TiltEventProcessor::ReleaseTilt();
 			}
 		}
 		break;
+
+	case VIRTKEY_TILT_HOLD:
+		if (down && (!g_Config.bTiltInputEnabled || g_Config.iTiltInputType == TILT_NULL)) {
+			auto co = GetI18NCategory(I18NCat::CONTROLS);
+			auto di = GetI18NCategory(I18NCat::DIALOG);
+			g_OSD.Show(OSDType::MESSAGE_INFO, ApplySafeSubstitutions("%1: %2", co->T("Tilt control"), di->T("Disabled")), "", "I_CONTROLLER", 2.5f, "tilt");
+		}
+		TiltEventProcessor::SetTiltHold(down);
+		break;
+
 	case VIRTKEY_OPENCHAT:
 		if (down) {
 			if (g_Config.bEnableNetworkChat && !g_Config.bShowImDebugger) {
