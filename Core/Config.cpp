@@ -1521,6 +1521,8 @@ static constexpr ConfigSetting networkSettings[] = {
 		.Label(I18NCat::NETWORKING, "Chat Screen Position").Choices(chatScreenPositionNames),
 	ConfigSetting("ChatTimestamps", SETTING(g_Config, bChatTimestamps), true, CfgFlag::PER_GAME)
 		.Label(I18NCat::NETWORKING, "Show timestamps in chat"),
+	ConfigSetting("CloseChatAfterSend", SETTING(g_Config, bCloseChatAfterSend), false, CfgFlag::PER_GAME)
+		.Label(I18NCat::NETWORKING, "Close chat after sending a message"),
 	ConfigSetting("EnableQuickChat", SETTING(g_Config, bEnableQuickChat), true, CfgFlag::PER_GAME)
 		.Label(I18NCat::NETWORKING, "Enable quick chat"),
 	ConfigSetting("QuickChat1", SETTING_IDX(g_Config, sQuickChat, 0), "Quick Chat 1", CfgFlag::PER_GAME),
