@@ -369,7 +369,19 @@ void AxisEvent(const AxisInput &axis, ViewGroup *root) {
 	static std::map<StateKey, PrevState> state;
 	StateKey stateKey{ axis.deviceId, axis.axisId };
 
-	const float THRESHOLD = 0.75;
+	// The release threshold is lower, so that noise from a stick held near the press threshold
+	// doesn't cause repeated presses.
+	const float PRESS_THRESHOLD = 0.75f;
+	const float RELEASE_THRESHOLD = 0.5f;
+
+	auto GetDirection = [&](DirState old) {
+		if (axis.value < (old == DirState::NEG ? -RELEASE_THRESHOLD : -PRESS_THRESHOLD)) {
+			return DirState::NEG;
+		} else if (axis.value > (old == DirState::POS ? RELEASE_THRESHOLD : PRESS_THRESHOLD)) {
+			return DirState::POS;
+		}
+		return DirState::NONE;
+	};
 
 	// Cannot use the remapper since this is for the menu, so we provide our own
 	// axis->button emulation here.
@@ -399,17 +411,13 @@ void AxisEvent(const AxisInput &axis, ViewGroup *root) {
 	case DEVICE_ID_XINPUT_3:
 	{
 		PrevState &old = state[stateKey];
-		DirState dir = DirState::NONE;
-		if (axis.value < -THRESHOLD)
-			dir = DirState::NEG;
-		else if (axis.value > THRESHOLD)
-			dir = DirState::POS;
-
 		if (axis.axisId == JOYSTICK_AXIS_X || axis.axisId == JOYSTICK_AXIS_HAT_X) {
+			const DirState dir = GetDirection(old.x);
 			GenerateKeyFromAxis(old.x, dir, NKCODE_DPAD_LEFT, NKCODE_DPAD_RIGHT);
 			old.x = dir;
 		}
 		if (axis.axisId == JOYSTICK_AXIS_Y || axis.axisId == JOYSTICK_AXIS_HAT_Y) {
+			const DirState dir = GetDirection(old.y);
 			int direction = GetAnalogYDirection(axis.deviceId);
 			if (direction == 0) {
 				// We stupidly interpret the joystick Y axis backwards on Android and Linux instead of reversing
