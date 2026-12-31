@@ -14,6 +14,9 @@ public:
 
 	void Close();
 
+	// True if the chat needs the key, for typing or navigation, so it can't be used as a shortcut to close it.
+	static bool NeedsKey(const KeyInput &key);
+
 	bool Contains(float x, float y) const {
 		if (box_)
 			return box_->GetBounds().Contains(x, y);

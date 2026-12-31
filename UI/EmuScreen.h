@@ -95,6 +95,7 @@ private:
 	Bounds PSPScreenBounds() const;
 	void OnDevTools(UI::EventParams &params);
 	void OpenChat(bool focus);
+	void CloseChat();
 
 	void HandleFlip();
 	void ProcessGameBoot(const Path &filename);
@@ -172,8 +173,10 @@ private:
 	// OpenChat() was called while the chat menu didn't exist yet.
 	bool openChatAfterCreate_ = false;
 	bool openChatFocus_ = false;
-	// Character input is dropped until then, see VIRTKEY_OPENCHAT.
-	double ignoreCharsUntil_ = 0.0;
+	// Character input and the chat shortcut are dropped until then, see VIRTKEY_OPENCHAT.
+	double ignoreChatShortcutUntil_ = 0.0;
+	// When to close the chat after sending a message, 0.0 if not about to.
+	double closeChatTime_ = 0.0;
 
 	UI::Button *cardboardDisableButton_ = nullptr;
 	UI::View *playHereView_ = nullptr;  // "Play on this screen", while the game is on another output.

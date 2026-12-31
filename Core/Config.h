@@ -716,6 +716,7 @@ public:
 	int iChatButtonPosition;
 	int iChatScreenPosition;
 	bool bChatTimestamps;
+	bool bCloseChatAfterSend;
 
 	bool bEnableQuickChat;
 	std::string sQuickChat[5];

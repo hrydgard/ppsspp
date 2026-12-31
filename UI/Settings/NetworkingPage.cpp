@@ -127,6 +127,7 @@ static void BuildChatSettingsPage(SettingsPage *page) {
 	page->Setting(&g_Config.iChatButtonPosition).Enabled(&g_Config.bEnableNetworkChat);
 	page->Setting(&g_Config.iChatScreenPosition).Enabled(&g_Config.bEnableNetworkChat);
 	page->Setting(&g_Config.bChatTimestamps).Enabled(&g_Config.bEnableNetworkChat);
+	page->Setting(&g_Config.bCloseChatAfterSend).Enabled(&g_Config.bEnableNetworkChat);
 
 	page->Header("Quick chat");
 	page->Setting(&g_Config.bEnableQuickChat).Enabled(&g_Config.bEnableNetworkChat);
@@ -274,7 +275,7 @@ void BuildNetworkingSettings(SettingsPage *page) {
 	page->Setting(&g_Config.bUPnPUseOriginalPort).Enabled(&g_Config.bEnableUPnP).Hint({ I18NCat::NETWORKING, "UseOriginalPort Tip", "May not work for all devices or games, see wiki." });
 
 	page->Header();
-	page->Link({I18NCat::NETWORKING, "Chat"}, I18NCat::NETWORKING, &BuildChatSettingsPage);
+	page->Link({I18NCat::NETWORKING, "Chat"}, I18NCat::NETWORKING, &BuildChatSettingsPage).Image(ImageID("I_CHAT"));
 
 	page->Header({ I18NCat::NETWORKING, "Misc", "Misc (default = compatibility)" });
 	page->Choice("Open PPSSPP Multiplayer Wiki Page", ImageID("I_LINK_OUT")).OnClick([](EventParams &e) {

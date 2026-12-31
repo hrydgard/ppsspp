@@ -19,11 +19,21 @@
 #include "UI/ChatScreen.h"
 #include "UI/PopupScreens.h"
 
+// The chat might be gone by the time a text input dialog calls back, so this doesn't touch the ChatMenu.
+static void SendChatMessage(std::string_view message) {
+	sendChat(message);
+	if (g_Config.bCloseChatAfterSend) {
+		System_PostUIMessage(UIMessage::CLOSE_CHAT_SCREEN);
+	}
+}
+
 void ChatMenu::CreateContents(UI::ViewGroup *parent) {
 	using namespace UI;
 	auto n = GetI18NCategory(I18NCat::NETWORKING);
 	LinearLayout *outer = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, 400));
 	scroll_ = outer->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0)));
+	// The newest message is always at the bottom, also when there are only a few.
+	scroll_->SetAlignOpposite(true);
 	LinearLayout *bottom = outer->Add(new LinearLayout(ORIENT_HORIZONTAL, new LayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
 	chatButton_ = nullptr;
@@ -51,7 +61,7 @@ void ChatMenu::CreateContents(UI::ViewGroup *parent) {
 			std::string name = std::to_string(i + 1);
 			Button *qc = quickChat->Add(new Button(name, new LinearLayoutParams(1.0)));
 			qc->OnClick.Add([i](UI::EventParams &e) {
-				sendChat(g_Config.sQuickChat[i]);
+				SendChatMessage(g_Config.sQuickChat[i]);
 			});
 		}
 		quickChat->SetRoundCorners();
@@ -114,7 +124,7 @@ void ChatMenu::OnSubmitMessage(UI::EventParams &e) {
 	std::string chat = chatEdit_->GetText();
 	chatEdit_->SetText("");
 	chatEdit_->SetFocus(UI::FocusFlags::CAUSE_FORCED);
-	sendChat(chat);
+	SendChatMessage(chat);
 }
 
 void ChatMenu::OnAskForChatMessage(UI::EventParams &e) {
@@ -124,7 +134,7 @@ void ChatMenu::OnAskForChatMessage(UI::EventParams &e) {
 
 	if (System_GetPropertyBool(SYSPROP_HAS_TEXT_INPUT_DIALOG)) {
 		System_InputBoxGetString(token_, n->T("Chat"), "", false, [](std::string_view value, int) {
-			sendChat(value);
+			SendChatMessage(value);
 		});
 	} else {
 		// We need to pop up a UI inputbox.
@@ -134,7 +144,7 @@ void ChatMenu::OnAskForChatMessage(UI::EventParams &e) {
 			popupScreen->SetAlignTop(true);
 		}
 		popupScreen->OnChange.Add([=](UI::EventParams &e) {
-			sendChat(messageTemp_);
+			SendChatMessage(messageTemp_);
 		});
 		popupScreen->SetPopupOrigin(chatButton_);
 		screenManager_->push(popupScreen);
@@ -211,7 +221,7 @@ void ChatMenu::Update() {
 	auto n = GetI18NCategory(I18NCat::NETWORKING);
 	if (promptInput_ && g_Config.bBypassOSKWithKeyboard && !g_Config.bFullScreen) {
 		System_InputBoxGetString(token_, n->T("Chat"), n->T("Chat Here"), false, [](std::string_view value, int) {
-			sendChat(value);
+			SendChatMessage(value);
 		});
 		promptInput_ = false;
 	}
@@ -228,4 +238,57 @@ bool ChatMenu::SubviewFocused(UI::View *view) {
 
 void ChatMenu::Close() {
 	SetVisibility(UI::V_GONE);
+}
+
+bool ChatMenu::NeedsKey(const KeyInput &key) {
+	const int code = key.keyCode;
+	if ((code >= NKCODE_0 && code <= NKCODE_POUND) ||
+		(code >= NKCODE_A && code <= NKCODE_PERIOD) ||
+		(code >= NKCODE_GRAVE && code <= NKCODE_AT) ||
+		(code >= NKCODE_NUMPAD_0 && code <= NKCODE_NUMPAD_RIGHT_PAREN) ||
+		(code >= NKCODE_ZENKAKU_HANKAKU && code <= NKCODE_KANA) ||
+		(code >= NKCODE_START_QUESTION && code <= NKCODE_RIGHTBRACE)) {
+		return true;
+	}
+
+	switch (code) {
+	case NKCODE_SPACE:
+	case NKCODE_PLUS:
+	case NKCODE_EXT_PIPE:
+	case NKCODE_SYM:
+	case NKCODE_PICTSYMBOLS:
+	case NKCODE_SWITCH_CHARSET:
+	case NKCODE_LANGUAGE_SWITCH:
+	// Modifiers, for capital letters and pasting for example.
+	case NKCODE_SHIFT_LEFT:
+	case NKCODE_SHIFT_RIGHT:
+	case NKCODE_CTRL_LEFT:
+	case NKCODE_CTRL_RIGHT:
+	case NKCODE_ALT_LEFT:
+	case NKCODE_ALT_RIGHT:
+	case NKCODE_META_LEFT:
+	case NKCODE_META_RIGHT:
+	case NKCODE_CAPS_LOCK:
+	case NKCODE_NUM_LOCK:
+	// Editing and navigation.
+	case NKCODE_ENTER:
+	case NKCODE_TAB:
+	case NKCODE_DEL:
+	case NKCODE_FORWARD_DEL:
+	case NKCODE_DPAD_UP:
+	case NKCODE_DPAD_DOWN:
+	case NKCODE_DPAD_LEFT:
+	case NKCODE_DPAD_RIGHT:
+	case NKCODE_MOVE_HOME:
+	case NKCODE_MOVE_END:
+	case NKCODE_PAGE_UP:
+	case NKCODE_PAGE_DOWN:
+	case NKCODE_EXT_MOUSEBUTTON_1:
+	case NKCODE_EXT_MOUSEWHEEL_UP:
+	case NKCODE_EXT_MOUSEWHEEL_DOWN:
+		return true;
+	default:
+		// The confirm button on a gamepad.
+		return UI::IsAcceptKey(key);
+	}
 }

@@ -802,6 +802,9 @@ void EmuScreen::sendMessage(UIMessage message, const char *value) {
 				RecreateViews();
 			}
 		}
+	} else if (message == UIMessage::CLOSE_CHAT_SCREEN) {
+		// Leave the message (or the notice about being offline) visible for a moment.
+		closeChatTime_ = time_now_d() + 0.35;
 	} else if (message == UIMessage::APP_RESUMED && screenManager()->topScreen() == this) {
 		if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_TV) {
 			// A TV has no built-in back button, so this is the fallback way to get into the menu.
@@ -930,8 +933,8 @@ void EmuScreen::ProcessVKey(VirtKey virtKey, bool down) {
 			if (g_Config.bEnableNetworkChat && !g_Config.bShowImDebugger) {
 				UI::EventParams e{};
 				g_controlMapper.ForceReleaseVKey(VIRTKEY_OPENCHAT);
-				// The key press that opens the chat also arrives as a character, right after.
-				ignoreCharsUntil_ = time_now_d() + 0.2;
+				// The key press that opens the chat also arrives in key(), and as a character, right after.
+				ignoreChatShortcutUntil_ = time_now_d() + 0.2;
 				OpenChat(true);
 			}
 		}
@@ -1291,6 +1294,20 @@ InputMode EmuScreen::PassInputToMapper() const {
 	return InputMode::Keyboard | InputMode::Mouse | InputMode::Other | InputMode::ImDebuggerToggle;
 }
 
+static bool IsChatShortcut(const KeyInput &key) {
+	std::vector<KeyMap::MultiInputMapping> mappings;
+	if (!KeyMap::InputMappingsFromPspButton(VIRTKEY_OPENCHAT, &mappings, false)) {
+		return false;
+	}
+	const InputMapping input(key.deviceId, key.keyCode);
+	for (const KeyMap::MultiInputMapping &mapping : mappings) {
+		if (mapping.EqualsSingleMapping(input)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool EmuScreen::key(const KeyInput &key) {
 	// Any key skips the PSP's intro.
 	if (gameBoot_ && gameBoot_->IsPlaying()) {
@@ -1300,17 +1317,26 @@ bool EmuScreen::key(const KeyInput &key) {
 		return true;
 	}
 	// Don't type the chat hotkey into the chat it just opened.
-	if ((key.flags & KeyInputFlags::CHAR) && time_now_d() < ignoreCharsUntil_) {
+	const bool ignoreChatShortcut = time_now_d() < ignoreChatShortcutUntil_;
+	if ((key.flags & KeyInputFlags::CHAR) && ignoreChatShortcut) {
 		return true;
+	}
+	// The control mapper doesn't get key presses while the chat is open, so the shortcut is handled here.
+	if (chatMenu_ && chatMenu_->GetVisibility() == UI::V_VISIBLE && (key.flags & KeyInputFlags::DOWN) && IsChatShortcut(key)) {
+		if (ignoreChatShortcut) {
+			return true;
+		}
+		if (!ChatMenu::NeedsKey(key)) {
+			if (!(key.flags & KeyInputFlags::IS_REPEAT)) {
+				CloseChat();
+			}
+			return true;
+		}
 	}
 	bool retval = UIScreen::key(key);
 
 	if (!retval && (key.flags & KeyInputFlags::DOWN) != 0 && UI::IsEscapeKey(key)) {
-		if (chatMenu_)
-			chatMenu_->Close();
-		if (chatButton_)
-			chatButton_->SetVisibility(UI::V_VISIBLE);
-		UI::EnableFocusMovement(false);
+		CloseChat();
 		return true;
 	}
 
@@ -1353,10 +1379,7 @@ bool EmuScreen::touch(const TouchInput &touch) {
 			// Avoid pressing touch button behind the chat
 			if (!chatMenu_->Contains(touch.x, touch.y)) {
 				if ((touch.flags & TouchInputFlags::DOWN) != 0) {
-					chatMenu_->Close();
-					if (chatButton_)
-						chatButton_->SetVisibility(UI::V_VISIBLE);
-					UI::EnableFocusMovement(false);
+					CloseChat();
 				}
 			}
 		}
@@ -1572,6 +1595,7 @@ void EmuScreen::OnDevTools(UI::EventParams &params) {
 }
 
 void EmuScreen::OpenChat(bool focus) {
+	closeChatTime_ = 0.0;
 	if (!chatMenu_ && g_Config.bEnableNetworkChat) {
 		// Opened in update(), once the views have been recreated with one.
 		RecreateViews();
@@ -1604,6 +1628,21 @@ void EmuScreen::OpenChat(bool focus) {
 
 // To avoid including proAdhoc.h, which includes a lot of stuff.
 int GetChatMessageCount();
+
+void EmuScreen::CloseChat() {
+	closeChatTime_ = 0.0;
+	if (chatMenu_) {
+		if (chatMenu_->GetVisibility() == UI::V_VISIBLE) {
+			// Don't count a message that was just sent as a new one.
+			chatMessages_ = GetChatMessageCount();
+		}
+		chatMenu_->Close();
+	}
+	if (chatButton_) {
+		chatButton_->SetVisibility(UI::V_VISIBLE);
+	}
+	UI::EnableFocusMovement(false);
+}
 
 ViewLayoutMode EmuScreen::LayoutMode() const {
 	return TouchControlsLayoutMode();
@@ -1649,6 +1688,10 @@ void EmuScreen::update() {
 	if (openChatAfterCreate_ && chatMenu_) {
 		openChatAfterCreate_ = false;
 		OpenChat(openChatFocus_);
+	}
+
+	if (closeChatTime_ != 0.0 && time_now_d() >= closeChatTime_) {
+		CloseChat();
 	}
 
 	if (releaseMapperInput_) {
