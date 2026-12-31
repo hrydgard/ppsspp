@@ -22,8 +22,7 @@
 // The chat might be gone by the time a text input dialog calls back, so this doesn't touch the ChatMenu.
 static void SendChatMessage(std::string_view message) {
 	sendChat(message);
-	// When offline, leave it open to show the notice about that.
-	if (g_Config.bCloseChatAfterSend && friendFinderRunning) {
+	if (g_Config.bCloseChatAfterSend) {
 		System_PostUIMessage(UIMessage::CLOSE_CHAT_SCREEN);
 	}
 }

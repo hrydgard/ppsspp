@@ -175,6 +175,8 @@ private:
 	bool openChatFocus_ = false;
 	// Character input and the chat shortcut are dropped until then, see VIRTKEY_OPENCHAT.
 	double ignoreChatShortcutUntil_ = 0.0;
+	// When to close the chat after sending a message, 0.0 if not about to.
+	double closeChatTime_ = 0.0;
 
 	UI::Button *cardboardDisableButton_ = nullptr;
 	UI::View *playHereView_ = nullptr;  // "Play on this screen", while the game is on another output.

@@ -803,7 +803,8 @@ void EmuScreen::sendMessage(UIMessage message, const char *value) {
 			}
 		}
 	} else if (message == UIMessage::CLOSE_CHAT_SCREEN) {
-		CloseChat();
+		// Leave the message (or the notice about being offline) visible for a moment.
+		closeChatTime_ = time_now_d() + 0.35;
 	} else if (message == UIMessage::APP_RESUMED && screenManager()->topScreen() == this) {
 		if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_TV) {
 			// A TV has no built-in back button, so this is the fallback way to get into the menu.
@@ -1594,6 +1595,7 @@ void EmuScreen::OnDevTools(UI::EventParams &params) {
 }
 
 void EmuScreen::OpenChat(bool focus) {
+	closeChatTime_ = 0.0;
 	if (!chatMenu_ && g_Config.bEnableNetworkChat) {
 		// Opened in update(), once the views have been recreated with one.
 		RecreateViews();
@@ -1628,6 +1630,7 @@ void EmuScreen::OpenChat(bool focus) {
 int GetChatMessageCount();
 
 void EmuScreen::CloseChat() {
+	closeChatTime_ = 0.0;
 	if (chatMenu_) {
 		if (chatMenu_->GetVisibility() == UI::V_VISIBLE) {
 			// Don't count a message that was just sent as a new one.
@@ -1685,6 +1688,10 @@ void EmuScreen::update() {
 	if (openChatAfterCreate_ && chatMenu_) {
 		openChatAfterCreate_ = false;
 		OpenChat(openChatFocus_);
+	}
+
+	if (closeChatTime_ != 0.0 && time_now_d() >= closeChatTime_) {
+		CloseChat();
 	}
 
 	if (releaseMapperInput_) {
