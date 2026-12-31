@@ -344,7 +344,7 @@ void ScrollView::Draw(UIContext &dc) {
 		shadowBounds.y = bounds_.y2() - radius * 2;
 		shadowBounds.h = radius * 2;
 
-		float fade = std::clamp((ScrollMax() - scrollPos_) * 0.05f, 0.0f, 1.0f) * darkness;
+		float fade = std::clamp((ScrollMax() - HardClampedScrollPos(scrollPos_)) * 0.05f, 0.0f, 1.0f) * darkness;
 
 		dc.DrawRectDropShadow(shadowBounds, radius, fade);
 	}

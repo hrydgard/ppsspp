@@ -32,6 +32,8 @@ void ChatMenu::CreateContents(UI::ViewGroup *parent) {
 	auto n = GetI18NCategory(I18NCat::NETWORKING);
 	LinearLayout *outer = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, 400));
 	scroll_ = outer->Add(new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(FILL_PARENT, FILL_PARENT, 1.0)));
+	// The newest message is always at the bottom, also when there are only a few.
+	scroll_->SetAlignOpposite(true);
 	LinearLayout *bottom = outer->Add(new LinearLayout(ORIENT_HORIZONTAL, new LayoutParams(FILL_PARENT, WRAP_CONTENT)));
 
 	chatButton_ = nullptr;
