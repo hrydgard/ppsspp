@@ -150,8 +150,19 @@ u32 SceKernelVplHeader::Allocate(u32 size) {
 	}
 	auto prev = nextFreeBlock_;
 	do {
+		// The list is in game memory, and could have been overwritten.
 		auto b = prev->next;
+		if (!b.IsValid()) {
+			ERROR_LOG(Log::sceKernel, "VPL: Free list corrupt, bad block %08x", b.ptr);
+			return (u32)-1;
+		}
 		if (b->sizeInBlocks > allocBlocks) {
+			// Same address as in SplitBlock. A bad size can wrap around to valid memory, let that through.
+			const u32 splitPtr = b.ptr + (b->sizeInBlocks - allocBlocks) * (u32)sizeof(SceKernelVplBlock);
+			if (!Memory::IsValidRange(splitPtr, sizeof(SceKernelVplBlock))) {
+				ERROR_LOG(Log::sceKernel, "VPL: Free list corrupt, block %08x has size %08x", b.ptr, (u32)b->sizeInBlocks);
+				return (u32)-1;
+			}
 			b = SplitBlock(b, allocBlocks);
 		}
 

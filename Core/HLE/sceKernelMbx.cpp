@@ -113,7 +113,6 @@ struct Mbx : public KernelObject {
 		Memory::WriteUnchecked_U32(ptr, beforePtr);
 	}
 
-	// receivePtr must be valid.
 	int ReceiveMessage(u32 receivePtr) {
 		u32 ptr = nmb.packetListHead;
 		if (!Memory::IsValid4AlignedAddress(nmb.packetListHead)) {
@@ -153,7 +152,7 @@ struct Mbx : public KernelObject {
 		}
 
 		// Tell the receiver about the message.
-		Memory::WriteUnchecked_U32(ptr, receivePtr);
+		Memory::WriteOrException_U32(ptr, receivePtr);
 		nmb.numMessages--;
 		return 0;
 	}
@@ -370,6 +369,8 @@ int sceKernelSendMbx(SceUID id, u32 packetAddr)
 			for (int i = 0, n = m->nmb.numMessages; i < n; i++)
 			{
 				auto p = PSPPointer<NativeMbxPacket>::Create(next);
+				if (!p.IsValid())
+					return SCE_KERNEL_ERROR_ILLEGAL_ADDR;
 				if (addPacket->priority < p->priority)
 				{
 					if (i == 0)
