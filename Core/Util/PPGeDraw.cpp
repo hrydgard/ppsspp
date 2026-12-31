@@ -480,6 +480,8 @@ void PPGeEnd()
 void PPGeScissor(int x1, int y1, int x2, int y2) {
 	_dbg_assert_(x1 >= 0 && x1 <= 480 && x2 >= 0 && x2 <= 480);
 	_dbg_assert_(y1 >= 0 && y1 <= 272 && y2 >= 0 && y2 <= 272);
+	if (!dlPtr)
+		return;
 	WriteCmd(GE_CMD_SCISSOR1, (y1 << 10) | x1);
 	WriteCmd(GE_CMD_SCISSOR2, ((y2 - 1) << 10) | (x2 - 1));
 }
@@ -951,7 +953,7 @@ static PPGeTextDrawerImage PPGeGetTextImage(std::string_view text, const PPGeSty
 }
 
 static void PPGeDrawTextImage(const PPGeTextDrawerImage &im, float x, float y, const PPGeStyle &style) {
-	if (!im.ptr) {
+	if (!dlPtr || !im.ptr) {
 		return;
 	}
 
@@ -1299,6 +1301,8 @@ void PPGeDrawImage(float x, float y, float w, float h, float u1, float v1, float
 
 void PPGeSetDefaultTexture()
 {
+	if (!dlPtr)
+		return;
 	WriteCmd(GE_CMD_TEXTUREMAPENABLE, 1);
 	int wp2 = GetPow2(atlasWidth);
 	int hp2 = GetPow2(atlasHeight);
@@ -1320,6 +1324,8 @@ void PPGeSetDefaultTexture()
 
 void PPGeSetTexture(u32 dataAddr, int width, int height)
 {
+	if (!dlPtr)
+		return;
 	WriteCmd(GE_CMD_TEXTUREMAPENABLE, 1);
 	int wp2 = GetPow2(width);
 	int hp2 = GetPow2(height);
@@ -1337,6 +1343,8 @@ void PPGeSetTexture(u32 dataAddr, int width, int height)
 
 void PPGeDisableTexture()
 {
+	if (!dlPtr)
+		return;
 	WriteCmd(GE_CMD_TEXTUREMAPENABLE, 0);
 }
 
