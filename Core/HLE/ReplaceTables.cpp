@@ -2319,6 +2319,25 @@ static int Hook_jeannedarc_frame_limit(MIPSState *mips) {
 	return 0;
 }
 
+// PES 2012-2014 look up a menu item's text by ID and copy it with strlcpy, without checking for the NULL they get
+// for an ID that doesn't exist. eFootball mods have such items. The function has just cleared a buffer at
+// sp+0x38, so use that as an empty string. The hook is right after the lookup returns.
+static int Hook_pes_menu_text(MIPSState *mips) {
+	if (mips->r[MIPS_REG_V0] != 0) {
+		return 0;
+	}
+	// The hash masks immediates, so check where the buffer is.
+	const u32 func = mips->pc - 0xA8;
+	const u32 buffer = mips->r[MIPS_REG_SP] + 0x38;
+	if (Memory::Read_Instruction(func + 0x14).encoding != 0x27A30038 || !Memory::IsValidAddress(buffer)) {  // addiu v1,sp,0x38
+		return 0;
+	}
+	if (Memory::ReadUnchecked_U8(buffer) == 0) {
+		mips->r[MIPS_REG_V0] = buffer;
+	}
+	return 0;
+}
+
 #define JITFUNC(f) (&MIPSComp::MIPSFrontendInterface::f)
 
 // Can either replace with C functions or functions emitted in Asm/ArmAsm.
@@ -2482,6 +2501,7 @@ static const ReplacementTableEntry entries[] = {
 	{ "gow_anim_update", &Hook_gow_anim_update, 0, REPFLAG_HOOK, 0x2C },
 	{ "gow_anim_sample", &Hook_gow_anim_sample, 0, REPFLAG_HOOK, 0x2C },
 	{ "gow_anim_sample_2", &Hook_gow_anim_sample_2, 0, REPFLAG_HOOK, 0x40 },
+	{ "pes_menu_text", &Hook_pes_menu_text, 0, REPFLAG_HOOK, 0xA8 },
 	{}
 };
 
