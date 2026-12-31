@@ -5712,6 +5712,18 @@ static bool TestDualSenseReports() {
 		EXPECT_EQ_INT(state.accValid, layout.full);
 		if (layout.full) {
 			EXPECT_EQ_FLOAT(state.accelerometer[2], 9.81f);
+
+			// Mute, and the extra buttons on the DualSense Edge.
+			static const u32 extraButtons[] = {PS_BTN_MUTE, PS_BTN_FN_LEFT, PS_BTN_FN_RIGHT, PS_BTN_BACK_LEFT, PS_BTN_BACK_RIGHT};
+			static const u8 extraBits[] = {0x04, 0x10, 0x20, 0x40, 0x80};
+			for (int i = 0; i < 5; i++) {
+				data[layout.headerSize + 9] = 0x01 | extraBits[i];
+				if (layout.reportId == 0x31) {
+					SetSonyBTInputCRC(data);
+				}
+				EXPECT_TRUE(ParseDualSenseReport(data, layout.reportSize, &state));
+				EXPECT_EQ_HEX(state.buttons, expectedButtons | extraButtons[i]);
+			}
 		}
 	}
 

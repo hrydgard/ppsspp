@@ -131,10 +131,17 @@ bool ParseDualSenseReport(const u8 *data, size_t size, HIDControllerState *state
 	return true;
 }
 
+// 48 bytes on the DualSense, probably 64 on the DualSense Edge.
+static bool IsUSBOutReportSize(int outReportSize) {
+	return outReportSize >= (int)sizeof(DualSenseOutputReport) && outReportSize <= 64;
+}
+
 static bool SendReport(HANDLE handle, const DualSenseOutputReport &report, int outReportSize) {
-	if (outReportSize == sizeof(DualSenseOutputReport)) {
-		// USB case: Just write the plain struct.
-		return WriteReport(handle, report);
+	if (IsUSBOutReportSize(outReportSize)) {
+		// USB case: Just write the struct, zero-padded to the size that Windows expects.
+		u8 buffer[64]{};
+		memcpy(buffer, &report, sizeof(report));
+		return WriteReport(handle, buffer, outReportSize);
 	} else if (outReportSize >= 547) {
 		_dbg_assert_(outReportSize == 547);
 		// BT case. Not as fun! NOTE: We use the small size method.
@@ -171,7 +178,7 @@ bool InitializeDualSense(HANDLE handle, int outReportSize) {
 }
 
 bool ShutdownDualsense(HANDLE handle, int outReportSize) {
-	if (outReportSize != sizeof(DualSenseOutputReport)) {
+	if (!IsUSBOutReportSize(outReportSize)) {
 		return false;
 	}
 	DualSenseOutputReport report{};

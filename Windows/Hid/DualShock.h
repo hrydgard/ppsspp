@@ -26,6 +26,13 @@ enum PSHIDButton : u32 {
 	PS_BTN_R3 = (1 << 15),
 	PS_BTN_PS_BUTTON = (1 << 16),
 	PS_BTN_TOUCHPAD = (1 << 17),
+	PS_BTN_MUTE = (1 << 18),  // DualSense only
+
+	// DualSense Edge only
+	PS_BTN_FN_LEFT = (1 << 20),
+	PS_BTN_FN_RIGHT = (1 << 21),
+	PS_BTN_BACK_LEFT = (1 << 22),
+	PS_BTN_BACK_RIGHT = (1 << 23),
 };
 
 inline u32 DecodePSHatSwitch(u8 dpad) {
