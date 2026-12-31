@@ -157,8 +157,9 @@ u32 SceKernelVplHeader::Allocate(u32 size) {
 			return (u32)-1;
 		}
 		if (b->sizeInBlocks > allocBlocks) {
-			const u64 splitOffset = (u64)(b->sizeInBlocks - allocBlocks) * sizeof(SceKernelVplBlock);
-			if (splitOffset > 0xFFFFFFFF - b.ptr || !Memory::IsValidRange(b.ptr + (u32)splitOffset, sizeof(SceKernelVplBlock))) {
+			// Same address as in SplitBlock. A bad size can wrap around to valid memory, let that through.
+			const u32 splitPtr = b.ptr + (b->sizeInBlocks - allocBlocks) * (u32)sizeof(SceKernelVplBlock);
+			if (!Memory::IsValidRange(splitPtr, sizeof(SceKernelVplBlock))) {
 				ERROR_LOG(Log::sceKernel, "VPL: Free list corrupt, block %08x has size %08x", b.ptr, (u32)b->sizeInBlocks);
 				return (u32)-1;
 			}
