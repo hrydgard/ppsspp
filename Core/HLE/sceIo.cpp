@@ -1240,6 +1240,8 @@ static bool __IoRead(int &result, int id, u32 data_addr, int size, int &us) {
 			if ((pspFileSystem.DevType(f->handle) & PSPDevType::BLOCK) != 0) {
 				const u32 bytes = (u32)std::min<u64>((u64)size * 2048, 0xFFFFFFFF);
 				validSize = Memory::ClampValidSizeAt(data_addr, bytes) / 2048;
+				// Takes as long as reading the same number of bytes from a file (pspautotests umd/timing/readtiming).
+				us = __IoReadDelayUs(validSize * 2048, pspFileSystem.FlagsFromHandle(f->handle));
 			}
 			if (f->npdrm) {
 				result = npdrmRead(f, data, validSize);
