@@ -31,6 +31,9 @@ struct HIDControllerState {
 	bool gyroValid = false;
 	float accelerometer[3];  // X, Y, Z
 	float gyro[3];
+
+	// How many more extended Bluetooth reports had a good CRC than a bad one (DualShock 4 only).
+	int validCRCs = 0;
 };
 
 struct ButtonInputMapping {
@@ -46,6 +49,7 @@ public:
 	int UpdateState() override;
 	void Shutdown() override;
 	void StopRumble() override;
+	void ReleaseInput() override;
 
 	static void AddSupportedDevices(std::set<u32> *deviceVIDPIDs);
 	bool HasAccelerometer() const override {
@@ -59,7 +63,7 @@ public:
 		return false;
 	}
 private:
-	void ReleaseAllKeys(const ButtonInputMapping *buttonMappings, int count);
+	void ReleaseAllKeys();
 	void Disconnect();
 	void UpdateRumble();
 	void SetRumble(u8 left, u8 right);
@@ -73,6 +77,7 @@ private:
 	int pollCount_ = 0;
 	int inReportSize_ = 0;
 	int outReportSize_ = 0;
+	bool flushReports_ = false;
 	bool rumbleV2_ = false;
 	u8 rumbleLeft_ = 0;
 	u8 rumbleRight_ = 0;

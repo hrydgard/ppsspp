@@ -17,8 +17,9 @@
 #include "Windows/Hid/HidInputDevice.h"
 #include "Windows/Hid/HidCommon.h"
 
-struct DualSenseInputReportUSB {
-	u8 reportId;  // Must be 1
+// The extended Bluetooth report has the same layout, but with one more header byte.
+struct DualSenseInputReport {
+	u8 reportId;
 
 	u8 lx;
 	u8 ly;
@@ -38,37 +39,7 @@ struct DualSenseInputReportUSB {
 
 	// There's more stuff after here.
 };
-
-#pragma pack(push, 1)
-
-struct DualSenseInputReportBT {
-	u8 reportId;  // Must be 0x31
-	u8 seq_tag;   // Sequence tag / Transaction header
-
-	u8 lx;
-	u8 ly;
-	u8 rx;
-	u8 ry;
-	u8 l2_analog;
-	u8 r2_analog;
-
-	u8 frameCounter; // Offset 8
-
-	// The BT struct differs from the USB one here:
-	// USB has buttons immediately after frameCounter. BT has 6 bytes of status/battery data first.
-	u8 unknown_status[6];
-
-	u8 buttons[3];   // Offset 15, 16, 17
-	u8 device_extra; // Offset 18 (often contains power/battery status)
-
-	u8 pad[3];       // Offset 19, 20, 21
-	s16 gyroscope[3];
-	s16 accelerometer[3];
-
-	// There's more stuff after here.
-};
-
-#pragma pack(pop)
+static_assert(sizeof(DualSenseInputReport) == 28);
 
 #pragma pack(push,1)
 struct DualSenseOutputReport {
@@ -77,14 +48,13 @@ struct DualSenseOutputReport {
 	u8 flags2;
 	u8 rumbleRight;
 	u8 rumbleLeft;
-	u8 pad[2];
-	u8 muteLED;
+	u8 audio[4];
+	u8 muteLED;  // 9
 	u8 micMute;  // 10
-	u8 other[30];
-	u8 flags3;
-	u8 other2;
-	u8 enableLightbar;
-	u8 fade;
+	u8 other[28];
+	u8 flags3;  // 39
+	u8 other2[2];
+	u8 lightbarSetup;  // 42
 	u8 brightness;
 	u8 playerLights;
 	u8 lightbarRed;
@@ -97,20 +67,81 @@ static void FillDualSenseOutputReport(DualSenseOutputReport *report, bool lights
 	report->reportId = 2;
 	report->flags1 = 0x0C;
 	report->flags2 = 0x15;
-	report->muteLED = 1;
+	report->flags3 = 0x03;  // Enable brightness and lightbarSetup.
+	report->muteLED = 0;
 	// Turn on the lights.
 	report->playerLights = lightsOn ? 1 : 0;
-	report->enableLightbar = 1;
+	report->lightbarSetup = 2;  // Fade out the blue startup light, so that our color shows.
 	report->brightness = lightsOn ? 0 : 2;  // 0 = high, 1 = medium, 2 = low
 	report->lightbarRed = lightsOn ? LED_R : 0;
 	report->lightbarGreen = lightsOn ? LED_G : 0;
 	report->lightbarBlue = lightsOn ? LED_B : 0;
 }
 
+bool ParseDualSenseReport(const u8 *data, size_t size, HIDControllerState *state) {
+	if (size < 1) {
+		return false;
+	}
+
+	DualSenseInputReport report;
+	if (data[0] == 0x01 && (size == 10 || size == SONY_BT_REPORT_SIZE)) {
+		// Basic Bluetooth report (Windows may pad it). We get these if the pad hasn't switched to the
+		// extended ones, for example if our initialization failed. Same size check as in SDL.
+		DualShockInputReport basicReport;
+		memcpy(&basicReport, data + 1, sizeof(basicReport));
+		ApplyDualShockReport(basicReport, state);
+		return true;
+	} else if (data[0] == 0x01 && size >= sizeof(report)) {
+		// USB.
+		memcpy(&report, data, sizeof(report));
+	} else if (data[0] == 0x31 && size >= SONY_BT_REPORT_SIZE) {
+		// Extended Bluetooth report.
+		if (!CheckSonyBTInputCRC(data)) {
+			return false;
+		}
+		memcpy(&report, data + 1, sizeof(report));
+	} else {
+		return false;
+	}
+
+	// Center the sticks.
+	state->stickAxes[HID_STICK_LX] = report.lx - 128;
+	state->stickAxes[HID_STICK_LY] = report.ly - 128;
+	state->stickAxes[HID_STICK_RX] = report.rx - 128;
+	state->stickAxes[HID_STICK_RY] = report.ry - 128;
+
+	// Copy over the triggers.
+	state->triggerAxes[HID_TRIGGER_L2] = report.l2_analog;
+	state->triggerAxes[HID_TRIGGER_R2] = report.r2_analog;
+
+	const float accelScale = (1.0f / 8192.0f) * 9.81f;
+	// We need to remap the axes a bit.
+	state->accValid = true;
+	state->accelerometer[0] = -report.accelerometer[2] * accelScale;
+	state->accelerometer[1] = -report.accelerometer[0] * accelScale;
+	state->accelerometer[2] = report.accelerometer[1] * accelScale;
+
+	u32 buttons = report.buttons[0] | (report.buttons[1] << 8) | (report.buttons[2] << 16);
+
+	// Clear out and re-fill the DPAD, it's a hat switch.
+	buttons &= ~0xF;
+	buttons |= DecodePSHatSwitch(report.buttons[0] & 0xF);
+
+	state->buttons = buttons;
+	return true;
+}
+
+// 48 bytes on the DualSense, probably 64 on the DualSense Edge.
+static bool IsUSBOutReportSize(int outReportSize) {
+	return outReportSize >= (int)sizeof(DualSenseOutputReport) && outReportSize <= 64;
+}
+
 static bool SendReport(HANDLE handle, const DualSenseOutputReport &report, int outReportSize) {
-	if (outReportSize == sizeof(DualSenseOutputReport)) {
-		// USB case: Just write the plain struct.
-		return WriteReport(handle, report);
+	if (IsUSBOutReportSize(outReportSize)) {
+		// USB case: Just write the struct, zero-padded to the size that Windows expects.
+		u8 buffer[64]{};
+		memcpy(buffer, &report, sizeof(report));
+		return WriteReport(handle, buffer, outReportSize);
 	} else if (outReportSize >= 547) {
 		_dbg_assert_(outReportSize == 547);
 		// BT case. Not as fun! NOTE: We use the small size method.
@@ -128,7 +159,7 @@ static bool SendReport(HANDLE handle, const DualSenseOutputReport &report, int o
 
 		// Calculate CRC over the first 74 bytes (0 to 73)
 		// This function includes the 0xA2 "hidden" seed internally
-		uint32_t crc = ComputeDualSenseBTCRC(buffer.data(), 74);
+		uint32_t crc = ComputeSonyBTCRC(SONY_BT_OUTPUT_HEADER, buffer.data(), 74);
 
 		// Append CRC in Little Endian
 		memcpy(buffer.data() + 74, &crc, 4);
@@ -147,7 +178,7 @@ bool InitializeDualSense(HANDLE handle, int outReportSize) {
 }
 
 bool ShutdownDualsense(HANDLE handle, int outReportSize) {
-	if (outReportSize != sizeof(DualSenseOutputReport)) {
+	if (!IsUSBOutReportSize(outReportSize)) {
 		return false;
 	}
 	DualSenseOutputReport report{};
@@ -186,29 +217,6 @@ bool SetDualSenseRumble(HANDLE handle, int outReportSize, bool rumbleV2, u8 left
 	return SendReport(handle, report, outReportSize);
 }
 
-// Templated to handle different DualSense struct layouts.
-template<class T>
-static void ReadReport(HIDControllerState* state, u32 *buttons, const T& report) {
-	// Center the sticks.
-	state->stickAxes[HID_STICK_LX] = report.lx - 128;
-	state->stickAxes[HID_STICK_LY] = report.ly - 128;
-	state->stickAxes[HID_STICK_RX] = report.rx - 128;
-	state->stickAxes[HID_STICK_RY] = report.ry - 128;
-
-	// Copy over the triggers.
-	state->triggerAxes[HID_TRIGGER_L2] = report.l2_analog;
-	state->triggerAxes[HID_TRIGGER_R2] = report.r2_analog;
-
-	const float accelScale = (1.0f / 8192.0f) * 9.81f;
-	// We need to remap the axes a bit.
-	state->accValid = true;
-	state->accelerometer[0] = -report.accelerometer[2] * accelScale;
-	state->accelerometer[1] = -report.accelerometer[0] * accelScale;
-	state->accelerometer[2] = report.accelerometer[1] * accelScale;
-	*buttons = 0;
-	memcpy(buttons, &report.buttons[0], 3);
-}
-
 bool ReadDualSenseInput(HANDLE handle, HIDControllerState *state, int inReportSize) {
 	if (inReportSize > 1024) {
 		return false;
@@ -221,52 +229,9 @@ bool ReadDualSenseInput(HANDLE handle, HIDControllerState *state, int inReportSi
 		return false;
 	}
 
-	if (bytesRead < 14) {
+	if (!ParseDualSenseReport(inputReport, bytesRead, state)) {
 		// Not a disconnect. Keep the previous state.
-		return true;
+		DEBUG_LOG(Log::System, "DualSense: Ignoring report %02x, %d bytes", inputReport[0], (int)bytesRead);
 	}
-
-	u32 buttons{};
-
-	// OK, check the first byte to figure out what we're dealing with here.
-	if (inputReport[0] == 0x1 && inReportSize == 64) {
-		// A valid USB packet.
-		DualSenseInputReportUSB report;
-		memcpy(&report, inputReport, sizeof(report));
-		ReadReport(state, &buttons, report);
-		// Fall through to button processing
-	} else if (inputReport[0] == 0x31 && inReportSize >= 547) {
-		// A valid bluetooth packet, large format. Probably we can delete this, see the note
-		// at the top of thie file. The layout is a bit different!
-		// A valid USB packet.
-		DualSenseInputReportBT report;
-		memcpy(&report, inputReport, sizeof(report));
-		ReadReport(state, &buttons, report);
-
-		// Fall through to button processing
-	} else if (inputReport[0] == 0x31 && inReportSize == 78) {
-		// Bluetooth packet, short and fast format.
-		DualSenseInputReportUSB report;
-		// Note: These bluetooth packets are offset from the USB packets by 1.
-		memcpy(((uint8_t *)&report) + 1, inputReport + 2, sizeof(report) - 1);
-		ReadReport(state, &buttons, report);
-
-		// Fall through to button processing
-	} else {
-		// Unknown packet, or a simple BT one (0x01, which shouldn't happen if we correctly initialized
-		// the gamepad). Keep the previous state - zeroing it would release everything, and a zero
-		// hat value is DPAD up.
-		WARN_LOG(Log::System, "Unexpected: %02x type, %d size", inputReport[0], (int)inReportSize);
-		return true;
-	}
-
-	// Shared button handling.
-
-	// Clear out and re-fill the DPAD, it works differently somehow
-	const u32 hat = buttons & 0xF;
-	buttons &= ~0xF;
-	buttons |= DecodePSHatSwitch(hat);
-
-	state->buttons = buttons;
 	return true;
 }

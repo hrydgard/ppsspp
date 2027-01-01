@@ -160,6 +160,7 @@
 #endif
 #if defined(_WIN32) && !PPSSPP_PLATFORM(UWP)
 #include "Common/Render/Text/draw_text_win.h"
+#include "Windows/Hid/DualSense.h"
 #include "Windows/Hid/DualShock.h"
 #include "Windows/Hid/HidCommon.h"
 #endif
@@ -5592,6 +5593,11 @@ static bool TestHTTPSplitHeaders() {
 }
 
 #if defined(_WIN32) && !PPSSPP_PLATFORM(UWP)
+static void SetSonyBTInputCRC(u8 *data) {
+	const u32 crc = ComputeSonyBTCRC(SONY_BT_INPUT_HEADER, data, SONY_BT_REPORT_SIZE - 4);
+	memcpy(data + SONY_BT_REPORT_SIZE - 4, &crc, 4);
+}
+
 static bool TestDualShockReports() {
 	// Left stick right, right stick up, DPAD right + cross, L1 + options, PS button and a frame
 	// counter, L2 half and R2 full.
@@ -5640,6 +5646,98 @@ static bool TestDualShockReports() {
 	EXPECT_FALSE(ParseDualShockReport(data, 3, &state));
 	EXPECT_FALSE(ParseDualShockReport(data, 0, &state));
 	EXPECT_EQ_HEX(state.buttons, (u32)PS_BTN_CROSS);
+
+	// Once we've seen good CRCs, corrupt reports are ignored. But if they keep coming, give up on the CRC.
+	data[0] = 0x11;
+	data[1] = 0xC0;
+	memcpy(data + 3, input, sizeof(input));
+	SetSonyBTInputCRC(data);
+	for (int i = 0; i < 4; i++) {
+		EXPECT_TRUE(ParseDualShockReport(data, sizeof(data), &state));
+	}
+	data[3] = 0;
+	EXPECT_FALSE(ParseDualShockReport(data, sizeof(data), &state));
+	EXPECT_EQ_INT(state.stickAxes[HID_STICK_LX], 127);
+	EXPECT_TRUE(ParseDualShockReport(data, sizeof(data), &state));
+	EXPECT_EQ_INT(state.stickAxes[HID_STICK_LX], -128);
+	return true;
+}
+
+static bool TestDualSenseReports() {
+	// The standard check value for CRC32.
+	EXPECT_EQ_HEX(~UpdateCRC32(0xFFFFFFFF, (const u8 *)"123456789", 9), 0xCBF43926);
+
+	const u32 expectedButtons = PS_DPAD_RIGHT | PS_BTN_CROSS | PS_BTN_L1 | PS_BTN_OPTIONS | PS_BTN_PS_BUTTON;
+	// Same inputs as in TestDualShockReports.
+	static const u8 basicInput[9] = {0xFF, 0x80, 0x80, 0x00, 0x22, 0x21, 0xFD, 0x80, 0xFF};
+	// Sticks, triggers, frame counter, buttons. The accelerometer is at 21, with 1G on the Y axis.
+	static const u8 fullInput[27] = {0xFF, 0x80, 0x80, 0x00, 0x80, 0xFF, 0x55, 0x22, 0x21, 0x01,
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00};
+
+	struct Layout {
+		u8 reportId;
+		int headerSize;
+		int reportSize;
+		bool full;
+	};
+	// USB, basic Bluetooth (as is, and padded), and extended Bluetooth.
+	static const Layout layouts[] = {
+		{0x01, 1, 64, true},
+		{0x01, 1, 10, false},
+		{0x01, 1, 78, false},
+		{0x31, 2, 78, true},
+	};
+	for (const Layout &layout : layouts) {
+		u8 data[78]{};
+		data[0] = layout.reportId;
+		if (layout.full) {
+			memcpy(data + layout.headerSize, fullInput, sizeof(fullInput));
+		} else {
+			memcpy(data + layout.headerSize, basicInput, sizeof(basicInput));
+		}
+		HIDControllerState state{};
+		if (layout.reportId == 0x31) {
+			// Corrupt until we set the CRC.
+			EXPECT_FALSE(ParseDualSenseReport(data, layout.reportSize, &state));
+			EXPECT_EQ_HEX(state.buttons, 0);
+			SetSonyBTInputCRC(data);
+		}
+		EXPECT_TRUE(ParseDualSenseReport(data, layout.reportSize, &state));
+		EXPECT_EQ_INT(state.stickAxes[HID_STICK_LX], 127);
+		EXPECT_EQ_INT(state.stickAxes[HID_STICK_LY], 0);
+		EXPECT_EQ_INT(state.stickAxes[HID_STICK_RX], 0);
+		EXPECT_EQ_INT(state.stickAxes[HID_STICK_RY], -128);
+		EXPECT_EQ_INT(state.triggerAxes[HID_TRIGGER_L2], 0x80);
+		EXPECT_EQ_INT(state.triggerAxes[HID_TRIGGER_R2], 0xFF);
+		EXPECT_EQ_HEX(state.buttons, expectedButtons);
+		EXPECT_EQ_INT(state.accValid, layout.full);
+		if (layout.full) {
+			EXPECT_EQ_FLOAT(state.accelerometer[2], 9.81f);
+
+			// Mute, and the extra buttons on the DualSense Edge.
+			static const u32 extraButtons[] = {PS_BTN_MUTE, PS_BTN_FN_LEFT, PS_BTN_FN_RIGHT, PS_BTN_BACK_LEFT, PS_BTN_BACK_RIGHT};
+			static const u8 extraBits[] = {0x04, 0x10, 0x20, 0x40, 0x80};
+			for (int i = 0; i < 5; i++) {
+				data[layout.headerSize + 9] = 0x01 | extraBits[i];
+				if (layout.reportId == 0x31) {
+					SetSonyBTInputCRC(data);
+				}
+				EXPECT_TRUE(ParseDualSenseReport(data, layout.reportSize, &state));
+				EXPECT_EQ_HEX(state.buttons, expectedButtons | extraButtons[i]);
+			}
+		}
+	}
+
+	// Unknown and short reports.
+	u8 data[78]{};
+	HIDControllerState state{};
+	data[0] = 0x31;
+	EXPECT_FALSE(ParseDualSenseReport(data, 14, &state));
+	data[0] = 0x05;
+	EXPECT_FALSE(ParseDualSenseReport(data, 64, &state));
+	data[0] = 0x01;
+	EXPECT_FALSE(ParseDualSenseReport(data, 3, &state));
+	EXPECT_FALSE(ParseDualSenseReport(data, 0, &state));
 	return true;
 }
 #endif
@@ -5903,6 +6001,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(HTTPSplitHeaders),
 #if defined(_WIN32) && !PPSSPP_PLATFORM(UWP)
 	TEST_ITEM(DualShockReports),
+	TEST_ITEM(DualSenseReports),
 #endif
 	TEST_ITEM(RenameReplace),
 	TEST_ITEM(TiltHold),

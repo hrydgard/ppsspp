@@ -279,6 +279,7 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="..\Windows\CaptureDevice.cpp" />
+    <ClCompile Include="..\Windows\Hid\DualSense.cpp" />
     <ClCompile Include="..\Windows\Hid\DualShock.cpp" />
     <ClCompile Include="..\Windows\Hid\HidCommon.cpp" />
     <ClCompile Include="JitHarness.cpp" />

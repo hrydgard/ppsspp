@@ -1,6 +1,11 @@
 #pragma once
 
 #include "Common/CommonWindows.h"
+#include "Windows/Hid/HidInputDevice.h"
+
+// Returns false and leaves the state alone if the report has no input data we understand, or if it's
+// corrupt.
+bool ParseDualSenseReport(const u8 *data, size_t size, HIDControllerState *state);
 
 bool InitializeDualSense(HANDLE handle, int outReportSize);
 bool ShutdownDualsense(HANDLE handle, int outReportSize);

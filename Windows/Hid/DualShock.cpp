@@ -19,6 +19,11 @@ static const ButtonInputMapping g_psInputMappings[] = {
 	{PS_BTN_L1, NKCODE_BUTTON_7},
 	{PS_BTN_R1, NKCODE_BUTTON_8},
 	{PS_BTN_TOUCHPAD, NKCODE_BUTTON_11},
+	{PS_BTN_MUTE, NKCODE_BUTTON_12},
+	{PS_BTN_FN_LEFT, NKCODE_BUTTON_13},
+	{PS_BTN_FN_RIGHT, NKCODE_BUTTON_14},
+	{PS_BTN_BACK_LEFT, NKCODE_BUTTON_15},
+	{PS_BTN_BACK_RIGHT, NKCODE_BUTTON_16},
 	// {PS_BTN_L2, NKCODE_BUTTON_L2},  // These are done by the analog triggers.
 	// {PS_BTN_R2, NKCODE_BUTTON_R2},
 	{PS_BTN_L3, NKCODE_BUTTON_THUMBL},
@@ -55,17 +60,6 @@ struct DualshockOutputReport {
 };
 static_assert(sizeof(DualshockOutputReport) == 32);
 
-struct DualShockInputReport {
-	u8 lx;
-	u8 ly;
-	u8 rx;
-	u8 ry;
-	u8 buttons[3];  // note, starts at 5 so not aligned
-	u8 l2_analog;
-	u8 r2_analog;
-	// The basic Bluetooth report ends here. The others have battery, motion and all kinds of stuff.
-};
-
 static void FillDualShockOutputReport(DualshockOutputReport *report, bool lightsOn) {
 	report->reportId = 0x05;  // USB default
 	report->featureBits = (u8)(DS4FeatureBits::RUMBLE | DS4FeatureBits::LIGHTBAR | DS4FeatureBits::FLASH); // Flags: enable lightbar, rumble, etc.
@@ -79,33 +73,7 @@ static void FillDualShockOutputReport(DualshockOutputReport *report, bool lights
 	report->lightbarBlue = lightsOn ? LED_B : 0;
 }
 
-bool ParseDualShockReport(const u8 *data, size_t size, HIDControllerState *state) {
-	if (size < 1) {
-		return false;
-	}
-
-	size_t offset;
-	if (data[0] == 0x01) {
-		// USB, or the basic Bluetooth report.
-		offset = 1;
-	} else if (data[0] >= 0x11 && data[0] <= 0x19) {
-		// Extended Bluetooth reports. The pad switches to these when any program (Steam, for example)
-		// asks for it. There are two more header bytes, and the top bit of the first one says if there's
-		// input data. Same check as in SDL.
-		if (size < 2 || !(data[1] & 0x80)) {
-			return false;
-		}
-		offset = 3;
-	} else {
-		return false;
-	}
-
-	DualShockInputReport report;
-	if (size < offset + sizeof(report)) {
-		return false;
-	}
-	memcpy(&report, data + offset, sizeof(report));
-
+void ApplyDualShockReport(const DualShockInputReport &report, HIDControllerState *state) {
 	// Center the sticks.
 	state->stickAxes[HID_STICK_LX] = report.lx - 128;
 	state->stickAxes[HID_STICK_LY] = report.ly - 128;
@@ -126,6 +94,49 @@ bool ParseDualShockReport(const u8 *data, size_t size, HIDControllerState *state
 	buttons |= DecodePSHatSwitch(report.buttons[0] & 0xF);
 
 	state->buttons = buttons;
+}
+
+bool ParseDualShockReport(const u8 *data, size_t size, HIDControllerState *state) {
+	if (size < 1) {
+		return false;
+	}
+
+	size_t offset;
+	if (data[0] == 0x01) {
+		// USB, or the basic Bluetooth report.
+		offset = 1;
+	} else if (data[0] >= 0x11 && data[0] <= 0x19) {
+		// Extended Bluetooth reports. The pad switches to these when any program (Steam, for example)
+		// asks for it. There are two more header bytes, and the top bit of the first one says if there's
+		// input data. Same check as in SDL.
+		if (size < SONY_BT_REPORT_SIZE || !(data[1] & 0x80)) {
+			return false;
+		}
+		// Some third-party pads may never send a good CRC, so only care about it if we've been getting
+		// good ones. Also the same as in SDL, except for the upper limit.
+		if (CheckSonyBTInputCRC(data)) {
+			if (state->validCRCs < 100) {
+				state->validCRCs++;
+			}
+		} else {
+			if (state->validCRCs > 0) {
+				state->validCRCs--;
+			}
+			if (state->validCRCs >= 3) {
+				return false;
+			}
+		}
+		offset = 3;
+	} else {
+		return false;
+	}
+
+	DualShockInputReport report;
+	if (size < offset + sizeof(report)) {
+		return false;
+	}
+	memcpy(&report, data + offset, sizeof(report));
+	ApplyDualShockReport(report, state);
 	return true;
 }
 

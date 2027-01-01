@@ -59,7 +59,6 @@ constexpr u16 SONY_VID = 0x054C;
 constexpr u16 NINTENDO_VID = 0x57e;
 constexpr u16 SWITCH_PRO_PID = 0x2009;
 constexpr u16 DS4_WIRELESS = 0x0BA0;
-constexpr u16 PS_CLASSIC = 0x0CDA;
 constexpr u16 DUALSENSE_EDGE = 0x0DF2;
 
 // We pick a few ones from here to support, let's add more later.
@@ -69,7 +68,6 @@ static const HIDControllerInfo g_psInfos[] = {
 	{SONY_VID, 0x09CC, HIDControllerType::DualShock, "DS4 v.2"},
 	{SONY_VID, 0x0CE6, HIDControllerType::DualSense, "DualSense"},
 	{SONY_VID, DUALSENSE_EDGE, HIDControllerType::DualSense, "DualSense Edge"},
-	{SONY_VID, PS_CLASSIC, HIDControllerType::DualShock, "PS Classic"},
 	{NINTENDO_VID, SWITCH_PRO_PID, HIDControllerType::SwitchPro, "Switch Pro"},
 	// {PSSubType::DS4, DS4_WIRELESS},
 	// {PSSubType::DS5, DUALSENSE_WIRELESS},
@@ -194,8 +192,30 @@ void HidInputDevice::Shutdown() {
 	}
 }
 
-void HidInputDevice::ReleaseAllKeys(const ButtonInputMapping *buttonMappings, int count) {
-	for (int i = 0; i < count; i++) {
+static void GetButtonInputMappings(HIDControllerType subType, const ButtonInputMapping **mappings, size_t *size) {
+	if (subType == HIDControllerType::SwitchPro) {
+		GetSwitchButtonInputMappings(mappings, size);
+	} else {
+		GetPSButtonInputMappings(mappings, size);
+	}
+}
+
+void HidInputDevice::ReleaseInput() {
+	if (controller_) {
+		ReleaseAllKeys();
+		// Reports will queue up until we start reading again.
+		flushReports_ = true;
+	}
+}
+
+void HidInputDevice::ReleaseAllKeys() {
+	// Otherwise buttons that are still held when we start reading the pad again aren't sent.
+	prevState_ = {};
+
+	const ButtonInputMapping *buttonMappings = nullptr;
+	size_t count = 0;
+	GetButtonInputMappings(subType_, &buttonMappings, &count);
+	for (size_t i = 0; i < count; i++) {
 		const auto &mapping = buttonMappings[i];
 		KeyInput key;
 		key.deviceId = DeviceID(pad_);
@@ -226,25 +246,12 @@ InputDeviceID HidInputDevice::DeviceID(int pad) {
 	return DEVICE_ID_PAD_0 + pad;
 }
 
-static void GetButtonInputMappings(HIDControllerType subType, const ButtonInputMapping **mappings, size_t *size) {
-	if (subType == HIDControllerType::SwitchPro) {
-		GetSwitchButtonInputMappings(mappings, size);
-	} else {
-		GetPSButtonInputMappings(mappings, size);
-	}
-}
-
 void HidInputDevice::Disconnect() {
-	const ButtonInputMapping *buttonMappings = nullptr;
-	size_t buttonMappingsSize = 0;
-	GetButtonInputMappings(subType_, &buttonMappings, &buttonMappingsSize);
-
 	KeyMap::NotifyPadDisconnected(DeviceID(pad_));
-	ReleaseAllKeys(buttonMappings, (int)buttonMappingsSize);
+	ReleaseAllKeys();
 	CloseHandle(controller_);
 	controller_ = nullptr;
-	// Otherwise buttons held at disconnect aren't sent again on reconnect.
-	prevState_ = {};
+	flushReports_ = false;
 	rumbleLeft_ = 0;
 	rumbleRight_ = 0;
 	pollCount_ = POLL_FREQ;
@@ -316,6 +323,12 @@ int HidInputDevice::UpdateState() {
 	}
 
 	if (controller_) {
+		if (flushReports_) {
+			// Skip what happened while we weren't reading.
+			HidD_FlushQueue(controller_);
+			flushReports_ = false;
+		}
+
 		// The readers leave the state alone for reports they don't understand.
 		HIDControllerState state = prevState_;
 		bool result = false;

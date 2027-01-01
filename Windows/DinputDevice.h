@@ -35,7 +35,13 @@ public:
 	DinputDevice(int devnum);
 	~DinputDevice();
 	int UpdateState();
+	void ReleaseAllKeys();
 	static size_t getNumPads();
+	// Only call this when there are no instances.
+	static void ForgetDevices() {
+		devices.clear();
+		needsCheck_ = true;
+	}
 	static void CheckDevices() {
 		needsCheck_ = true;
 	}
@@ -45,7 +51,6 @@ public:
 	}
 
 private:
-	void ReleaseAllKeys();
 	void ApplyButtons(DIJOYSTATE2 &state);
 	//unfortunate and unclean way to keep only one DirectInput instance around
 	static LPDIRECTINPUT8 getPDI();
@@ -80,8 +85,10 @@ struct DInputMetaDevice : public InputDevice {
 public:
 	DInputMetaDevice();
 	int UpdateState() override;
+	void ReleaseInput() override;
 private:
 	std::vector<std::unique_ptr<DinputDevice>> devices_;
 	size_t numDinputDevices_ = 0;
 	int checkCounter_ = 0;
+	bool hidAllowed_ = false;
 };

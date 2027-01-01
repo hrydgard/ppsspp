@@ -9,6 +9,7 @@ public:
 	XinputDevice();
 	~XinputDevice();
 	int UpdateState() override;
+	void ReleaseInput() override;
 
 private:
 	void UpdatePad(int pad, const XINPUT_STATE &state, XINPUT_VIBRATION &vibration);
