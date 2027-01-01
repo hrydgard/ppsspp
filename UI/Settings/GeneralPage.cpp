@@ -37,6 +37,7 @@
 #include "Common/System/Request.h"
 #include "Common/System/System.h"
 #include "Common/Thread/ThreadUtil.h"
+#include "Common/TimeUtil.h"
 #include "Common/UI/Context.h"
 #include "Common/UI/PopupScreens.h"
 #include "Common/UI/ScreenManager.h"
@@ -237,6 +238,7 @@ public:
 				return;
 			}
 			waiting_ = true;
+			waitStart_ = time_now_d();
 			noCameras_ = false;
 			// If the last request never finished, wait for that one instead of getting another thread stuck.
 			if (!request_ || request_->done) {
@@ -263,7 +265,8 @@ public:
 protected:
 	std::string ValueText(bool *shadow) const override {
 		*shadow = false;
-		if (waiting_) {
+		// The list is usually there within a few frames, and showing this that briefly looks like flicker.
+		if (waiting_ && time_now_d() - waitStart_ > 0.25) {
 			return std::string(T(I18NCat::MAINMENU, "Loading..."));
 		}
 		if (noCameras_) {
@@ -302,6 +305,7 @@ private:
 
 	ScreenManager *screenManager_;
 	bool waiting_ = false;
+	double waitStart_ = 0.0;
 	bool noCameras_ = false;
 };
 
