@@ -17,8 +17,12 @@
 
 #include "ppsspp_config.h"
 
+#include <atomic>
 #include <cstdio>
+#include <memory>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include "Common/Common.h"
 #include "Common/Data/Text/I18n.h"
@@ -32,6 +36,8 @@
 #include "Common/System/OSD.h"
 #include "Common/System/Request.h"
 #include "Common/System/System.h"
+#include "Common/Thread/ThreadUtil.h"
+#include "Common/TimeUtil.h"
 #include "Common/UI/Context.h"
 #include "Common/UI/PopupScreens.h"
 #include "Common/UI/ScreenManager.h"
@@ -215,6 +221,96 @@ static void BuildUISettingsPage(SettingsPage *page) {
 #endif
 }
 
+#if PPSSPP_PLATFORM(ANDROID)
+
+struct CameraListRequest {
+	std::atomic<bool> done{};
+	std::vector<std::string> cameras;  // Only read it when done.
+};
+
+// Lists the cameras when tapped, on a thread. Android's camera service can take long to answer, or never do it
+// (#23715), so this can't be done while building the page.
+class CameraDeviceChoice : public UI::AbstractChoiceWithValueDisplay {
+public:
+	CameraDeviceChoice(std::string_view text, ScreenManager *screenManager) : AbstractChoiceWithValueDisplay(text), screenManager_(screenManager) {
+		OnClick.Add([this](UI::EventParams &e) {
+			if (waiting_) {
+				return;
+			}
+			waiting_ = true;
+			waitStart_ = time_now_d();
+			noCameras_ = false;
+			// If the last request never finished, wait for that one instead of getting another thread stuck.
+			if (!request_ || request_->done) {
+				request_ = std::make_shared<CameraListRequest>();
+				// Not on the thread manager, which waits for its threads on shutdown.
+				std::thread([request = request_]() {
+					SetCurrentThreadName("CameraList");
+					AndroidJNIThreadContext jniContext;
+					request->cameras = Camera::getDeviceList();
+					request->done = true;
+				}).detach();
+			}
+		});
+	}
+
+	void Update() override {
+		AbstractChoiceWithValueDisplay::Update();
+		if (waiting_ && request_->done) {
+			waiting_ = false;
+			ShowCameras(request_->cameras);
+		}
+	}
+
+protected:
+	std::string ValueText(bool *shadow) const override {
+		*shadow = false;
+		// The list is usually there within a few frames, and showing this that briefly looks like flicker.
+		if (waiting_ && time_now_d() - waitStart_ > 0.25) {
+			return std::string(T(I18NCat::MAINMENU, "Loading..."));
+		}
+		if (noCameras_) {
+			return std::string(T(I18NCat::DIALOG, "None"));
+		}
+		if (g_Config.sCameraDevice.empty()) {
+			return std::string(T(I18NCat::DIALOG, "Default"));
+		}
+		return g_Config.sCameraDevice;
+	}
+
+private:
+	void ShowCameras(const std::vector<std::string> &cameras) {
+		if (cameras.empty()) {
+			noCameras_ = true;
+			return;
+		}
+		int selected = 0;  // The first one is the default.
+		for (int i = 0; i < (int)cameras.size(); i++) {
+			if (cameras[i] == g_Config.sCameraDevice) {
+				selected = i;
+			}
+		}
+		UI::ListPopupScreen *popup = new UI::ListPopupScreen(T(I18NCat::GRAPHICS, "Camera Device"), cameras, selected, [cameras](int num) {
+			if (num >= 0 && cameras[num] != g_Config.sCameraDevice) {
+				g_Config.sCameraDevice = cameras[num];
+				Camera::onCameraDeviceChange();
+			}
+		});
+		popup->SetPopupOrigin(this);
+		screenManager_->push(popup);
+	}
+
+	// Only used on the UI thread. Shared, since the page can be rebuilt while a request is running.
+	static inline std::shared_ptr<CameraListRequest> request_;
+
+	ScreenManager *screenManager_;
+	bool waiting_ = false;
+	double waitStart_ = 0.0;
+	bool noCameras_ = false;
+};
+
+#endif
+
 // Using SYSTEM translations
 void BuildGeneralSettings(SettingsPage *page, SystemPageState *state) {
 	using namespace UI;
@@ -308,6 +404,14 @@ void BuildGeneralSettings(SettingsPage *page, SystemPageState *state) {
 
 	page->Setting(&g_Config.iRewindSnapshotInterval);
 
+#if PPSSPP_PLATFORM(ANDROID)
+	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) != DEVICE_TYPE_VR) {
+		page->Header({I18NCat::GRAPHICS, "Camera"});
+		page->Custom({I18NCat::GRAPHICS, "Camera Device"}, [host](UI::ViewGroup *parent) -> UI::View * {
+			return parent->Add(new CameraDeviceChoice(T(I18NCat::GRAPHICS, "Camera Device"), host->PageScreenManager()));
+		});
+	}
+#else
 	std::vector<std::string> cameraList = Camera::getDeviceList();
 	if (cameraList.size() >= 1) {
 		page->Header({I18NCat::GRAPHICS, "Camera"});
@@ -316,6 +420,7 @@ void BuildGeneralSettings(SettingsPage *page, SystemPageState *state) {
 		page->Setting(&g_Config.bCameraMirrorHorizontal);
 #endif
 	}
+#endif
 
 	page->Header();
 	page->Setting(&g_Config.bScreenshotsAsPNG);
