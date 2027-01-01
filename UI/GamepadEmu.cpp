@@ -1206,6 +1206,7 @@ bool GestureGamepad::Touch(const TouchInput &input) {
 	}
 
 	const GestureControlConfig &zone = GetZone();
+	const float tapDistance = 50.0f * g_display.dpi_scale_x;
 
 	if (usedPointerMask & (1 << input.id)) {
 		if (input.id == dragPointerId_)
@@ -1215,6 +1216,13 @@ bool GestureGamepad::Touch(const TouchInput &input) {
 
 	if (input.flags & TouchInputFlags::RELEASE_ALL) {
 		dragPointerId_ = -1;
+		doubleTapCandidate_ = false;
+		haveLastTap_ = false;
+		if (haveDoubleTapped_ && doubleTapKey_ >= 0) {
+			controlMapper_->PSPKey(DEVICE_ID_TOUCH, doubleTapKey_, KeyInputFlags::UP);
+			haveDoubleTapped_ = false;
+			doubleTapKey_ = -1;
+		}
 		if (analogStick_ != -1) {
 			__CtrlSetAnalogXY(analogStick_, 0, 0);
 			analogStick_ = -1;
@@ -1237,13 +1245,13 @@ bool GestureGamepad::Touch(const TouchInput &input) {
 			analogStick_ = AnalogGestureStickIndex(zone);
 
 			const float now = time_now_d();
-			if (now - lastTapRelease_ < 0.3f && !haveDoubleTapped_) {
-				if (ValidGestureKeyConfig(zone.iDoubleTapGesture))
-					controlMapper_->PSPKey(DEVICE_ID_TOUCH, GestureKey::keyList[zone.iDoubleTapGesture - 1], KeyInputFlags::DOWN);
-				haveDoubleTapped_ = true;
-			}
+			const float tapDX = downX_ - lastTapX_;
+			const float tapDY = downY_ - lastTapY_;
+			const bool nearLastTap = tapDX * tapDX + tapDY * tapDY <= tapDistance * tapDistance;
+			doubleTapCandidate_ = haveLastTap_ && now - lastTapRelease_ < 0.3f && nearLastTap && !haveDoubleTapped_;
 
 			lastTouchDown_ = now;
+			dragged_ = false;
 		}
 	}
 	if (input.flags & TouchInputFlags::MOVE) {
@@ -1255,9 +1263,10 @@ bool GestureGamepad::Touch(const TouchInput &input) {
 
 			const float distance = sqrtf((input.x - downX_) * (input.x - downX_) + (input.y - downY_) * (input.y - downY_));
 			// TODO: Configurable distance?
-			if (distance > 50.0f * g_display.dpi_scale_x) {
+			if (distance > tapDistance) {
 				// The user has dragged some distance from the initial touch. Start ignoring button presses.
 				g_activeGesturePointers.insert(input.id);
+				dragged_ = true;
 			} else {
 				g_activeGesturePointers.erase(input.id);
 			}
@@ -1276,14 +1285,23 @@ bool GestureGamepad::Touch(const TouchInput &input) {
 		g_activeGesturePointers.erase(input.id);
 		if (input.id == dragPointerId_) {
 			dragPointerId_ = -1;
-			if (time_now_d() - lastTouchDown_ < 0.3f)
-				lastTapRelease_ = time_now_d();
-
-			if (haveDoubleTapped_) {
-				if (ValidGestureKeyConfig(zone.iDoubleTapGesture))
-					controlMapper_->PSPKey(DEVICE_ID_TOUCH, GestureKey::keyList[zone.iDoubleTapGesture - 1], KeyInputFlags::UP);
-				haveDoubleTapped_ = false;
+			const double now = time_now_d();
+			const bool isTap = !dragged_ && now - lastTouchDown_ < 0.3f;
+			if (isTap) {
+				if (doubleTapCandidate_ && ValidGestureKeyConfig(zone.iDoubleTapGesture)) {
+					doubleTapKey_ = GestureKey::keyList[zone.iDoubleTapGesture - 1];
+					controlMapper_->PSPKey(DEVICE_ID_TOUCH, doubleTapKey_, KeyInputFlags::DOWN);
+					haveDoubleTapped_ = true;
+					doubleTapReleaseTime_ = now + 0.05;
+				}
+				lastTapRelease_ = now;
+				lastTapX_ = downX_;
+				lastTapY_ = downY_;
+				haveLastTap_ = true;
+			} else {
+				haveLastTap_ = false;
 			}
+			doubleTapCandidate_ = false;
 
 			if (analogStick_ != -1) {
 				__CtrlSetAnalogXY(analogStick_, 0, 0);
@@ -1307,6 +1325,12 @@ void GestureGamepad::Draw(UIContext &dc) {
 }
 
 void GestureGamepad::Update() {
+	if (haveDoubleTapped_ && time_now_d() >= doubleTapReleaseTime_) {
+		controlMapper_->PSPKey(DEVICE_ID_TOUCH, doubleTapKey_, KeyInputFlags::UP);
+		haveDoubleTapped_ = false;
+		doubleTapKey_ = -1;
+	}
+
 	const float th = 1.0f;
 	float dx = deltaX_ * g_display.dpi_scale_x * GetZone().fSwipeSensitivity;
 	float dy = deltaY_ * g_display.dpi_scale_y * GetZone().fSwipeSensitivity;

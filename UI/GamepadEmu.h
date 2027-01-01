@@ -235,6 +235,8 @@ private:
 	float downY_ = 0.0f;
 	float lastTapRelease_ = 0.0f;
 	float lastTouchDown_ = 0.0f;
+	double doubleTapReleaseTime_ = 0.0;
+	int doubleTapKey_ = -1;
 	int dragPointerId_ = -1;
 	int analogStick_ = -1;  // The stick the current drag's analog stick gesture drives, or -1.
 	bool swipeLeftReleased_ = true;
@@ -242,6 +244,11 @@ private:
 	bool swipeUpReleased_ = true;
 	bool swipeDownReleased_ = true;
 	bool haveDoubleTapped_ = false;
+	bool doubleTapCandidate_ = false;
+	bool haveLastTap_ = false;
+	float lastTapX_ = 0.0f;
+	float lastTapY_ = 0.0f;
+	bool dragged_ = false;
 	ControlMapper* controlMapper_;
 };
 
