@@ -51,7 +51,7 @@
 
 using namespace Lin;
 
-Shader::Shader(GLRenderManager *render, const char *code, const std::string &desc, const ShaderDescGLES &params)
+Shader::Shader(GLRenderManager *render, const char *code, const std::string &desc, const ShaderDescGLES &params, std::vector<std::string> fallbackCode)
 	  : render_(render), useHWTransform_(params.useHWTransform), attrMask_(params.attrMask), uniformMask_(params.uniformMask) {
 	PROFILE_THIS_SCOPE("shadercomp");
 	isFragment_ = params.glShaderType == GL_FRAGMENT_SHADER;
@@ -63,7 +63,7 @@ Shader::Shader(GLRenderManager *render, const char *code, const std::string &des
 	printf("%s\n", code);
 #endif
 #endif
-	shader = render->CreateShader(params.glShaderType, source_, desc);
+	shader = render->CreateShader(params.glShaderType, source_, desc, std::move(fallbackCode));
 }
 
 Shader::~Shader() {
@@ -557,7 +557,23 @@ Shader *ShaderManagerGLES::CompileVertexShader(VShaderID VSID) {
 	std::string desc = VSID.Description();
 	ShaderDescGLES params{ GL_VERTEX_SHADER, attrMask, uniformMask };
 	params.useHWTransform = useHWTransform;
-	return new Shader(render_, codeBuffer_, desc, params);
+
+	std::string code = codeBuffer_;
+	std::vector<std::string> fallbackCode;
+	if (draw_->GetBugs().Has(Draw::Bugs::MALI_UTGARD_REGISTER_ALLOCATION) && useHWTransform && VSID.Bit(VS_BIT_LIGHTING_ENABLE)) {
+		int lights = 0;
+		for (int i = 0; i < 4; i++) {
+			lights += VSID.Bit(VS_BIT_LIGHT0_ENABLE + i) ? 1 : 0;
+		}
+		if (lights >= 3) {
+			for (VShaderLightVariant variant : { VShaderLightVariant::DIFFUSE_BRANCH, VShaderLightVariant::POINT_LIGHT_BRANCH }) {
+				if (GenerateVertexShader(VSID, codeBuffer_, draw_->GetShaderLanguageDesc(), draw_->GetBugs(), &attrMask, &uniformMask, &flags, &errorString, variant)) {
+					fallbackCode.push_back(codeBuffer_);
+				}
+			}
+		}
+	}
+	return new Shader(render_, code.c_str(), desc, params, std::move(fallbackCode));
 }
 
 Shader *ShaderManagerGLES::ApplyVertexShader(bool useHWTransform, u32 vertexType, ClipInfoFlags clipInfoFlags, VShaderID *VSID) {

@@ -313,8 +313,28 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun)
 			glCompileShader(shader);
 			GLint success = 0;
 			glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+			std::string infoLog;
 			if (!success) {
-				std::string infoLog = GetInfoLog(shader, glGetShaderiv, glGetShaderInfoLog);
+				infoLog = GetInfoLog(shader, glGetShaderiv, glGetShaderInfoLog);
+			}
+			std::vector<std::string> &fallbackCode = step.create_shader.shader->fallbackCode;
+			for (size_t j = 0; j < fallbackCode.size() && !success; j++) {
+				// On a new object: NVIDIA rejects valid code on one that failed to compile before.
+				glDeleteShader(shader);
+				shader = glCreateShader(step.create_shader.stage);
+				step.create_shader.shader->shader = shader;
+				const char *fallback = fallbackCode[j].c_str();
+				glShaderSource(shader, 1, &fallback, nullptr);
+				glCompileShader(shader);
+				glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+				if (success) {
+					INFO_LOG(Log::G3D, "Shader compiled with fallback %d: %s (%s)", (int)j + 1, step.create_shader.shader->desc.c_str(), infoLog.c_str());
+					code = fallback;
+				} else {
+					WARN_LOG(Log::G3D, "Shader fallback %d didn't compile either: %s", (int)j + 1, GetInfoLog(shader, glGetShaderiv, glGetShaderInfoLog).c_str());
+				}
+			}
+			if (!success) {
 				std::string errorString = StringFromFormat(
 					"Error in shader compilation for: %s\n"
 					"Info log: %s\n"
@@ -340,6 +360,7 @@ void GLQueueRunner::RunInitSteps(const FastVec<GLRInitStep> &steps, bool dryRun)
 			}
 			// Before we throw away the code, attach it to the shader for debugging.
 			step.create_shader.shader->code = code;
+			fallbackCode.clear();
 			delete[] step.create_shader.code;
 			step.create_shader.shader->valid = true;
 			CHECK_GL_ERROR_IF_DEBUG();

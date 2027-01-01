@@ -31,4 +31,12 @@ enum class VertexShaderFlags : u32 {
 };
 ENUM_CLASS_BITOPS(VertexShaderFlags);
 
-bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguageDesc &compat, const Draw::Bugs bugs, uint32_t *attrMask, uint64_t *uniformMask, VertexShaderFlags *vertexShaderFlags, std::string *errorString);
+// Ways to write the lighting that differ only in their branches, for compilers that fail on some of them.
+// Not used by the light ubershader.
+enum class VShaderLightVariant {
+	NORMAL,
+	DIFFUSE_BRANCH,  // Calculates the diffuse light only where the light hits the front.
+	POINT_LIGHT_BRANCH,  // Skips a point light at the vertex itself, which has no direction.
+};
+
+bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguageDesc &compat, const Draw::Bugs bugs, uint32_t *attrMask, uint64_t *uniformMask, VertexShaderFlags *vertexShaderFlags, std::string *errorString, VShaderLightVariant lightVariant = VShaderLightVariant::NORMAL);
