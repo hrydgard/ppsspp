@@ -1614,6 +1614,10 @@ Scope: keys under the `[System]` section only. Every behavior claim below was ve
   - Where: General settings (`UI/Settings/GeneralPage.cpp:281`); config `AskForExitConfirmationAfterSeconds`, range 0–1200, `.Units("seconds").ZeroLabel("Off")`, default 300 (`Core/Config.cpp:476-477`).
   - Meaning: `UI/PauseScreen.cpp:955-992` `GetConfirmExitMessage()` — when exiting/stopping a game, if the time since the last save (savestate or savedata) exceeds this, the exit dialog adds "You haven't saved your progress for %1." ("Off"/0 = never ask for this reason; network/RA conditions can still add their own warnings).
 
+- **`Ask for exit confirmation when online`** — "Ask for exit confirmation when online"
+  - Where: General settings, right below the previous one (`UI/Settings/GeneralPage.cpp`); checkbox, config `AskForExitConfirmationWhenOnline`, per-game, default on.
+  - Meaning: ask before exiting or resetting a game while it's connected to a network, whether ad hoc or infrastructure. When off, being connected is no reason to ask, but unsaved progress still is.
+
 - **`Sustained performance mode`** — "Sustained performance mode"
   - Where: General settings, only when `SYSPROP_SUPPORTS_SUSTAINED_PERF_MODE` (`UI/Settings/GeneralPage.cpp:287-290`); config `SustainedPerformanceMode`, per-game. Android: `PpssppActivity.java:577-584` calls `getWindow().setSustainedPerformanceMode(...)` (`android/.../PpssppActivity.java`, plumbed via `android/jni/app-android.cpp:599`).
   - Meaning: asks Android's sustained-performance API to keep CPU/GPU clocks stable (avoid thermal throttling spikes) for steadier frame rates, at some power cost.

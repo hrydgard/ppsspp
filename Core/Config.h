@@ -293,6 +293,7 @@ public:
 	int iMemStickSizeGB;
 	bool bLoadPlugins;
 	int iAskForExitConfirmationAfterSeconds;
+	bool bAskForExitConfirmationWhenOnline;
 	int iUIScaleFactor;  // In 8ths of powers of two.
 	int iDisableHLE;
 	bool bLLEUtilityDialogs;  // Experimental: run the firmware's utility.prx for MsgDialog and OSK.
