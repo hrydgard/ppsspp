@@ -287,6 +287,7 @@ void BuildGeneralSettings(SettingsPage *page, SystemPageState *state) {
 #endif
 
 	page->Setting(&g_Config.iAskForExitConfirmationAfterSeconds);
+	page->Setting(&g_Config.bAskForExitConfirmationWhenOnline);
 
 	if (System_GetPropertyBool(SYSPROP_HAS_KEYBOARD)) {
 		page->Setting(&g_Config.bBypassOSKWithKeyboard);

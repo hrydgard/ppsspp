@@ -495,6 +495,8 @@ static constexpr ConfigSetting generalSettings[] = {
 	ConfigSetting("RemoteISOShareType", SETTING(g_Config, iRemoteISOShareType), (int)RemoteISOShareType::RECENT, CfgFlag::DEFAULT),
 	ConfigSetting("AskForExitConfirmationAfterSeconds", SETTING(g_Config, iAskForExitConfirmationAfterSeconds), 300, CfgFlag::PER_GAME)
 		.Label(I18NCat::SYSTEM, "Ask for exit confirmation after seconds").Range(0, 1200).Units("seconds").ZeroLabel("Off"),
+	ConfigSetting("AskForExitConfirmationWhenOnline", SETTING(g_Config, bAskForExitConfirmationWhenOnline), true, CfgFlag::PER_GAME)
+		.Label(I18NCat::SYSTEM, "Ask for exit confirmation when online"),
 
 #if PPSSPP_PLATFORM(ANDROID) || PPSSPP_PLATFORM(IOS)
 	ConfigSetting("ScreenRotation", SETTING(g_Config, iScreenRotation), ROTATION_AUTO, CfgFlag::DEFAULT),
