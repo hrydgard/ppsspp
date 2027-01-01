@@ -3551,7 +3551,7 @@ u32 sceKernelLoadModule(MIPSState *mips, const char *name, u32 flags, u32 option
 	// Opening and reading the file, then about 1ms plus 30us per KB of loader work, the caller waiting
 	// throughout. The loader part is what a load took on hardware beyond an open and a read of the
 	// same file (pspautotests threads/scheduling/callcosts, from an SD card in a memory stick adapter).
-	const int loadUs = __IoOpenDelayUs(name) + __IoReadDelayUs(fileSize) + 1000 + fileSize / 34;
+	const int loadUs = __IoOpenDelayUs(name) + __IoReadDelayUs(fileSize, pspFileSystem.FlagsFromFilename(name)) + 1000 + fileSize / 34;
 
 	// The module only reaches memory once the wait is over, and until then other threads may use
 	// the memory it will occupy: SOCOM: Fireteam Bravo 2's EU loader overruns its display list into
@@ -4586,7 +4586,7 @@ static u32 sceKernelLoadModuleDNAS(const char *name, u32 keyAddr, u32 flags, u32
 		return hleLogError(Log::Loader, SCE_KERNEL_ERROR_FILEERR, "module file size is 0");
 	}
 	const int fileSize = (int)fileData.size();
-	const int loadUs = __IoOpenDelayUs(name) + __IoReadDelayUs(fileSize) + 1000 + fileSize / 34;
+	const int loadUs = __IoOpenDelayUs(name) + __IoReadDelayUs(fileSize, pspFileSystem.FlagsFromFilename(name)) + 1000 + fileSize / 34;
 
 	u32 fuseId[2];
 	const bool haveFuseId = pspParseFuseId(g_Config.sFuseID, fuseId);

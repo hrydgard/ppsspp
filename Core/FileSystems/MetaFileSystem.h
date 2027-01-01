@@ -87,6 +87,11 @@ public:
 		IFileSystem *sys = GetSystemFromFilename(filename);
 		return sys ? sys->Flags() : FileSystemFlags::NONE;
 	}
+	FileSystemFlags FlagsFromHandle(u32 handle) {
+		std::lock_guard<std::recursive_mutex> guard(lock);
+		IFileSystem *sys = GetHandleOwner(handle);
+		return sys ? sys->Flags() : FileSystemFlags::NONE;
+	}
 
 	void ThreadEnded(int threadID);
 	void Shutdown();
