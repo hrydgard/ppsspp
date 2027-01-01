@@ -19,6 +19,7 @@
 
 class PointerWrap;
 class KernelObject;
+enum class FileSystemFlags;
 
 void __IoInit();
 void __IoDoState(PointerWrap &p);
@@ -40,7 +41,7 @@ int __IoIoctl(u32 id, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 out
 u32 __IoGetFileHandleFromId(u32 id, u32 &outError);
 // What sceIoOpen and sceIoRead charge, for loaders that read whole files without going through them.
 int __IoOpenDelayUs(const char *filename);
-int __IoReadDelayUs(int size);
+int __IoReadDelayUs(int size, FileSystemFlags flags);
 void ConvertTmToPspDateTime(ScePspDateTime& date_out, const tm& date_in, int microSeconds);
 // The precision of the memory stick's FAT timestamps.
 void RoundToFATDateTimes(ScePspDateTime &ctime, ScePspDateTime &atime, ScePspDateTime &mtime);

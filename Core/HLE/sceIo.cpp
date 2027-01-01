@@ -1190,9 +1190,12 @@ int __IoOpenDelayUs(const char *filename) {
 	return pspFileSystem.FlagsFromFilename(filename) & FileSystemFlags::UMD ? 4000 : 10000;
 }
 
-int __IoReadDelayUs(int size) {
+int __IoReadDelayUs(int size, FileSystemFlags flags) {
 	int us;
-	if (PSP_CoreParameter().compat.flags().ForceUMDReadSpeed || g_Config.iIOTimingMethod == IOTIMING_UMDSLOWREALISTIC) {
+	// Not for the flash: the XMB doesn't play its startup sound if mpeg_vsh.prx takes over a frame to load (#23646).
+	// The memory stick is slowed down too, since some ForceUMDReadSpeed games need that (PSN games, DLC).
+	const bool isFlash = flags & FileSystemFlags::FLASH;
+	if (!isFlash && (PSP_CoreParameter().compat.flags().ForceUMDReadSpeed || g_Config.iIOTimingMethod == IOTIMING_UMDSLOWREALISTIC)) {
 		us = size / 4.2;
 	} else {
 		us = size / 100;
@@ -1202,8 +1205,10 @@ int __IoReadDelayUs(int size) {
 
 static bool __IoRead(int &result, int id, u32 data_addr, int size, int &us) {
 	PROFILE_THIS_SCOPE("io_rw");
+	u32 error;
+	FileNode *f = id == PSP_STDIN ? nullptr : __IoGetFd(id, error);
 	// Low estimate, may be improved later from the ReadFile result.
-	us = __IoReadDelayUs(size);
+	us = __IoReadDelayUs(size, f ? pspFileSystem.FlagsFromHandle(f->handle) : FileSystemFlags::NONE);
 
 	if (id == PSP_STDIN) {
 		DEBUG_LOG(Log::sceIo, "sceIoRead STDIN");
@@ -1211,8 +1216,6 @@ static bool __IoRead(int &result, int id, u32 data_addr, int size, int &us) {
 		return true;
 	}
 
-	u32 error;
-	FileNode *f = __IoGetFd(id, error);
 	if (f) {
 		if (f->asyncBusy()) {
 			result = SCE_KERNEL_ERROR_ASYNC_BUSY;
