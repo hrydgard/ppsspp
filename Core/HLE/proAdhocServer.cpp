@@ -238,9 +238,9 @@ static const db_crosslink default_crosslinks[] = {
 
 	// SOCOM - Fireteam Bravo
 	{ "UCES00038", "UCUS98615" },
-	{ "UCJS10102", "UCUS98615" },
 
-	// SOCOM - Fireteam Bravo 3
+	// SOCOM - Fireteam Bravo 3 (SOCOM: U.S. Navy SEALs Portable in Japan)
+	{ "UCJS10102", "UCUS98716" },
 	{ "UCES01242", "UCUS98716" },
 	{ "NPJG00035", "UCUS98716" },
 
