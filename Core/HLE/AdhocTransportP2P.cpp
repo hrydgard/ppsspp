@@ -462,6 +462,12 @@ int P2PTransport::PollWait(SceNetAdhocPollSd *sds, int count, int timeout, Adhoc
 	for (int i = 0; i < count; i++) {
 		if (sds[i].id > 0 && sds[i].id <= MAX_SOCKET && adhocSockets[sds[i].id - 1] != NULL) {
 			int fd = hostSocketOf(adhocSockets[sds[i].id - 1]);
+#if !defined(_WIN32)
+			// Android aborts in FD_SET.
+			if (fd < 0 || fd >= FD_SETSIZE) {
+				return SOCKET_ERROR;
+			}
+#endif
 			if (fd > maxfd) maxfd = fd;
 			FD_SET(fd, &readfds);
 			FD_SET(fd, &writefds);
