@@ -1011,7 +1011,7 @@ ViewLayoutMode TouchControlsLayoutMode() {
 	return ViewLayoutMode::ApplyInsets;
 }
 
-UI::ViewGroup *CreatePadLayout(const TouchControlConfig &config, float xres, float yres, bool *pause, ControlMapper *controlMapper) {
+GamepadEmuView *CreatePadLayout(const TouchControlConfig &config, float xres, float yres, bool *pause, ControlMapper *controlMapper) {
 	using namespace UI;
 	return new GamepadEmuView(config, xres, yres, pause, controlMapper, new UI::LayoutParams(UI::FILL_PARENT, UI::FILL_PARENT));
 }
@@ -1144,8 +1144,14 @@ GamepadEmuView::GamepadEmuView(const TouchControlConfig &config, float xres, flo
 			// We have them both cover the whole surface, then limit in the touch handler.
 			// This is because there's no easy way to do "half the screen" in AnchorLayout.
 			// We can do more complex layout combinations, but meh.
-			Add(new GestureGamepad(controlMapper, i, new AnchorLayoutParams(FILL_PARENT, FILL_PARENT, 0.0f, 0.0f, 0.0f, 0.0f)));
+			gestures_.push_back(Add(new GestureGamepad(controlMapper, i, new AnchorLayoutParams(FILL_PARENT, FILL_PARENT, 0.0f, 0.0f, 0.0f, 0.0f))));
 		}
+	}
+}
+
+void GamepadEmuView::CancelGestures() {
+	for (GestureGamepad *gesture : gestures_) {
+		gesture->CancelDoubleTap();
 	}
 }
 
@@ -1173,7 +1179,13 @@ const GestureControlConfig &GestureGamepad::GetZone() {
 	return g_Config.gestureControls[zoneIndex_];
 }
 
+// A touch shorter than this is a tap, and the second tap of a double tap has to start within this time.
+static constexpr float DOUBLE_TAP_TIME = 0.3f;
+// How far apart the two taps can be. Our dp are 1/240 inch (at the default UI scale), so this is about 16mm.
+static constexpr float DOUBLE_TAP_DISTANCE = 150.0f;
+
 GestureGamepad::~GestureGamepad() {
+	CancelDoubleTap();
 	if (dragPointerId_ != -1) {
 		g_activeGesturePointers.erase(dragPointerId_);
 	}
@@ -1199,6 +1211,33 @@ static int AnalogGestureStickIndex(const GestureControlConfig &zone) {
 	}
 }
 
+void GestureGamepad::PressDoubleTap() {
+	doubleTapCandidate_ = false;
+	const GestureControlConfig &zone = GetZone();
+	if (!ValidGestureKeyConfig(zone.iDoubleTapGesture)) {
+		return;
+	}
+	// Remember the key, in case the config changes before the release.
+	doubleTapKey_ = GestureKey::keyList[zone.iDoubleTapGesture - 1];
+	controlMapper_->PSPKey(DEVICE_ID_TOUCH, doubleTapKey_, KeyInputFlags::DOWN);
+	haveDoubleTapped_ = true;
+}
+
+void GestureGamepad::ReleaseDoubleTap() {
+	if (haveDoubleTapped_) {
+		controlMapper_->PSPKey(DEVICE_ID_TOUCH, doubleTapKey_, KeyInputFlags::UP);
+	}
+	haveDoubleTapped_ = false;
+	doubleTapHeld_ = false;
+	doubleTapKey_ = -1;
+}
+
+void GestureGamepad::CancelDoubleTap() {
+	ReleaseDoubleTap();
+	doubleTapCandidate_ = false;
+	haveLastTap_ = false;
+}
+
 bool GestureGamepad::Touch(const TouchInput &input) {
 	// See the comment in MultiTouchButton::Touch().
 	if (input.id < 0 || input.id >= TOUCH_MAX_POINTERS) {
@@ -1206,23 +1245,19 @@ bool GestureGamepad::Touch(const TouchInput &input) {
 	}
 
 	const GestureControlConfig &zone = GetZone();
-	const float tapDistance = 50.0f * g_display.dpi_scale_x;
+	const float dragDistance = 50.0f * g_display.dpi_scale_x;
 
 	if (usedPointerMask & (1 << input.id)) {
-		if (input.id == dragPointerId_)
+		if (input.id == dragPointerId_) {
 			dragPointerId_ = -1;
+			CancelDoubleTap();
+		}
 		return false;
 	}
 
 	if (input.flags & TouchInputFlags::RELEASE_ALL) {
 		dragPointerId_ = -1;
-		doubleTapCandidate_ = false;
-		haveLastTap_ = false;
-		if (haveDoubleTapped_ && doubleTapKey_ >= 0) {
-			controlMapper_->PSPKey(DEVICE_ID_TOUCH, doubleTapKey_, KeyInputFlags::UP);
-			haveDoubleTapped_ = false;
-			doubleTapKey_ = -1;
-		}
+		CancelDoubleTap();
 		if (analogStick_ != -1) {
 			__CtrlSetAnalogXY(analogStick_, 0, 0);
 			analogStick_ = -1;
@@ -1247,8 +1282,8 @@ bool GestureGamepad::Touch(const TouchInput &input) {
 			const float now = time_now_d();
 			const float tapDX = downX_ - lastTapX_;
 			const float tapDY = downY_ - lastTapY_;
-			const bool nearLastTap = tapDX * tapDX + tapDY * tapDY <= tapDistance * tapDistance;
-			doubleTapCandidate_ = haveLastTap_ && now - lastTapRelease_ < 0.3f && nearLastTap && !haveDoubleTapped_;
+			const bool nearLastTap = tapDX * tapDX + tapDY * tapDY <= DOUBLE_TAP_DISTANCE * DOUBLE_TAP_DISTANCE;
+			doubleTapCandidate_ = haveLastTap_ && now - lastTapRelease_ < DOUBLE_TAP_TIME && nearLastTap && !haveDoubleTapped_;
 
 			lastTouchDown_ = now;
 			dragged_ = false;
@@ -1263,7 +1298,7 @@ bool GestureGamepad::Touch(const TouchInput &input) {
 
 			const float distance = sqrtf((input.x - downX_) * (input.x - downX_) + (input.y - downY_) * (input.y - downY_));
 			// TODO: Configurable distance?
-			if (distance > tapDistance) {
+			if (distance > dragDistance) {
 				// The user has dragged some distance from the initial touch. Start ignoring button presses.
 				g_activeGesturePointers.insert(input.id);
 				dragged_ = true;
@@ -1286,14 +1321,16 @@ bool GestureGamepad::Touch(const TouchInput &input) {
 		if (input.id == dragPointerId_) {
 			dragPointerId_ = -1;
 			const double now = time_now_d();
-			const bool isTap = !dragged_ && now - lastTouchDown_ < 0.3f;
+			// The system can take over a touch, for a gesture of its own. That's not a tap.
+			const bool canceled = (input.flags & TouchInputFlags::CANCEL) != 0;
+			const bool isTap = !dragged_ && !canceled && now - lastTouchDown_ < DOUBLE_TAP_TIME;
+			if (doubleTapHeld_) {
+				ReleaseDoubleTap();
+			} else if (doubleTapCandidate_ && !dragged_ && !canceled) {
+				PressDoubleTap();
+				doubleTapReleaseTime_ = now + 0.05;
+			}
 			if (isTap) {
-				if (doubleTapCandidate_ && ValidGestureKeyConfig(zone.iDoubleTapGesture)) {
-					doubleTapKey_ = GestureKey::keyList[zone.iDoubleTapGesture - 1];
-					controlMapper_->PSPKey(DEVICE_ID_TOUCH, doubleTapKey_, KeyInputFlags::DOWN);
-					haveDoubleTapped_ = true;
-					doubleTapReleaseTime_ = now + 0.05;
-				}
 				lastTapRelease_ = now;
 				lastTapX_ = downX_;
 				lastTapY_ = downY_;
@@ -1325,10 +1362,13 @@ void GestureGamepad::Draw(UIContext &dc) {
 }
 
 void GestureGamepad::Update() {
-	if (haveDoubleTapped_ && time_now_d() >= doubleTapReleaseTime_) {
-		controlMapper_->PSPKey(DEVICE_ID_TOUCH, doubleTapKey_, KeyInputFlags::UP);
-		haveDoubleTapped_ = false;
-		doubleTapKey_ = -1;
+	const double now = time_now_d();
+	if (haveDoubleTapped_ && !doubleTapHeld_ && now >= doubleTapReleaseTime_) {
+		ReleaseDoubleTap();
+	} else if (doubleTapCandidate_ && !dragged_ && now - lastTouchDown_ >= DOUBLE_TAP_TIME) {
+		// A tap followed by a touch that stays in place: hold the button until the finger lifts.
+		PressDoubleTap();
+		doubleTapHeld_ = haveDoubleTapped_;
 	}
 
 	const float th = 1.0f;
