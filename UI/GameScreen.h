@@ -32,6 +32,9 @@
 
 
 class NoticeView;
+class ScreenManager;
+
+void LaunchPS1PBP(ScreenManager *screenManager, Screen *currentScreen, const Path &path, const std::string &title);
 
 // Game screen: Allows you to start a game, delete saves, delete the game,
 // set game specific settings, etc.

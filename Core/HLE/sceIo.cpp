@@ -63,6 +63,7 @@
 
 #include "Core/HLE/sceIo.h"
 #include "Core/HLE/sceRtc.h"
+#include "Core/HLE/PopsBoot.h"
 #include "Core/HLE/sceKernelMemory.h"
 #include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceKernelInterrupt.h"
@@ -1150,6 +1151,16 @@ static u32 npdrmRead(FileNode *f, u8 *data, int size) {
 			pspFileSystem.SeekFile(f->handle, (s32)pgd->data_offset+blockPos, FILEMOVE_BEGIN);
 			pspFileSystem.ReadFile(f->handle, pgd->block_buf, pgd->block_size);
 			pgd_decrypt_block(kirk, pgd, block);
+			const int discSlot = PopsBootDiscSlot();
+			if (PopsBootActive() && block == 0 && pgd->data_size == 0x200 && discSlot > 0 &&
+				discSlot < 5 && pgd->data_size >= (u32)((discSlot + 1) * sizeof(u32))) {
+				auto *discOffsets = (u32_le *)pgd->block_buf;
+				if (discOffsets[discSlot] != 0) {
+					const u32_le selectedOffset = discOffsets[discSlot];
+					memmove(&discOffsets[1], &discOffsets[0], discSlot * sizeof(u32));
+					discOffsets[0] = selectedOffset;
+				}
+			}
 			pgd->current_block = block;
 		}
 

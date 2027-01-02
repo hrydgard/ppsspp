@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -192,6 +193,45 @@ static bool CheckEboot(PS1EbootFileLoader &eboot, const std::vector<u8> &disc, u
 	return true;
 }
 
+static bool CheckPBPDiscTable(const Path &dir) {
+	std::vector<u8> pbp(0x100 + 0x4000);
+	PBPHeader header{};
+	memcpy(header.magic, "\0PBP", 4);
+	for (int i = 0; i < 7; ++i) {
+		header.offsets[i] = 0x28;
+	}
+	header.offsets[7] = 0x100;
+	memcpy(pbp.data(), &header, sizeof(header));
+	memcpy(pbp.data() + 0x100, "PSTITLEIMG000000", 16);
+	Put32(pbp.data() + 0x100 + 0x200, 0x800);
+	Put32(pbp.data() + 0x100 + 0x200 + 2 * 4, 0x1000);
+	Put32(pbp.data() + 0x100 + 0x200 + 4 * 4, 0x1800);
+	for (u32 offset : { 0x800U, 0x1000U, 0x1800U }) {
+		memcpy(pbp.data() + 0x100 + offset, "PSISOIMG0000", 12);
+	}
+	const Path path = dir / "MultiDisc.PBP";
+	EXPECT_TRUE(File::WriteDataToFile(false, pbp.data(), pbp.size(), path));
+	std::unique_ptr<FileLoader> loader(ConstructFileLoader(path));
+	std::vector<PS1PBPDisc> discs;
+	std::string error;
+	EXPECT_TRUE(GetPS1PBPDiscs(loader.get(), &discs, &error));
+	EXPECT_EQ_INT(discs.size(), 3);
+	EXPECT_EQ_INT(discs[0].slot, 0);
+	EXPECT_EQ_INT(discs[1].slot, 2);
+	EXPECT_EQ_INT(discs[2].slot, 4);
+	EXPECT_EQ_INT(discs[0].offset, 0x800);
+	EXPECT_EQ_INT(discs[1].offset, 0x1000);
+	EXPECT_EQ_INT(discs[2].offset, 0x1800);
+
+	Put32(pbp.data() + 0x100 + 0x200 + 2 * 4, 0x2000);
+	EXPECT_TRUE(File::WriteDataToFile(false, pbp.data(), pbp.size(), path));
+	loader.reset(ConstructFileLoader(path));
+	EXPECT_FALSE(GetPS1PBPDiscs(loader.get(), &discs, &error));
+	EXPECT_TRUE(!error.empty());
+	File::Delete(path);
+	return true;
+}
+
 bool TestPS1Eboot() {
 	// PS1 disc IDs have a region, as PSP ones do.
 	EXPECT_TRUE(DetectGameRegionFromID("SLUS00292") == GameRegion::USA);
@@ -203,6 +243,7 @@ bool TestPS1Eboot() {
 	const Path dir = UnitTestTempPath("unittest_ps1eboot");
 	File::DeleteDirRecursively(dir);
 	EXPECT_TRUE(File::CreateFullPath(dir));
+	EXPECT_TRUE(CheckPBPDiscTable(dir));
 
 	const std::vector<u8> user = MakeUserData(40);
 	const std::vector<u8> data = MakeRawTrack(user);

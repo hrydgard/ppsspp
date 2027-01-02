@@ -25,10 +25,11 @@
 class FileLoader;
 class PointerWrap;
 
-void __PopsBootInit();
+void __PopsBootInit(int discSlot = 0);
 void __PopsBootShutdown();
 void __PopsBootDoState(PointerWrap &p);
 bool PopsBootActive();
+int PopsBootDiscSlot();
 
 // After the POPS manager is loaded: the user modules of the POPS boot configuration.
 void __PopsBootLoadModules();

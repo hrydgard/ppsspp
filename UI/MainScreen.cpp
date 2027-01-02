@@ -179,6 +179,12 @@ static void LaunchFile(ScreenManager *screenManager, Screen *currentScreen, cons
 			screenManager->push(new SavedataPopupScreen(Path(), path, true, title));
 			return;
 		}
+		case IdentifiedFileType::PSP_PS1_PBP:
+		{
+			waitForParamSFO();
+			LaunchPS1PBP(screenManager, currentScreen, path, info->GetTitle());
+			return;
+		}
 		case IdentifiedFileType::PSP_PBP:
 		case IdentifiedFileType::PSP_PBP_DIRECTORY:
 		{
