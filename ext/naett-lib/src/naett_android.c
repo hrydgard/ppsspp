@@ -117,6 +117,14 @@ static jint intCall(JNIEnv* env, jobject instance, const char* method, const cha
     return result;
 }
 
+// PPSSPP: For when a request stops before the end of the body. Without the close, the socket stays
+// open until Java happens to free it. An exception from read() can be pending, and close() can throw.
+static void closeAfterError(JNIEnv* env, jobject inputStream) {
+    (*env)->ExceptionClear(env);
+    voidCall(env, inputStream, "close", "()V");
+    (*env)->ExceptionClear(env);
+}
+
 void naettPlatformInit(naettInitData initData) {
     globalVM = initData;
 }
@@ -298,6 +306,7 @@ static void* processRequest(void* data) {
         bytesRead = intCall(env, inputStream, "read", "([B)I", buffer);
         if (catch (env)) {
             res->code = naettReadError;
+            closeAfterError(env, inputStream);
             goto finally;
         }
         if (bytesRead < 0) {
@@ -310,6 +319,7 @@ static void* processRequest(void* data) {
             int written = req->options.bodyWriter(byteBuffer, bytesRead, req->options.bodyWriterData);
             if (written != bytesRead) {
                 res->code = naettReadError;
+                closeAfterError(env, inputStream);
                 goto finally;
             }
             res->totalBytesRead += bytesRead;
