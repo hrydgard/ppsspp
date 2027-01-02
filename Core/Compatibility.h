@@ -152,6 +152,7 @@ struct CompatFlags {
 	CompatFramebuffer FixedFramebuffer;
 	uint32_t NativeResolutionFramebuffer;
 	bool RtcActualSystemClock; // software that can handle RTC rewinds and is cosmetically affected by a based clock
+	bool NoForcedNearestOnFramebuffers;
 };
 
 struct VRCompat {
