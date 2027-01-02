@@ -199,6 +199,7 @@ void Compatibility::CheckSettings(IniFile &iniFile, const std::string &gameID) {
 	CheckSetting(iniFile, gameID, "FixedFramebuffer", &flags_.FixedFramebuffer);
 	CheckSetting(iniFile, gameID, "NativeResolutionFramebuffer", &flags_.NativeResolutionFramebuffer);
 	CheckSetting(iniFile, gameID, "RtcActualSystemClock", &flags_.RtcActualSystemClock);
+	CheckSetting(iniFile, gameID, "NoForcedNearestOnFramebuffers", &flags_.NoForcedNearestOnFramebuffers);
 }
 
 void Compatibility::CheckVRSettings(IniFile &iniFile, const std::string &gameID) {

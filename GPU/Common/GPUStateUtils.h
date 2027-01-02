@@ -65,7 +65,7 @@ inline bool CanForceBilinear(const GEState &gstate) {
 
 // The texture filtering setting (a TextureFiltering), or TEX_FILTER_AUTO for a game that needs exact filtering.
 int GetTextureFilteringSetting();
-// The same, for a texture from a framebuffer. Forced nearest doesn't apply to those.
+// The same, for a texture from a framebuffer. Forced nearest doesn't apply to those with NoForcedNearestOnFramebuffers.
 int GetFramebufferTextureFilteringSetting();
 
 StencilValueType ReplaceAlphaWithStencilType();
