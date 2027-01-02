@@ -161,6 +161,31 @@ void DisplayLayoutScreen::dialogFinished(const Screen *dialog, DialogResult resu
 	RecreateViews();
 }
 
+// Common resolutions of the games that got ported to the PSP, for shaders with SourceResolution.
+struct SourceResolutionPreset {
+	int width;
+	int height;
+	const char *systems;
+};
+
+static const SourceResolutionPreset g_sourceResolutionPresets[] = {
+	{480, 272, "PSP"},
+	{160, 144, "Game Boy, Game Gear"},
+	{240, 160, "Game Boy Advance"},
+	{256, 192, "Master System, MSX"},
+	{256, 224, "SNES, Mega Drive"},
+	{256, 240, "NES, PlayStation"},
+	{288, 224, "Arcade"},
+	{304, 224, "Neo Geo"},
+	{320, 200, "DOS, Amiga"},
+	{320, 224, "Mega Drive, Neo Geo"},
+	{320, 240, "PlayStation, Saturn, arcade"},
+	{320, 256, "Amiga"},
+	{368, 240, "PlayStation"},
+	{384, 224, "Capcom arcade"},
+	{400, 254, "Midway arcade"},
+};
+
 static void NotifyPostChanges() {
 	System_PostUIMessage(UIMessage::GPU_CONFIG_CHANGED);
 	System_PostUIMessage(UIMessage::GPU_RENDER_RESIZED);  // To deal with shaders that can change render resolution like upscaling.
@@ -556,6 +581,46 @@ void DisplayLayoutScreen::CreateViews() {
 
 			LinearLayout *settingContainer = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(UI::FILL_PARENT, UI::WRAP_CONTENT, UI::Margins(24.0f, 0.0f, 0.0f, 0.0f)));
 			leftColumn->Add(settingContainer);
+			if (shaderInfo->sourceResolution && !duplicated) {
+				// Sets the first two sliders below. Like there, make sure that they have a value.
+				float *size[2];
+				for (int j = 0; j < 2; ++j) {
+					const std::string key = StringFromFormat("%sSettingCurrentValue%d", shaderInfo->section.c_str(), j + 1);
+					size[j] = &g_Config.mPostShaderSetting.emplace(key, shaderInfo->settings[j].value).first->second;
+				}
+				float *width = size[0];
+				float *height = size[1];
+				Choice *preset = settingContainer->Add(new ChoiceWithCallbackValueDisplay(ps->T("Original resolution"), [=]() -> std::string {
+					return StringFromFormat("%.0fx%.0f", *width, *height);
+				}));
+				preset->OnClick.Add([=](EventParams &e) {
+					std::vector<std::string> items;
+					int selected = -1;
+					for (const auto &p : g_sourceResolutionPresets) {
+						if (p.width == (int)(*width + 0.5f) && p.height == (int)(*height + 0.5f)) {
+							selected = (int)items.size();
+						}
+						items.push_back(StringFromFormat("%dx%d (%s)", p.width, p.height, p.systems));
+					}
+					auto ps = GetI18NCategory(I18NCat::POSTSHADERS);
+					ListPopupScreen *popup = new ListPopupScreen(ps->T("Original resolution"), items, selected, [=](int index) {
+						if (index < 0 || index >= (int)ARRAY_SIZE(g_sourceResolutionPresets)) {
+							return;
+						}
+						*width = (float)g_sourceResolutionPresets[index].width;
+						*height = (float)g_sourceResolutionPresets[index].height;
+						NotifyPostChanges();
+					});
+					popup->SetHasDropShadow(false);
+					if (e.v) {
+						popup->SetPopupOrigin(e.v);
+					}
+					screenManager()->push(popup);
+				});
+				preset->SetEnabledFunc([=] {
+					return !g_Config.bSkipBufferEffects && !enableStereo();
+				});
+			}
 			for (size_t i = 0; i < ARRAY_SIZE(shaderInfo->settings); ++i) {
 				auto &setting = shaderInfo->settings[i];
 				if (!setting.name.empty()) {
@@ -572,7 +637,15 @@ void DisplayLayoutScreen::CreateViews() {
 						settingValue->SetEnabled(false);
 					} else {
 						PopupSliderChoiceFloat *settingValue = settingContainer->Add(new PopupSliderChoiceFloat(&value, setting.minValue, setting.maxValue, setting.value, ps->T(setting.name), setting.step, screenManager()));
-						settingValue->SetLiveUpdate(true);
+						if (shaderInfo->sourceResolution && i < 2) {
+							settingValue->SetWholeNumbers();
+							// The size of the render targets, so they have to be recreated.
+							settingValue->OnChange.Add([](EventParams &) {
+								NotifyPostChanges();
+							});
+						} else {
+							settingValue->SetLiveUpdate(true);
+						}
 						settingValue->SetHasDropShadow(false);
 						settingValue->SetEnabledFunc([=] {
 							return !g_Config.bSkipBufferEffects && !enableStereo();

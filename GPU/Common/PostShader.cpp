@@ -30,6 +30,7 @@
 #include "Common/GPU/thin3d.h"
 #include "Common/StringUtils.h"
 
+#include "Core/Config.h"
 #include "Core/System.h"
 #include "Core/Util/PathUtil.h"
 #include "GPU/Common/PostShader.h"
@@ -172,6 +173,7 @@ void LoadPostShaderInfo(Draw::DrawContext *draw, const std::vector<Path> &direct
 					info.vertexShaderFile = path / vertex;
 					section.Get("OutputResolution", &info.outputResolution);
 					section.Get("Upscaling", &info.isUpscalingFilter);
+					section.Get("SourceResolution", &info.sourceResolution);
 					section.Get("SSAA", &info.SSAAFilterLevel);
 					if (info.SSAAFilterLevel < 0 || info.SSAAFilterLevel > 8) {
 						// It multiplies the render resolution, and shader inis come from downloads -
@@ -181,6 +183,7 @@ void LoadPostShaderInfo(Draw::DrawContext *draw, const std::vector<Path> &direct
 					}
 					section.Get("60fps", &info.requires60fps);
 					section.Get("UsePreviousFrame", &info.usePreviousFrame);
+					section.Get("Sampler1", &info.sampler1Pass);
 
 					if (info.parent == "Off")
 						info.parent.clear();
@@ -188,6 +191,7 @@ void LoadPostShaderInfo(Draw::DrawContext *draw, const std::vector<Path> &direct
 					if (strncasecmp(shaderType.c_str(), "stereotomono", shaderType.size()) == 0) {
 						info.isStereo = true;
 						info.isUpscalingFilter = false;
+						info.sourceResolution = false;
 						info.parent.clear();
 					}
 
@@ -356,6 +360,27 @@ std::vector<const ShaderInfo *> GetFullPostShadersChain(const std::vector<std::s
 		fullChain.insert(fullChain.end(), shaderChain.begin(), shaderChain.end());
 	}
 	return fullChain;
+}
+
+bool GetPostShaderSourceSize(const ShaderInfo &info, int *width, int *height) {
+	*width = 480;
+	*height = 272;
+	if (!info.sourceResolution) {
+		return false;
+	}
+	int size[2]{};
+	for (int i = 0; i < 2; ++i) {
+		const auto it = g_Config.mPostShaderSetting.find(StringFromFormat("%sSettingCurrentValue%d", info.section.c_str(), i + 1));
+		const float value = it != g_Config.mPostShaderSetting.end() ? it->second : info.settings[i].value;
+		// These become render target sizes, and both config files and shader inis can come from elsewhere.
+		size[i] = value >= 16.0f && value <= 1024.0f ? (int)(value + 0.5f) : 0;
+	}
+	if (size[0] == 0 || size[1] == 0 || (size[0] == 480 && size[1] == 272)) {
+		return false;
+	}
+	*width = size[0];
+	*height = size[1];
+	return true;
 }
 
 bool PostShaderChainRequires60FPS(const std::vector<const ShaderInfo *> &chain) {

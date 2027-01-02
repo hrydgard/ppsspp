@@ -718,6 +718,9 @@ public:
 
 	// OK to call this from the outside after having modified *value_
 	void Clamp();
+	void SetWholeNumbers(bool whole) {
+		wholeNumbers_ = whole;
+	}
 
 	Event OnChange;
 
@@ -729,6 +732,7 @@ private:
 	float maxValue_;
 	float paddingLeft_;
 	float paddingRight_;
+	bool wholeNumbers_ = false;
 	SliderKeyRepeat repeat_;
 };
 
