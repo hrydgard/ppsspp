@@ -850,6 +850,9 @@ tests_next = [
 # have to match how the .expected was recorded.
 test_flags = {
   "utility/savedata/nomemstick": ["--no-memstick"],
+  # It waits an emulated second for data over the host's loopback. At full speed that can pass before the
+  # data arrives.
+  "net/inet/blocking": ["--realtime"],
 }
 
 # The ad hoc tests create groups, so they need a server to log in to, and they wait for its replies
