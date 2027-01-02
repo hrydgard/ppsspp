@@ -196,6 +196,7 @@ tests_good = [
   "audio/reverb/volume",
   "audio/sascore/sascore",
   "audio/sascore/adsrcurve",
+  "audio/sascore/clipping",
   "audio/sascore/getheight",
   "audio/sascore/keyoff",
   "audio/sascore/keyon",
@@ -741,6 +742,7 @@ tests_next = [
   "display/waitcontext",  # sceDisplayGetVblankRest, and WaitVblank from interrupts or with dispatch off
   "display/foreground",  # IsForeground only changes at the vblank
   "display/pointers",  # kernel and NULL out pointers, and the address mirrors SetFrameBuf accepts
+  "audio/sascore/mixloss",  # quality losses in the hardware's mix that we don't copy
   "audio/sascore/setadsr",
   "audio/mp3/init",
   "audio/output2/frequency",
