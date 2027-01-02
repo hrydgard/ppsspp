@@ -30,10 +30,17 @@
 struct TouchControlConfig;
 class ControlMapper;
 
+class GestureGamepad;
+
 class GamepadEmuView : public UI::AnchorLayout {
 public:
 	GamepadEmuView(const TouchControlConfig &config, float xres, float yres, bool *pause, ControlMapper *controlMapper, UI::LayoutParams *layoutParams);
 	void Update() override;
+	// Call when another screen covers this one, since Update() stops then.
+	void CancelGestures();
+
+private:
+	std::vector<GestureGamepad *> gestures_;
 };
 
 class GamepadComponent : public UI::View {
@@ -181,7 +188,7 @@ struct TouchControlConfig;
 void InitPadLayout(TouchControlConfig *config, DeviceOrientation orientation, float xres, float yres, float globalScale = 1.15f);
 // Lets the controls use the full width when the side insets don't reach down to them.
 ViewLayoutMode TouchControlsLayoutMode();
-UI::ViewGroup *CreatePadLayout(const TouchControlConfig &config, float xres, float yres, bool *pause, ControlMapper *controlMapper);
+GamepadEmuView *CreatePadLayout(const TouchControlConfig &config, float xres, float yres, bool *pause, ControlMapper *controlMapper);
 
 const int D_pad_Radius = 50;
 const int baseActionButtonSpacing = 60;
@@ -220,11 +227,16 @@ public:
 	void Update() override;
 	void Draw(UIContext &dc) override;
 
+	// Releases the double tap button if it's down, and forgets any taps so far.
+	void CancelDoubleTap();
+
 protected:
 	virtual std::string DescribeText() const override { return zoneIndex_ == 0 ? "gesture-left" : "gesture-right"; }
 
 private:
 	const GestureControlConfig &GetZone();
+	void PressDoubleTap();
+	void ReleaseDoubleTap();
 
 	int zoneIndex_;
 	float lastX_ = 0.0f;
@@ -235,13 +247,21 @@ private:
 	float downY_ = 0.0f;
 	float lastTapRelease_ = 0.0f;
 	float lastTouchDown_ = 0.0f;
+	double doubleTapReleaseTime_ = 0.0;
+	int doubleTapKey_ = -1;
 	int dragPointerId_ = -1;
 	int analogStick_ = -1;  // The stick the current drag's analog stick gesture drives, or -1.
 	bool swipeLeftReleased_ = true;
 	bool swipeRightReleased_ = true;
 	bool swipeUpReleased_ = true;
 	bool swipeDownReleased_ = true;
-	bool haveDoubleTapped_ = false;
+	bool haveDoubleTapped_ = false;  // The double tap button is down.
+	bool doubleTapHeld_ = false;  // It stays down until the finger lifts, instead of until doubleTapReleaseTime_.
+	bool doubleTapCandidate_ = false;
+	bool haveLastTap_ = false;
+	float lastTapX_ = 0.0f;
+	float lastTapY_ = 0.0f;
+	bool dragged_ = false;
 	ControlMapper* controlMapper_;
 };
 

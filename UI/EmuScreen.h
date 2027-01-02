@@ -40,6 +40,7 @@ class AsyncImageFileView;
 class ImposeHomeScreen;
 class GameBootAnimation;
 class ChatMenu;
+class GamepadEmuView;
 class ImDebugger;
 struct ImCommand;
 struct ImGuiContext;
@@ -167,6 +168,7 @@ private:
 	bool crashReported_ = false;
 	UI::Clickable *chatButton_ = nullptr;
 	ChatMenu *chatMenu_ = nullptr;
+	GamepadEmuView *gamepadView_ = nullptr;  // Same as root_.
 	// Set when the chat opens. Stick movements don't reach the control mapper while it's open (key
 	// releases do), so what's held is let go up front.
 	bool releaseMapperInput_ = false;

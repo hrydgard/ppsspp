@@ -645,6 +645,9 @@ void EmuScreen::focusChanged(ScreenFocusChange focusChange) {
 	UIScreen::focusChanged(focusChange);
 
 	if (focusChange == ScreenFocusChange::FOCUS_LOST_TOP) {
+		if (gamepadView_) {
+			gamepadView_->CancelGestures();
+		}
 		// OnVKey ignores the release if it comes while another screen is on top. Drop queued presses too.
 		{
 			std::lock_guard<std::mutex> lock(queuedVirtKeysLock_);
@@ -1427,7 +1430,8 @@ void EmuScreen::CreateViews() {
 
 	InitPadLayout(&touch, deviceOrientation, bounds.w, bounds.h);
 
-	root_ = CreatePadLayout(touch, bounds.w, bounds.h, &pauseTrigger_, &g_controlMapper);
+	gamepadView_ = CreatePadLayout(touch, bounds.w, bounds.h, &pauseTrigger_, &g_controlMapper);
+	root_ = gamepadView_;
 	if (g_Config.bShowDeveloperMenu) {
 		Button *devMenuButton = root_->Add(new Button(dev->T("DevMenu"), new AnchorLayoutParams(12, 12, NONE, NONE)));
 		devMenuButton->OnClick.Handle(this, &EmuScreen::OnDevTools);
