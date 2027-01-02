@@ -946,6 +946,14 @@ static void ConvertMaskState(GenericMaskState &maskState, FBReadSetting useShade
 			if (useShader != FBReadSetting::Disallowed && i < 3) {
 				maskState.applyFramebufferRead = true;
 				maskState.channelMask |= 1 << i;
+			} else if (i == 3 && channelMask < 0x80 && (gstate.pmskc & 0xFFFFFF) == 0xFFFFFF &&
+					gstate.FrameBufFormat() != GE_FORMAT_5551 && (gstate.FrameBufFormat() != GE_FORMAT_4444 || (channelMask & 0xF0)) &&
+					!IsStencilTestOutputDisabled() && ReplaceAlphaWithStencilType() != STENCIL_VALUE_KEEP) {
+				// A draw that writes only the low bits of stencil, which the heuristic would leave out of the alpha copy
+				// while games read them back from it (Hunter x Hunter's shadows). The stencil buffer applies the
+				// mask; the alpha copy gets the whole value, as masking it would take a framebuffer read. Draws
+				// that also write color keep the heuristic: Coded Arms' glow needs the high bits one leaves alone.
+				maskState.channelMask |= 1 << i;
 			} else {
 				// Use the old inaccurate heuristic.
 				if (channelMask >= 128) {
