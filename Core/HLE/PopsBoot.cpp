@@ -315,6 +315,11 @@ static int __PopsReadIcon0(u32 file, u32 buf, u32 offset, u32 size) {
 	return hleLogDebug(Log::sceKernel, (int)size);
 }
 
+// The same for firmware before 5.00, whose emulator seeks to the ICON0 first and then reads it.
+static int __PopsReadIcon0AtPos(u32 file, u32 buf, u32 size) {
+	return __PopsReadIcon0(file, buf, 0, size);
+}
+
 // The end of a row of a CPU-to-VRAM image transfer through the GP0 port, which the emulator writes
 // pixel by pixel with the CPU. When it's the last row, the rectangle goes into the framebuffer. Its
 // state: the rectangle (x0, y0, x1, y1), then the current x and y.
@@ -352,6 +357,7 @@ const HLEFunction PopsBootCalls[] = {
 	{ 0x13370007, &WrapI_UUU<__PopsGetVersionKey>,      "__PopsGetVersionKey",     'i', "xxx" },
 	{ 0x13370008, &WrapI_UUUU<__PopsReadIcon0>,         "__PopsReadIcon0",         'i', "xxxx" },
 	{ 0x13370009, &WrapV_V<__PopsImageLoadRow>,         "__PopsImageLoadRow",      'v', "" },
+	{ 0x1337000A, &WrapI_UUU<__PopsReadIcon0AtPos>,     "__PopsReadIcon0AtPos",    'i', "xxx" },
 };
 
 void Register_PopsBootCalls() {
@@ -362,11 +368,24 @@ static void PatchCall(u32 addr, const char *func) {
 	Memory::WriteUnchecked_U32(MIPS_MAKE_SYSCALL("PopsBootCalls", func), addr);
 }
 
+// The firmware's boot configuration. A firmware installed for one PSP model only has that model's:
+// pspbtcnf.bin is the PSP-1000's, and the later models' have a suffix.
+static bool ReadBootConfig(std::vector<u8> *file) {
+	for (const char *suffix : { "", "_02g", "_03g", "_04g", "_05g", "_07g", "_09g", "_11g" }) {
+		const std::string path = StringFromFormat("flash0:/kd/pspbtcnf%s.bin", suffix);
+		if (pspFileSystem.ReadEntireFile(path, *file, true) >= 0 && file->size() >= 0x150) {
+			INFO_LOG(Log::sceKernel, "POPS: boot configuration: %s", path.c_str());
+			return true;
+		}
+	}
+	return false;
+}
+
 // The user modules the firmware's POPS boot configuration (flash0:/kd/pspbtcnf.bin) starts after the
 // manager: those in its POPS mode under /vsh/module/. They differ by version (4.05 adds heaparea2.prx).
 static std::vector<std::string> PopsUserModules() {
 	std::vector<u8> file;
-	if (pspFileSystem.ReadEntireFile("flash0:/kd/pspbtcnf.bin", file, true) < 0 || file.size() < 0x150) {
+	if (!ReadBootConfig(&file)) {
 		return {};
 	}
 	std::vector<u8> plain(file.size());
@@ -470,6 +489,7 @@ static bool SetsBlockSizeBefore(u32 addr, u32 textAddr) {
 void __PopsBootPatchEmulator(u32 textAddr, u32 textSize, u32 decodeStub) {
 	// As CFW's popcorn does: the manual's name check always passes, and an ICON0 the emulator can't
 	// use reads as a blank one.
+	int icon0Reads = 0;
 	for (u32 addr = textAddr + 0x30; addr + 0x30 < textAddr + textSize; addr += 4) {
 		const u32 op = Memory::ReadUnchecked_U32(addr);
 		if (op == 0x24050080 && Memory::ReadUnchecked_U32(addr + 24) == 0x24030001) {
@@ -481,9 +501,20 @@ void __PopsBootPatchEmulator(u32 textAddr, u32 textSize, u32 decodeStub) {
 			// with the same call it then reads the ICON0 with.
 			Memory::WriteUnchecked_U32(0x24050000 | (u32)BlankIcon0().size(), addr);
 			Memory::WriteUnchecked_U32(MIPS_MAKE_JAL(MakeCallStub("__PopsReadIcon0")), addr + 0x2C);
+			icon0Reads++;
+		} else if (!g_popsIcon0Usable && op == 0x00432823 && Memory::ReadUnchecked_U32(addr - 8) == 0x8FA3000C &&
+			Memory::ReadUnchecked_U32(addr - 4) == 0x8FA20010 && addr + 0x4C < textAddr + textSize &&
+			Memory::ReadUnchecked_U32(addr + 0x48) == Memory::ReadUnchecked_U32(addr - 0x30)) {
+			// The same before 5.00, with sceIoLseek and sceIoRead.
+			Memory::WriteUnchecked_U32(0x24050000 | (u32)BlankIcon0().size(), addr);
+			Memory::WriteUnchecked_U32(MIPS_MAKE_JAL(MakeCallStub("__PopsReadIcon0AtPos")), addr + 0x48);
+			icon0Reads++;
 		}
 	}
 	currentMIPS->InvalidateICacheRangeDeferred(textAddr, textSize);
+	if (!g_popsIcon0Usable && icon0Reads != 1) {
+		WARN_LOG(Log::sceKernel, "POPS: found %d ICON0 reads, not 1, the emulator may crash without a usable icon", icon0Reads);
+	}
 
 	// The GP0 port's image transfer ends its rows in two places (after the word's first pixel or its
 	// second): lhu rN, y1(gp); addiu rM, rY, 1; beq rM, rN; sh rM, y(gp), with y just after y1. The
