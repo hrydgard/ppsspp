@@ -103,6 +103,8 @@ public:
 	bool failed = false;
 	std::string desc;
 	std::string code;
+	// Equivalent sources to try in order if the first one doesn't compile.
+	std::vector<std::string> fallbackCode;
 	std::string error;
 };
 
@@ -306,11 +308,12 @@ public:
 		return step.create_buffer.buffer;
 	}
 
-	GLRShader *CreateShader(GLuint stage, const std::string &code, std::string_view desc) {
+	GLRShader *CreateShader(GLuint stage, const std::string &code, std::string_view desc, std::vector<std::string> fallbackCode = {}) {
 		std::lock_guard<std::mutex> lock(initStepsMutex_);
 		GLRInitStep &step = initSteps_.push_uninitialized();
 		step.stepType = GLRInitStepType::CREATE_SHADER;
 		step.create_shader.shader = new GLRShader(desc);
+		step.create_shader.shader->fallbackCode = std::move(fallbackCode);
 		step.create_shader.stage = stage;
 		step.create_shader.code = new char[code.size() + 1];
 		memcpy(step.create_shader.code, code.data(), code.size() + 1);

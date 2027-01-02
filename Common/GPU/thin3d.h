@@ -361,6 +361,7 @@ public:
 		WINDOW_ALPHA_SHOWN = 24,  // Not the GPU: the system compositor blends our window with the backbuffer's alpha.
 		ADRENO_PIPELINE_CREATE_RACE = 25,  // Only worked around in headless.
 		ADRENO_PIPELINE_CACHE_RACE = 26,
+		MALI_UTGARD_REGISTER_ALLOCATION = 27,
 		MAX_BUG,
 	};
 

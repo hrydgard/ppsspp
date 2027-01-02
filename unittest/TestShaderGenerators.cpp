@@ -58,7 +58,7 @@ bool GenerateFShader(FShaderID id, char *buffer, ShaderLanguage lang, Draw::Bugs
 	}
 }
 
-bool GenerateVShader(VShaderID id, char *buffer, ShaderLanguage lang, Draw::Bugs bugs, std::string *errorString) {
+bool GenerateVShader(VShaderID id, char *buffer, ShaderLanguage lang, Draw::Bugs bugs, std::string *errorString, VShaderLightVariant lightVariant = VShaderLightVariant::NORMAL) {
 	buffer[0] = '\0';
 
 	VertexShaderFlags flags;
@@ -69,22 +69,22 @@ bool GenerateVShader(VShaderID id, char *buffer, ShaderLanguage lang, Draw::Bugs
 	case ShaderLanguage::GLSL_VULKAN:
 	{
 		ShaderLanguageDesc compat(ShaderLanguage::GLSL_VULKAN);
-		return GenerateVertexShader(id, buffer, compat, bugs, &attrMask, &uniformMask, &flags, errorString);
+		return GenerateVertexShader(id, buffer, compat, bugs, &attrMask, &uniformMask, &flags, errorString, lightVariant);
 	}
 	case ShaderLanguage::GLSL_1xx:
 	{
 		ShaderLanguageDesc compat(ShaderLanguage::GLSL_1xx);
-		return GenerateVertexShader(id, buffer, compat, bugs, &attrMask, &uniformMask, &flags, errorString);
+		return GenerateVertexShader(id, buffer, compat, bugs, &attrMask, &uniformMask, &flags, errorString, lightVariant);
 	}
 	case ShaderLanguage::GLSL_3xx:
 	{
 		ShaderLanguageDesc compat(ShaderLanguage::GLSL_3xx);
-		return GenerateVertexShader(id, buffer, compat, bugs, &attrMask, &uniformMask, &flags, errorString);
+		return GenerateVertexShader(id, buffer, compat, bugs, &attrMask, &uniformMask, &flags, errorString, lightVariant);
 	}
 	case ShaderLanguage::HLSL_D3D11:
 	{
 		ShaderLanguageDesc compat(ShaderLanguage::HLSL_D3D11);
-		return GenerateVertexShader(id, buffer, compat, bugs, &attrMask, &uniformMask, &flags, errorString);
+		return GenerateVertexShader(id, buffer, compat, bugs, &attrMask, &uniformMask, &flags, errorString, lightVariant);
 	}
 	default:
 		return false;
@@ -398,7 +398,10 @@ bool TestVertexShaders(bool vr) {
 				buffer[j][0] = '\0';
 				continue;
 			}
-			generateSuccess[j] = GenerateVShader(id, buffer[j], languages[j], bugs, &genErrorString[j]);
+			// OpenGL can fall back to the other ways to write the lighting.
+			const bool isGL = languages[j] == ShaderLanguage::GLSL_1xx || languages[j] == ShaderLanguage::GLSL_3xx;
+			const VShaderLightVariant variant = isGL ? (VShaderLightVariant)(i % 3) : VShaderLightVariant::NORMAL;
+			generateSuccess[j] = GenerateVShader(id, buffer[j], languages[j], bugs, &genErrorString[j], variant);
 			if (!genErrorString[j].empty()) {
 				if (g_testLog) {
 					printf("%s\n", genErrorString[j].c_str());

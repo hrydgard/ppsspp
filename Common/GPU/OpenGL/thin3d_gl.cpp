@@ -669,6 +669,11 @@ OpenGLContext::OpenGLContext(bool canChangeSwapInterval) : renderManager_(frameT
 		bugs_.Infest(Bugs::BROKEN_NAN_IN_CONDITIONAL);
 	}
 
+	if (maliUtgard) {
+		// Their compiler fails on some vertex shaders with three or four lights.
+		bugs_.Infest(Bugs::MALI_UTGARD_REGISTER_ALLOCATION);
+	}
+
 	// TODO: Make this check more lenient. Disabled for all right now
 	// because it murders performance on Mali.
 	if (caps_.vendor != GPUVendor::VENDOR_NVIDIA) {

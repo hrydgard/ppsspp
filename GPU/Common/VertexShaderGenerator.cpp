@@ -63,7 +63,7 @@
 // TODO: Skip all this if we can actually get a 16-bit depth buffer along with stencil, which
 // is a bit of a rare configuration, although quite common on mobile.
 
-bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguageDesc &compat, Draw::Bugs bugs, uint32_t *attrMask, uint64_t *uniformMask, VertexShaderFlags *vertexShaderFlags, std::string *errorString) {
+bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguageDesc &compat, Draw::Bugs bugs, uint32_t *attrMask, uint64_t *uniformMask, VertexShaderFlags *vertexShaderFlags, std::string *errorString, VShaderLightVariant lightVariant) {
 	*attrMask = 0;
 	*uniformMask = 0;
 	*vertexShaderFlags = (VertexShaderFlags)0;
@@ -751,6 +751,8 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 				GELightType type = static_cast<GELightType>(id.Bits(VS_BIT_LIGHT0_TYPE + 4 * i, 2));
 				GELightComputation comp = static_cast<GELightComputation>(id.Bits(VS_BIT_LIGHT0_COMP + 4 * i, 2));
 
+				const bool pointLightBranch = lightVariant == VShaderLightVariant::POINT_LIGHT_BRANCH && type == GE_LIGHTTYPE_POINT;
+
 				if (type == GE_LIGHTTYPE_DIRECTIONAL) {
 					// We prenormalize light positions for directional lights.
 					p.F("  toLight = u_lightpos%s;\n", iStr);
@@ -759,6 +761,9 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 					// Use inversesqrt() for better performance on mobile GPUs.
 					// distance = sqrt(distSq), and toLight * inversesqrt(distSq) normalizes it.
 					p.C("  distSq = dot(toLight, toLight);\n");
+					if (pointLightBranch) {
+						p.C("  if (distSq > 0.0) {\n");
+					}
 					p.C("  invDist = inversesqrt(distSq);\n");
 					p.C("  distance = distSq * invDist;\n");
 					p.C("  toLight *= invDist;\n");
@@ -798,7 +803,14 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 					break;
 				}
 
-				p.F("  diffuse = (u_lightdiffuse%s * diffuseColor) * max(ldot, 0.0);\n", iStr);
+				if (lightVariant == VShaderLightVariant::DIFFUSE_BRANCH) {
+					p.C("  diffuse = splat3(0.0);\n");
+					p.C("  if (ldot > 0.0) {\n");
+					p.F("    diffuse = (u_lightdiffuse%s * diffuseColor) * ldot;\n", iStr);
+					p.C("  }\n");
+				} else {
+					p.F("  diffuse = (u_lightdiffuse%s * diffuseColor) * max(ldot, 0.0);\n", iStr);
+				}
 				if (doSpecular) {
 					p.C("  if (ldot >= 0.0) {\n");
 					p.C("    vec3 halfVec = toLight + viewDir;\n");
@@ -809,6 +821,9 @@ bool GenerateVertexShader(const VShaderID &id, char *buffer, const ShaderLanguag
 					p.C("  }\n");
 				}
 				p.F("  lightSum0.rgb += (u_lightambient%s * ambientColor.rgb + diffuse)%s;\n", iStr, timesLightScale);
+				if (pointLightBranch) {
+					p.C("  }\n");
+				}
 			}
 		}
 

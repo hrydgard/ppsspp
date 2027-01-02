@@ -128,7 +128,7 @@ class Shader {
 public:
 	Shader(const Shader &) = delete;
 	Shader &operator=(const Shader &) = delete;
-	Shader(GLRenderManager *render, const char *code, const std::string &desc, const ShaderDescGLES &params);
+	Shader(GLRenderManager *render, const char *code, const std::string &desc, const ShaderDescGLES &params, std::vector<std::string> fallbackCode = {});
 	~Shader();
 	GLRShader *shader;
 
