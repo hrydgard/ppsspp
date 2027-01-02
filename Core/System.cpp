@@ -413,6 +413,9 @@ static void MountFileSystems() {
 
 // NOTE: The loader has already been fully resolved (ResolveFileLoaderTarget) and identified here.
 static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::string *errorString) {
+	// Takes ownership of fileLoader, also when failing: CPU_Shutdown deletes it.
+	g_loadedFile = fileLoader;
+
 	// Default memory settings
 	// Seems to be the safest place currently..
 	Memory::g_MemorySize = Memory::RAM_NORMAL_SIZE; // 32 MB of ram by default
@@ -434,7 +437,7 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	case IdentifiedFileType::PSP_ISO:
 	case IdentifiedFileType::PSP_ISO_NP:
 	case IdentifiedFileType::PSP_DISC_DIRECTORY:
-		// Doesn't take ownership of fileLoader. We store it in g_loadedFile later.
+		// Doesn't take ownership of fileLoader.
 		if (!MountGameISO(fileLoader, errorString)) {
 			*errorString = "Failed to mount ISO file: " + *errorString;
 			return false;
@@ -693,10 +696,6 @@ static bool CPU_Init(FileLoader *fileLoader, IdentifiedFileType type, std::strin
 	// Game-specific settings are load from for example Load_PSP_ISO (which calls g_Config.LoadGameConfig).
 	// We can't do things that depend on these before the below switch. So for example, the adjustment of the GPU core
 	// to software has now been moved below it.
-
-	// If they shut down early, we'll catch it when load completes.
-	// Note: this may return before init is complete, which is checked if CPU_IsReady().
-	g_loadedFile = fileLoader;
 
 	switch (type) {
 	case IdentifiedFileType::PSP_PBP_DIRECTORY:

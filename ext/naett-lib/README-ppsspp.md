@@ -126,3 +126,5 @@ Keep this list up to date - it's what makes it possible to move to a newer upstr
   connects, so the connect timeout had no effect on a POST. Moved before it, and a read timeout added.
 - `src/naett_linux.c`: a stalled transfer now times out (`CURLOPT_LOW_SPEED_*`), and a transfer that
   failed after its status line is reported as an error instead of with that status.
+- `src/naett_android.c`: a request that stopped before the end of the body (a cancel, or a read
+  error) didn't close the input stream, which left its socket open until Java happened to free it.
