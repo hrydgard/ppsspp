@@ -2080,18 +2080,23 @@ int server_loop(int server)
 		// Wait until a login or a message comes in, rather than polling: with nothing to do the server
 		// sleeps, and a message is handled as soon as it arrives. Woken at least every 50 ms anyway, to
 		// notice adhocServerRunning going false.
+		// Outside Windows, select() can't wait for a socket numbered FD_SETSIZE or above. Those are only
+		// looked at on each lap.
 		fd_set readfds;
 		FD_ZERO(&readfds);
-		int maxfd = server;
-		FD_SET(server, &readfds);
-		for (SceNetAdhocctlUserNode *u = _db_user; u != NULL; u = u->next) {
+		int maxfd = 0;
+		auto addSocket = [&](int fd) {
 #if !defined(_WIN32)
-			if (u->stream >= FD_SETSIZE) {
-				continue;
+			if (fd >= FD_SETSIZE) {
+				return;
 			}
 #endif
-			FD_SET(u->stream, &readfds);
-			maxfd = std::max(maxfd, u->stream);
+			FD_SET(fd, &readfds);
+			maxfd = std::max(maxfd, fd);
+		};
+		addSocket(server);
+		for (SceNetAdhocctlUserNode *u = _db_user; u != NULL; u = u->next) {
+			addSocket(u->stream);
 		}
 		timeval tv;
 		tv.tv_sec = 0;
