@@ -580,6 +580,13 @@ bool SasVoice::HaveSamplesEnded() const {
 	}
 }
 
+// mixBuffer and sendBuffer have this many extra bits of precision, like on the hardware
+// (pspautotests audio/sascore/clipping). 32 voices at full volume add up to 30 bits.
+enum {
+	MIX_FRAC_BITS = 9,
+	MIX_VOLUME_SHIFT = 12 - MIX_FRAC_BITS,
+};
+
 void SasInstance::MixVoice(SasVoice &voice) {
 	switch (voice.type) {
 	case VOICETYPE_VAG:
@@ -656,13 +663,11 @@ void SasInstance::MixVoice(SasVoice &voice) {
 			// Again, we round up by adding (1 << 14) first (*after* multiplying.)
 			sample = ((sample * envelopeValue) + (1 << 14)) >> 15;
 
-			// We mix into this 32-bit temp buffer and clip in a second loop
-			// Ideally, the shift right should be there too but for now I'm concerned about
-			// not overflowing.
-			mixBuffer[i * 2] += (sample * voice.volumeLeft) >> 12;
-			mixBuffer[i * 2 + 1] += (sample * voice.volumeRight) >> 12;
-			sendBuffer[i * 2] += sample * voice.effectLeft >> 12;
-			sendBuffer[i * 2 + 1] += sample * voice.effectRight >> 12;
+			// The extra bits are removed, and the sum clipped, when writing the output.
+			mixBuffer[i * 2] += (sample * voice.volumeLeft) >> MIX_VOLUME_SHIFT;
+			mixBuffer[i * 2 + 1] += (sample * voice.volumeRight) >> MIX_VOLUME_SHIFT;
+			sendBuffer[i * 2] += (sample * voice.effectLeft) >> MIX_VOLUME_SHIFT;
+			sendBuffer[i * 2 + 1] += (sample * voice.effectRight) >> MIX_VOLUME_SHIFT;
 		}
 
 		voice.resampleHist[0] = mixTemp_[tempPos - 2];
@@ -717,10 +722,10 @@ void SasInstance::Mix(u32 outAddr, u32 inAddr, int leftVol, int rightVol, bool m
 		s16 *outpSendL = outp + grainSize * 2;
 		s16 *outpSendR = outp + grainSize * 3;
 		for (int i = 0; i < grainSize * 2; i += 2) {
-			*outpL++ = clamp_s16(mixBuffer[i + 0]);
-			*outpR++ = clamp_s16(mixBuffer[i + 1]);
-			*outpSendL++ = clamp_s16(sendBuffer[i + 0]);
-			*outpSendR++ = clamp_s16(sendBuffer[i + 1]);
+			*outpL++ = clamp_s16(mixBuffer[i + 0] >> MIX_FRAC_BITS);
+			*outpR++ = clamp_s16(mixBuffer[i + 1] >> MIX_FRAC_BITS);
+			*outpSendL++ = clamp_s16(sendBuffer[i + 0] >> MIX_FRAC_BITS);
+			*outpSendR++ = clamp_s16(sendBuffer[i + 1] >> MIX_FRAC_BITS);
 		}
 		NotifyMemInfo(MemBlockFlags::WRITE, outAddr, grainSize * sizeof(u16) * 4, "SasMix");
 	}
@@ -730,55 +735,23 @@ void SasInstance::Mix(u32 outAddr, u32 inAddr, int leftVol, int rightVol, bool m
 
 // Note: leftVol/rightVol here are how much to scale the inp content by, not the mixBuffer.
 void SasInstance::WriteMixedOutput(s16 *outp, const s16 *inp, int leftVol, int rightVol) {
-	const bool dry = waveformEffect.isDryOn != 0;
-	const bool wet = waveformEffect.isWetOn != 0;
-	if (wet) {
+	if (!waveformEffect.isDryOn) {
+		memset(mixBuffer, 0, grainSize * sizeof(int) * 2);
+	}
+	if (waveformEffect.isWetOn) {
 		ApplyWaveformEffect();
 	}
 
 	if (inp) {
+		// The hardware clamps the voices before adding the input too (pspautotests
+		// audio/sascore/mixloss). We don't, as that only adds distortion.
 		for (int i = 0; i < grainSize * 2; i += 2) {
-			int sampleL = ((*inp++) * leftVol >> 12);
-			int sampleR = ((*inp++) * rightVol >> 12);
-			if (dry) {
-				sampleL += mixBuffer[i + 0];
-				sampleR += mixBuffer[i + 1];
-			}
-			if (wet) {
-				sampleL += sendBufferProcessed[i + 0];
-				sampleR += sendBufferProcessed[i + 1];
-			}
-			*outp++ = clamp_s16(sampleL);
-			*outp++ = clamp_s16(sampleR);
+			*outp++ = clamp_s16((mixBuffer[i + 0] >> MIX_FRAC_BITS) + ((*inp++) * leftVol >> 12));
+			*outp++ = clamp_s16((mixBuffer[i + 1] >> MIX_FRAC_BITS) + ((*inp++) * rightVol >> 12));
 		}
 	} else {
-		// These are the optimal cases.
-		if (dry && wet) {
-			for (int i = 0; i < grainSize * 2; i += 2) {
-				*outp++ = clamp_s16(mixBuffer[i + 0] + sendBufferProcessed[i + 0]);
-				*outp++ = clamp_s16(mixBuffer[i + 1] + sendBufferProcessed[i + 1]);
-			}
-		} else if (dry) {
-			for (int i = 0; i < grainSize * 2; i += 2) {
-				*outp++ = clamp_s16(mixBuffer[i + 0]);
-				*outp++ = clamp_s16(mixBuffer[i + 1]);
-			}
-		} else {
-			// This is another uncommon case, dry must be off but let's keep it for clarity.
-			for (int i = 0; i < grainSize * 2; i += 2) {
-				int sampleL = 0;
-				int sampleR = 0;
-				if (dry) {
-					sampleL += mixBuffer[i + 0];
-					sampleR += mixBuffer[i + 1];
-				}
-				if (wet) {
-					sampleL += sendBufferProcessed[i + 0];
-					sampleR += sendBufferProcessed[i + 1];
-				}
-				*outp++ = clamp_s16(sampleL);
-				*outp++ = clamp_s16(sampleR);
-			}
+		for (int i = 0; i < grainSize * 2; i++) {
+			*outp++ = clamp_s16(mixBuffer[i] >> MIX_FRAC_BITS);
 		}
 	}
 }
@@ -808,16 +781,26 @@ void SasInstance::ApplyWaveformEffect() {
 	if (reverb_.GetPreset() == -1) {
 		// With no reverb selected, the ME runs a separate loop at the full 44.1khz, so the send
 		// goes straight through (tests/audio/reverb/upsample: a 22.05khz tone survives).
+		// It's not clamped until it has been added to the dry signal (audio/sascore/clipping).
+		// The hardware also rounds the send down to a multiple of 8 here (audio/sascore/mixloss),
+		// which we don't copy, as it only adds noise.
 		for (int i = 0; i < grainSize * 2; i += 2) {
-			sendBufferProcessed[i + 0] = clamp_s16(clamp_s16(sendBuffer[i + 0]) * volLeft >> 15);
-			sendBufferProcessed[i + 1] = clamp_s16(clamp_s16(sendBuffer[i + 1]) * volRight >> 15);
+			mixBuffer[i + 0] += (int)((s64)sendBuffer[i + 0] * volLeft >> 15);
+			mixBuffer[i + 1] += (int)((s64)sendBuffer[i + 1] * volRight >> 15);
 		}
 		return;
+	}
+
+	for (int i = 0; i < grainSize * 2; i++) {
+		sendBuffer[i] >>= MIX_FRAC_BITS;
 	}
 
 	// First, downsample the send buffer to 22khz, with a filter the hardware doesn't have.
 	reverb_.DownsampleSend(sendBufferDownsampled, sendBuffer, grainSize / 2);
 	reverb_.ProcessReverb(sendBufferProcessed, sendBufferDownsampled, grainSize / 2, volLeft, volRight);
+	for (int i = 0; i < grainSize * 2; i++) {
+		mixBuffer[i] += sendBufferProcessed[i] * (1 << MIX_FRAC_BITS);
+	}
 }
 
 void SasInstance::DoState(PointerWrap &p) {

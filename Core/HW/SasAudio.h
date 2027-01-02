@@ -320,7 +320,7 @@ public:
 	void Mix(u32 outAddr, u32 inAddr, int leftVol, int rightVol, bool mute);
 	void MixVoice(SasVoice &voice);
 
-	// Applies reverb to send buffer, according to waveformEffect.
+	// Applies reverb to the send buffer according to waveformEffect, and adds the result to mixBuffer.
 	void ApplyWaveformEffect();
 	void SetWaveformEffectType(int type);
 	void SetWaveformEffectParams(int delay, int feedback);
