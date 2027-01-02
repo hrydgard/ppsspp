@@ -368,11 +368,24 @@ static void PatchCall(u32 addr, const char *func) {
 	Memory::WriteUnchecked_U32(MIPS_MAKE_SYSCALL("PopsBootCalls", func), addr);
 }
 
+// The firmware's boot configuration. A firmware installed for one PSP model only has that model's:
+// pspbtcnf.bin is the PSP-1000's, and the later models' have a suffix.
+static bool ReadBootConfig(std::vector<u8> *file) {
+	for (const char *suffix : { "", "_02g", "_03g", "_04g", "_05g", "_07g", "_09g", "_11g" }) {
+		const std::string path = StringFromFormat("flash0:/kd/pspbtcnf%s.bin", suffix);
+		if (pspFileSystem.ReadEntireFile(path, *file, true) >= 0 && file->size() >= 0x150) {
+			INFO_LOG(Log::sceKernel, "POPS: boot configuration: %s", path.c_str());
+			return true;
+		}
+	}
+	return false;
+}
+
 // The user modules the firmware's POPS boot configuration (flash0:/kd/pspbtcnf.bin) starts after the
 // manager: those in its POPS mode under /vsh/module/. They differ by version (4.05 adds heaparea2.prx).
 static std::vector<std::string> PopsUserModules() {
 	std::vector<u8> file;
-	if (pspFileSystem.ReadEntireFile("flash0:/kd/pspbtcnf.bin", file, true) < 0 || file.size() < 0x150) {
+	if (!ReadBootConfig(&file)) {
 		return {};
 	}
 	std::vector<u8> plain(file.size());
