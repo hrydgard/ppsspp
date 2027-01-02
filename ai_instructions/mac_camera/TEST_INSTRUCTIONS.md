@@ -4,7 +4,7 @@
 
 Your custom PPSSPP with USB Camera still image capture is ready!
 
-**Location:** `/Users/lazycoder/WorkSpace/OpenSource/PPSSPP/build/PPSSPPSDL.app`
+**Location:** `/Users/lazycoder/WorkSpace/OpenSource/PPSSPP/build/PPSSPP.app`
 
 ---
 
@@ -15,16 +15,16 @@ Your custom PPSSPP with USB Camera still image capture is ready!
 ```bash
 # Run PPSSPP from terminal to see logs
 cd /Users/lazycoder/WorkSpace/OpenSource/PPSSPP/build
-open PPSSPPSDL.app
+open PPSSPP.app
 
 # OR run directly to see console output:
-./PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL
+./PPSSPP.app/Contents/MacOS/PPSSPP
 ```
 
 ### Option 2: Open with Finder
 
 1. Navigate to: `/Users/lazycoder/WorkSpace/OpenSource/PPSSPP/build/`
-2. Double-click `PPSSPPSDL.app`
+2. Double-click `PPSSPP.app`
 3. Load your PSP game ROM
 
 ---
@@ -52,7 +52,7 @@ open PPSSPPSDL.app
 ```bash
 # Run with full logging
 cd /Users/lazycoder/WorkSpace/OpenSource/PPSSPP/build
-./PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL 2>&1 | grep -i "usbcam"
+./PPSSPP.app/Contents/MacOS/PPSSPP 2>&1 | grep -i "usbcam"
 ```
 
 ### Look for These Messages:
@@ -147,7 +147,7 @@ If it works, take a screenshot of:
 
 ```bash
 # Run PPSSPP with verbose logging
-./PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL --loglevel verbose
+./PPSSPP.app/Contents/MacOS/PPSSPP --loglevel verbose
 
 # Monitor logs in real-time
 tail -f ~/Library/Application\ Support/PPSSPP/PSP/SYSTEM/ppsspp.log

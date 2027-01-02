@@ -54,7 +54,7 @@ UWP/.vs
 
 # For Mac
 .DS_Store
-PPSSPPSDL.app
+PPSSPP.app
 include/glslang/build_info.h
 
 # For ppsspp.ini, etc.
