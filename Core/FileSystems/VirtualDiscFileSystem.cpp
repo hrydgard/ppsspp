@@ -26,6 +26,7 @@
 #include "Core/FileSystems/VirtualDiscFileSystem.h"
 #include "Core/FileSystems/ISOFileSystem.h"
 #include "Core/HLE/sceKernel.h"
+#include "Core/MemMap.h"
 #include "Core/Reporting.h"
 #include "Core/Util/PathUtil.h"
 #include "Common/Data/Encoding/Utf8.h"
@@ -587,7 +588,41 @@ bool VirtualDiscFileSystem::OwnsHandle(u32 handle) {
 }
 
 int VirtualDiscFileSystem::Ioctl(u32 handle, u32 cmd, u32 indataPtr, u32 inlen, u32 outdataPtr, u32 outlen, int &usec) {
-	// TODO: How to support these?
+	EntryMap::iterator iter = entries.find(handle);
+	if (iter == entries.end()) {
+		ERROR_LOG(Log::FileSystem, "VirtualDiscFileSystem::Ioctl on a bad file handle");
+		return SCE_KERNEL_ERROR_BADF;
+	}
+
+	const OpenFileEntry &e = iter->second;
+
+	switch (cmd) {
+	// Prepare UMD file data into cache (read-ahead), matching ISOFileSystem::Ioctl.
+	case 0x01010009:
+	case 0x0101000A: {
+		if (e.type == VFILETYPE_ISO) {
+			ERROR_LOG(Log::FileSystem, "Unsupported UMD cache prepare ioctl %08x on a umd block device", cmd);
+			return SCE_KERNEL_ERROR_ERRNO_FUNCTION_NOT_SUPPORTED;
+		}
+		if (!Memory::IsValidRange(indataPtr, 4) || inlen < 4) {
+			WARN_LOG(Log::FileSystem, "sceIoIoctl(%08x): Invalid input %08x (%u)", cmd, indataPtr, inlen);
+			return SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
+		}
+		const s32 cacheSize = (s32)Memory::ReadUnchecked_U32(indataPtr);
+		if (cacheSize < 1) {
+			WARN_LOG(Log::FileSystem, "sceIoIoctl(%08x): Invalid cache size %d", cmd, cacheSize);
+			return SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
+		}
+		DEBUG_LOG(Log::sceIo, "sceIoIoctl(%08x): UMD cache prepare %d bytes", cmd, cacheSize);
+		return 0;
+	}
+
+	// ISO9660 volume descriptor / path table: a loose directory has no ISO9660 image on disk.
+	case 0x01020001:
+	case 0x01020002:
+		WARN_LOG(Log::FileSystem, "VirtualDiscFileSystem: ioctl %08x unsupported without an ISO9660 image", cmd);
+		return SCE_KERNEL_ERROR_ERRNO_FUNCTION_NOT_SUPPORTED;
+	}
 	return SCE_KERNEL_ERROR_ERRNO_FUNCTION_NOT_SUPPORTED;
 }
 

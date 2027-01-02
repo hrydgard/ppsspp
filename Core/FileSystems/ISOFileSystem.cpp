@@ -497,6 +497,28 @@ int ISOFileSystem::Ioctl(u32 handle, u32 cmd, u32 indataPtr, u32 inlen, u32 outd
 	OpenFileEntry &e = iter->second;
 
 	switch (cmd) {
+	// Prepare UMD file data into cache (read-ahead). 0x01010009 forwards to umd9660
+	// devctl 0x01F100A4 and 0x0101000A to 0x01F300A5 (uOFW isofs.c: isofsIoctl /
+	// isofsUmdPrepareIntoCache). Emulated reads don't need drive-side prefetching.
+	case 0x01010009:
+	case 0x0101000A: {
+		if (e.isBlockSectorMode) {
+			ERROR_LOG(Log::FileSystem, "Unsupported UMD cache prepare ioctl %08x on a umd block device", cmd);
+			return SCE_KERNEL_ERROR_ERRNO_FUNCTION_NOT_SUPPORTED;
+		}
+		if (!Memory::IsValidRange(indataPtr, 4) || inlen < 4) {
+			WARN_LOG(Log::FileSystem, "sceIoIoctl(%08x): Invalid input %08x (%u)", cmd, indataPtr, inlen);
+			return SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
+		}
+		const s32 cacheSize = (s32)Memory::ReadUnchecked_U32(indataPtr);
+		if (cacheSize < 1) {
+			WARN_LOG(Log::FileSystem, "sceIoIoctl(%08x): Invalid cache size %d", cmd, cacheSize);
+			return SCE_KERNEL_ERROR_ERRNO_INVALID_ARGUMENT;
+		}
+		DEBUG_LOG(Log::sceIo, "sceIoIoctl(%08x): UMD cache prepare %d bytes", cmd, cacheSize);
+		return 0;
+	}
+
 	// Get ISO9660 volume descriptor (from open ISO9660 file.)
 	case 0x01020001:
 		if (e.isBlockSectorMode) {
@@ -510,7 +532,11 @@ int ISOFileSystem::Ioctl(u32 handle, u32 cmd, u32 indataPtr, u32 inlen, u32 outd
 		}
 
 		INFO_LOG(Log::sceIo, "sceIoIoctl: reading ISO9660 volume descriptor read");
-		blockDevice->ReadBlock(16, Memory::GetPointerWriteUnchecked(outdataPtr));
+		if (!blockDevice->ReadBlock(16, Memory::GetPointerWriteUnchecked(outdataPtr))) {
+			blockDevice->NotifyReadError("Volume descriptor read failed");
+			ERROR_LOG(Log::FileSystem, "Failed to read volume descriptor");
+			return SCE_KERNEL_ERROR_ERRNO_IO_ERROR;
+		}
 		return 0;
 
 	// Get ISO9660 path table (from open ISO9660 file.)
