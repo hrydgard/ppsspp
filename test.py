@@ -5,12 +5,14 @@
 import sys
 import os
 import subprocess
-import random
 import threading
 import glob
 import platform
 import re
 import socket
+
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "Tools"))
+from adhoc_multi import random_port_offset
 
 
 PPSSPP_EXECUTABLES = [
@@ -848,6 +850,9 @@ tests_next = [
 # have to match how the .expected was recorded.
 test_flags = {
   "utility/savedata/nomemstick": ["--no-memstick"],
+  # It waits an emulated second for data over the host's loopback. At full speed that can pass before the
+  # data arrives.
+  "net/inet/blocking": ["--realtime"],
 }
 
 # The ad hoc tests create groups, so they need a server to log in to, and they wait for its replies
@@ -867,10 +872,7 @@ def flags_for(test):
   if test in test_flags:
     return test_flags[test]
   if test.startswith("net/adhoc/"):
-    # A new port offset each run: a connection the last run made with the same ports is still in TCP
-    # TIME_WAIT for a while, and connecting again fails. The tests' ports go up to 31000 (game mode's), and
-    # have to stay below Linux's ephemeral ports (32768 and up), which outgoing connections hold.
-    return ADHOC_FLAGS + ["--port-offset=%d" % random.randrange(1, 1700)]
+    return ADHOC_FLAGS + ["--port-offset=%d" % random_port_offset()]
   return None
 
 def is_pair_test(test):

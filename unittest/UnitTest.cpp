@@ -2121,14 +2121,22 @@ bool TestProfiler() {
 	Profiler_SetEnabled(true);
 	PROFILE_END_FRAME();
 
+	// The upper limits come from the clock, since a busy machine can stretch the spins by any amount.
+	const double slack = 0.001;
+	const double outerStart = time_now_d();
+	double innerStart;
+	double innerEnd;
 	{
 		PROFILE_THIS_SCOPE("test_outer");
 		spin(20);
+		innerStart = time_now_d();
 		{
 			PROFILE_THIS_SCOPE("test_inner");
 			spin(30);
 		}
+		innerEnd = time_now_d();
 	}
+	const double outerEnd = time_now_d();
 	PROFILE_END_FRAME();
 
 	int outerCat = -1, innerCat = -1;
@@ -2154,21 +2162,27 @@ bool TestProfiler() {
 	Profiler_GetHistory(innerCat, lane, inner.data(), len);
 	Profiler_GetHistoryCounts(innerCat, lane, counts.data(), len);
 	// Outer gets only its own time, not the inner scope's.
-	EXPECT_TRUE(outer[len - 1] >= 0.019f && outer[len - 1] < 0.035f);
-	EXPECT_TRUE(inner[len - 1] >= 0.029f && inner[len - 1] < 0.045f);
+	EXPECT_TRUE(outer[len - 1] >= 0.019f && outer[len - 1] < outerEnd - outerStart - 0.030 + slack);
+	EXPECT_TRUE(inner[len - 1] >= 0.029f && inner[len - 1] < innerEnd - innerStart + slack);
 	EXPECT_EQ_INT(counts[len - 1], 1);
 
 	// A scope open across a frame end is split between the frames.
+	const double splitStart = time_now_d();
+	double beforeFrameEnd;
+	double afterFrameEnd;
 	{
 		PROFILE_THIS_SCOPE("test_outer");
 		spin(10);
+		beforeFrameEnd = time_now_d();
 		PROFILE_END_FRAME();
+		afterFrameEnd = time_now_d();
 		spin(10);
 	}
+	const double splitEnd = time_now_d();
 	PROFILE_END_FRAME();
 	Profiler_GetHistory(outerCat, lane, outer.data(), len);
-	EXPECT_TRUE(outer[len - 2] >= 0.009f && outer[len - 2] < 0.025f);
-	EXPECT_TRUE(outer[len - 1] >= 0.009f && outer[len - 1] < 0.025f);
+	EXPECT_TRUE(outer[len - 2] >= 0.009f && outer[len - 2] < afterFrameEnd - splitStart + slack);
+	EXPECT_TRUE(outer[len - 1] >= 0.009f && outer[len - 1] < splitEnd - beforeFrameEnd + slack);
 
 	// Short-lived threads, more at once than there are lanes, while another thread ends frames and
 	// reads the events.

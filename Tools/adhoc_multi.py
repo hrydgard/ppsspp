@@ -33,6 +33,26 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TESTS_DIR = os.path.join(ROOT, "pspautotests", "tests")
 TIMEOUT = 120
 
+# Host ports that may be taken: AirPlay, mDNS and screen sharing on macOS, CDPSvc, LLMNR, WSDAPI, WinRM and
+# Delivery Optimization on Windows, and our own ad hoc server and relay.
+BUSY_PORTS = [5000, 5040, 5353, 5355, 5357, 5900, 5985, 5986, 7000, 7680, 27312, 27313]
+# A test uses its base port and some of the ones right after it.
+PORT_SPAN = 32
+
+
+def random_port_offset():
+	# A new port offset each run, so a connection a previous run left in TIME_WAIT doesn't get in the way.
+	# Below 1700 keeps the tests' ports (up to 31000, game mode's) under Linux's ephemeral range (32768 and up).
+	# Offsets that would put a test on a busy port are left out.
+	bases = set()
+	for folder, _, files in os.walk(os.path.join(TESTS_DIR, "net", "adhoc")):
+		for name in files:
+			if name.endswith((".c", ".h", ".inc")):
+				with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as f:
+					bases.update(int(p, 0) for p in re.findall(r"#define \w*PORT\w*\s+(0x[0-9A-Fa-f]+|[0-9]+)", f.read()))
+	bad = {busy - base - i for busy in BUSY_PORTS for base in bases for i in range(PORT_SPAN)}
+	return random.choice([offset for offset in range(1, 1700) if offset not in bad])
+
 
 def find_headless():
 	candidates = []
@@ -100,10 +120,8 @@ def run_test(headless, test, extra, relay_ini, sync):
 		if missing:
 			print("FAIL %s [p2p]: %s missing. Add with: %s" % (test, ", ".join(missing), "; ".join("sudo ifconfig lo0 alias %s up" % a for a in missing)))
 			return False
-	# A new port offset each run, so a connection a previous run left in TIME_WAIT doesn't get in the way.
-	# Below 1700 keeps the tests' ports under Linux's ephemeral range (32768 and up).
 	if not any(a.startswith("--port-offset") for a in extra):
-		extra = extra + ["--port-offset=%d" % random.randrange(1, 1700)]
+		extra = extra + ["--port-offset=%d" % random_port_offset()]
 	memstick = os.path.join(os.path.dirname(headless), "memstick")
 	# A test that hasn't been recorded on PSPs yet has no expected files; then just show what each instance prints.
 	compare = all(os.path.exists(os.path.join(TESTS_DIR, "%s_%s.expected" % (test, role))) for role in roles)
